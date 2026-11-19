@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Dịch Vụ - Homestay Management</title>
     <link rel="stylesheet" href="../css/style.css">
-    <link rel="stylesheet" href="../css/services.css">
+    <link rel="stylesheet" href="../css/services.css"><link rel="stylesheet" href="../css/guest-room-search.css">
     <link rel="icon" type="image/svg+xml" href="../css/images/homestay-logo.svg">
 <link rel="stylesheet" href="../ai/assistant.css">
 </head>
@@ -60,6 +60,18 @@
             </div>
 <nav id="pager-services" class="pagination" aria-label="Phân trang danh mục dịch vụ" hidden></nav>
         </section>
+        <section class="card" aria-labelledby="service-policy-title"><h2 id="service-policy-title">Điều kiện dịch vụ dành cho khách</h2><p>Chỉ bật cho khách khi cơ sở đã xác nhận đơn vị, phạm vi và giờ phục vụ. Giá dùng đơn giá danh mục ở trên.</p>
+        <form id="service-policy-form" onsubmit="event.preventDefault()">
+        <label>Dịch vụ<select id="service-policy-service"><option value="">Chọn dịch vụ</option></select></label><button id="service-policy-load" type="button" class="btn btn-secondary">Tải điều kiện</button>
+        <label><input id="service-policy-enabled" type="checkbox"> Mở cho khách đặt</label>
+        <label>Nhóm dịch vụ<input id="service-policy-group" maxlength="60"></label><label>Mô tả<textarea id="service-policy-description" maxlength="500" rows="3"></textarea></label>
+        <label>Biểu tượng<select id="service-policy-icon"><option value="meal">Ăn uống</option><option value="drink">Đồ uống</option><option value="laundry">Giặt ủi</option><option value="transport">Di chuyển</option><option value="comfort">Tiện nghi</option><option value="other">Khác</option></select></label>
+        <label>Đơn vị<select id="service-policy-unit"><option value="portion">Suất</option><option value="use">Lần</option><option value="night">Đêm (đúng số đêm của kỳ ở)</option><option value="guest">Khách (đúng số khách đã đặt)</option></select></label>
+        <label>Cơ sở phục vụ (chọn nhiều bằng Ctrl/⌘)<select id="service-policy-properties" multiple size="4"></select></label>
+        <fieldset><legend>Ngày phục vụ</legend><label><input type="checkbox" data-service-weekday value="1"> Thứ 2</label><label><input type="checkbox" data-service-weekday value="2"> Thứ 3</label><label><input type="checkbox" data-service-weekday value="3"> Thứ 4</label><label><input type="checkbox" data-service-weekday value="4"> Thứ 5</label><label><input type="checkbox" data-service-weekday value="5"> Thứ 6</label><label><input type="checkbox" data-service-weekday value="6"> Thứ 7</label><label><input type="checkbox" data-service-weekday value="7"> Chủ nhật</label></fieldset>
+        <label>Mở từ (giờ Việt Nam)<input id="service-policy-open" type="time"></label><label>Đóng lúc (cùng ngày)<input id="service-policy-close" type="time"></label><label>Số lượng tối đa<input id="service-policy-max" type="number" min="1" max="999"></label>
+        <label><input id="service-policy-confirmation" type="checkbox" checked> Cơ sở phải nhận yêu cầu trước khi cung cấp</label><p id="service-policy-status" role="status"></p><button id="service-policy-save" type="button" class="btn btn-primary" disabled>Lưu điều kiện</button></form></section>
+        <section class="card" aria-labelledby="service-requests-title"><h2 id="service-requests-title">Xử lý yêu cầu dịch vụ</h2><label>Mã số booking<input id="service-requests-booking" type="number" min="1"></label><button id="service-requests-load" class="btn btn-secondary">Tải yêu cầu</button><p id="service-requests-status" role="status"></p><div id="service-requests-content"></div></section>
     </main>
 </div>
 
@@ -107,7 +119,7 @@
 <script src="../js/shell.js"></script>
 <script src="../js/account.js"></script>
 <!-- JS xu ly -->
-<script src="../js/services.js"></script>
+<script src="../js/services.js"></script><script src="../js/service-requests.js"></script><script src="../js/service-guest-admin.js"></script>
 
 <script src="../ai/widget.js"></script>
 </body>

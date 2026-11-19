@@ -1,0 +1,202 @@
+// Public availability is a read. A search never creates a booking or claims a payment.
+const roomSearchState={version:0,active:false,dirty:false,busy:false,result:null,params:null,detail:null,initialized:false};
+let roomSearchAmenities={wifi:'Wi-Fi',air_conditioning:'Điều hòa',kitchen:'Khu bếp',projector:'Máy chiếu',bathtub:'Bồn tắm',balcony:'Ban công',private_bathroom:'Phòng tắm riêng',hot_water:'Nước nóng',toiletries:'Đồ dùng vệ sinh',sofa:'Sofa',reading_corner:'Góc đọc / thư giãn'};
+const searchEl=id=>document.getElementById('room-search-'+id);
+function roomAmenityLabel(code){return roomSearchAmenities[code]||code;}
+async function roomPublicRead(path){return responseJson(await fetch(path,{cache:'no-store'}));}
+function searchControls(){
+    if(roomSearchState.detail && typeof quoteControls==='function')quoteControls();
+    searchEl('submit').disabled=roomSearchState.busy;searchEl('submit').setAttribute('aria-busy',String(roomSearchState.busy));
+    searchEl('prev').hidden=!roomSearchState.active||roomSearchState.dirty||!roomSearchState.result||roomSearchState.result.offset===0;
+    searchEl('next').hidden=!roomSearchState.active||roomSearchState.dirty||!roomSearchState.result?.hasMore;
+    searchEl('prev').disabled=roomSearchState.busy;searchEl('next').disabled=roomSearchState.busy;
+}
+function searchMode(){
+    const hour=searchEl('mode').value==='Hour';
+    document.querySelectorAll('[data-search-night]').forEach(node=>node.hidden=hour);
+    document.querySelectorAll('[data-search-hour]').forEach(node=>node.hidden=!hour);
+    searchEl('start').disabled=hour&&searchEl('now').checked;searchEl('end').disabled=hour&&searchEl('now').checked;
+    searchEl('duration').disabled=!hour||!searchEl('now').checked;
+    searchEl('duration').hidden=!hour||!searchEl('now').checked;
+    searchEl('duration-label').hidden=searchEl('duration').hidden;
+}
+function updateCheckoutMinimum(adjustCheckout=false){
+    const checkin=searchEl('checkin-date').value,checkout=searchEl('checkout-date');
+    const day=Date.parse(checkin+'T00:00:00Z');
+    checkout.min=Number.isFinite(day)?new Date(day+86400000).toISOString().slice(0,10):vietnamToday(1);
+    if(adjustCheckout&&checkout.value<checkout.min)checkout.value=checkout.min;
+}
+function renderReservationEstimate(roomTotal=null){
+    const panel=document.getElementById('reservation-estimate');
+    const room=document.getElementById('explore-detail-estimate');
+    if(roomTotal===null){panel.hidden=true;room.textContent='';return;}
+    const serviceTotal=typeof exploreServicePicker!=='undefined'&&exploreServicePicker?exploreServicePicker.estimatedTotal():0;
+    room.textContent=exploreMoney(roomTotal);
+    document.getElementById('reservation-service-total').textContent=serviceTotal===null?'Kiểm tra lựa chọn':exploreMoney(serviceTotal);
+    const total=serviceTotal===null?'—':exploreMoney(Number(roomTotal)+serviceTotal);
+    document.getElementById('reservation-grand-total').textContent=total;
+    document.getElementById('reservation-quick-total').textContent=total;
+    panel.hidden=false;
+}
+function showRoomSearchChoice(){
+    if(!roomSearchState.detail)return;
+    const hour=searchEl('mode').value==='Hour', now=searchEl('now').checked;
+    const dates=hour?(now?'Nhận ngay · '+searchEl('duration').value+' phút':
+        [searchEl('start').value,searchEl('end').value].filter(Boolean).map(value=>stayTimeLabel(value+'+07:00')).join(' → ')):
+        [searchEl('checkin-date').value,searchEl('checkout-date').value].filter(Boolean).map(value=>value.split('-').reverse().join('/')).join(' → ');
+    searchEl('choice').textContent=[hour?'Theo giờ':'Qua đêm',dates,searchEl('guests').value?searchEl('guests').value+' khách':'Chưa chọn số khách'].filter(Boolean).join(' · ');
+}
+function roomSearchChanged(){
+    if(typeof invalidateGuestQuote==='function')invalidateGuestQuote();
+    roomSearchState.version++;roomSearchState.busy=false;
+    if(roomSearchState.active){roomSearchState.dirty=true;exploreRooms=[];renderExploreRooms();searchEl('status').textContent='Lựa chọn đã đổi. Bấm Tìm phòng để cập nhật kết quả.';}
+    else if(!roomSearchState.detail)renderExploreRooms();
+    if(roomSearchState.detail){document.getElementById('explore-detail-availability').textContent='Lựa chọn đã đổi. Áp dụng lịch để cập nhật giá và tình trạng phòng.';renderReservationEstimate();}
+    searchMode();showRoomSearchChoice();searchControls();
+    if(typeof exploreServicePicker!=='undefined'&&exploreServicePicker)exploreServicePicker.render();
+}
+function roomSearchParams(offset=0){
+    const params=new URLSearchParams(),mode=searchEl('mode').value;
+    if(!['Night','Hour'].includes(mode))throw Error('Chọn hình thức lưu trú.');
+    params.set('billingUnit',mode);
+    if(mode==='Night'){
+        const start=searchEl('checkin-date').value,end=searchEl('checkout-date').value;
+        if(!/^\d{4}-\d{2}-\d{2}$/.test(start)||!/^\d{4}-\d{2}-\d{2}$/.test(end)||end<=start)throw Error('Ngày trả phải sau ngày nhận.');
+        params.set('checkinDate',start);params.set('checkoutDate',end);
+    }else if(searchEl('now').checked){
+        const minutes=Number(searchEl('duration').value);
+        if(!Number.isInteger(minutes)||minutes<1||minutes>10080)throw Error('Thời lượng phải từ 1 đến 10080 phút.');
+        params.set('startMode','Now');params.set('durationMinutes',String(minutes));
+    }else{
+        const start=searchEl('start').value,end=searchEl('end').value;
+        if(!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(start)||!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(end)||end<=start)throw Error('Chọn đủ giờ nhận/trả hợp lệ.');
+        params.set('checkinAt',start+'+07:00');params.set('checkoutAt',end+'+07:00');
+    }
+    const guests=searchEl('guests').value;
+    if(guests!==''){const count=Number(guests);if(!Number.isInteger(count)||count<1||count>20)throw Error('Số khách phải từ 1 đến 20.');params.set('guests',String(count));}
+    params.set('includeSuggestions',String(searchEl('suggestions').checked));
+    for(const [id,key] of [['explore-property','propertyId'],['explore-type','type'],['explore-search','q'],['explore-sort','sort'],['room-search-amenity','amenities'],['room-search-min','minTotal'],['room-search-max','maxTotal']]){
+        const value=document.getElementById(id).value.trim();if(value)params.set(key,value);
+    }
+    for(const key of ['minTotal','maxTotal'])if(params.has(key)&&(!/^\d+$/.test(params.get(key))||!Number.isSafeInteger(Number(params.get(key)))||Number(params.get(key))>999999999999))throw Error('Ngân sách phải là số nguyên đồng hợp lệ.');
+    if(params.has('minTotal')&&params.has('maxTotal')&&Number(params.get('minTotal'))>Number(params.get('maxTotal')))throw Error('Ngân sách tối thiểu không được lớn hơn tối đa.');
+    params.set('limit','24');params.set('offset',String(offset));return params;
+}
+function roomSearchLink(room){
+    const query=new URLSearchParams(roomSearchState.active&&!roomSearchState.dirty?roomSearchState.params:window.location.search);
+    query.set('room',String(room.roomId));
+    if(roomSearchState.active&&!roomSearchState.dirty)query.set('search','1');else query.delete('search');
+    return roomPickerPage()+'?'+query.toString();
+}
+function roomSearchCount(count){
+    if(roomSearchState.dirty)return 'Cần kiểm tra lại theo lựa chọn mới';
+    return roomSearchState.active&&roomSearchState.result?count+' / '+roomSearchState.result.totalMatches+' phòng phù hợp lịch':count+' phòng trong danh mục';
+}
+function roomSearchEmpty(){
+    if(roomSearchState.dirty)return 'Lựa chọn đã thay đổi. Bấm Tìm phòng để xem kết quả mới.';
+    const reasons=roomSearchState.result?.excluded||{};
+    let text='Không tìm thấy phòng phù hợp. Thử thời gian, cơ sở hoặc bộ lọc khác.';
+    if(reasons.CAPACITY_UNCONFIRMED)text+=' Có phòng chưa xác nhận sức chứa; bật xem gợi ý hoặc liên hệ cơ sở.';
+    if(reasons.UNAVAILABLE||reasons.MAINTENANCE)text+=' Một số phòng đã kín lịch, đang dọn hoặc tạm ngừng nhận khách.';
+    return text;
+}
+async function submitRoomSearch(offset=0, moveFocus=false){
+    if(typeof invalidateGuestQuote==='function')invalidateGuestQuote();
+    let params;
+    try{params=roomSearchParams(offset);}catch(error){roomSearchChanged();searchEl('status').textContent=error.message;return;}
+    const version=++roomSearchState.version;
+    roomSearchState.busy=true;roomSearchState.active=true;roomSearchState.dirty=true;roomSearchState.params=params.toString();
+    if(!roomSearchState.detail){exploreRooms=[];renderExploreRooms();}
+    else{document.getElementById('explore-detail-availability').textContent='Đang kiểm tra lịch…';renderReservationEstimate();}
+    searchEl('status').textContent='Đang kiểm tra lịch, số khách và giá tạm tính…';searchControls();
+    const path=roomSearchState.detail?'/api/public/rooms/'+roomSearchState.detail.roomId+'/availability':'/api/public/rooms/search';
+    try{
+        const result=await roomPublicRead(path+'?'+params.toString());if(version!==roomSearchState.version)return;
+        if(result.success!==true)throw Error(result.message||'Chưa kiểm tra được phòng.');
+        roomSearchState.dirty=false;
+        if(roomSearchState.detail){
+            const room=result.room;if(!room||room.roomId!==roomSearchState.detail.roomId||!room.availability)throw Error('Kết quả phòng không hợp lệ.');
+            renderExploreDetail(room,{refreshPhoto:false});roomSearchState.detail=room;
+            document.getElementById('explore-detail-availability').textContent=room.availability.message+(room.availability.capacityConfirmed?'':' Thông tin sức chứa/tiện nghi chưa được xác nhận thực tế.');
+            renderReservationEstimate(room.availability.available?room.estimatedRoomTotal??null:null);
+            document.getElementById('explore-book-link').href='reserve.html?'+new URLSearchParams({...Object.fromEntries(params),room:String(room.roomId),search:'1'});
+            searchEl('status').textContent=room.availability.available?'Đã kiểm tra lịch. Kết quả chưa giữ chỗ.':room.availability.message;
+            showRoomSearchChoice();
+            if(room.availability.available&&moveFocus){
+                searchEl('edit').open=false;
+                searchEl('edit').querySelector('summary')?.focus();
+            }
+        }else{
+            exploreRooms=expectList(result.rooms);if(!Number.isInteger(result.totalMatches)||result.totalMatches<0)throw Error('Số lượng kết quả chưa hợp lệ.');
+            roomSearchState.result=result;renderExploreRooms();
+            searchEl('status').textContent='Đã kiểm tra lúc '+stayTimeLabel(result.checkedAt)+'. Giá tạm tính chưa gồm dịch vụ, kết quả chưa giữ chỗ.';
+        }
+        const query=new URLSearchParams(params);if(roomSearchState.detail)query.set('room',String(roomSearchState.detail.roomId));
+        query.set('search','1');window.history.replaceState(null,'',roomPickerPage()+'?'+query.toString());
+        const back=document.getElementById('explore-back-link');query.delete('room');back.href=roomPickerPage()+'?'+query.toString();
+        back.textContent='← Kết quả tìm phòng';
+        if(!roomSearchState.detail&&moveFocus){
+            searchEl('filters').open=false;
+            const results=document.getElementById('explore-count');
+            results.focus?.({preventScroll:true});
+            results.scrollIntoView?.({block:'start'});
+        }
+    }catch(error){
+        if(version!==roomSearchState.version)return;
+        roomSearchState.dirty=true;
+        if(!roomSearchState.detail){exploreRooms=[];renderExploreRooms();}
+        else document.getElementById('explore-detail-availability').textContent='Chưa kiểm tra được khả dụng. Hãy thử lại.';
+        searchEl('status').textContent=error.message||'Không tải được kết quả. Hãy thử lại.';
+    }finally{if(version===roomSearchState.version){roomSearchState.busy=false;searchControls();}}
+}
+async function initRoomSearch(detail){
+    roomSearchState.detail=detail;
+    if(roomSearchState.initialized)return;roomSearchState.initialized=true;
+    searchEl('checkin-date').value=vietnamToday();searchEl('checkin-date').min=vietnamToday();searchEl('checkout-date').value=vietnamToday(1);
+    const start=new Date(Date.now()+425*60000).toISOString().slice(0,16);
+    searchEl('start').value=start;searchEl('end').value=new Date(Date.parse(start+'+07:00')+540*60000).toISOString().slice(0,16);
+    searchEl('duration').value='120';searchEl('suggestions').checked=true;
+    const saved=new URLSearchParams(window.location.search);
+    if(roomPickerPage()==='reserve.html'&&!saved.has('guests'))searchEl('guests').value='2';
+    if(detail && !saved.has('search'))searchEl('edit').open=true;
+    for(const [key,id] of [['billingUnit','mode'],['checkinDate','checkin-date'],['checkoutDate','checkout-date'],['guests','guests'],['durationMinutes','duration'],['amenities','amenity'],['minTotal','min'],['maxTotal','max']])if(saved.has(key))searchEl(id).value=saved.get(key);
+    updateCheckoutMinimum();
+    for(const [key,id] of [['checkinAt','start'],['checkoutAt','end']])if(saved.has(key)&&Number.isFinite(Date.parse(saved.get(key))))searchEl(id).value=new Date(Date.parse(saved.get(key))+420*60000).toISOString().slice(0,16);
+    if(saved.has('includeSuggestions'))searchEl('suggestions').checked=saved.get('includeSuggestions')==='true';
+    searchEl('now').checked=saved.get('startMode')==='Now';
+    if(detail&&saved.has('type')){
+        const type=document.getElementById('explore-type');
+        type.append(selectOption(saved.get('type'),saved.get('type')));
+    }
+    for(const [key,id] of [['propertyId','explore-property'],['type','explore-type'],['q','explore-search'],['sort','explore-sort']])if(saved.has(key))document.getElementById(id).value=saved.get(key);
+    roomSearchState.preparing=Boolean(detail);
+    const initialVersion=roomSearchState.version;bindRoomSearch(detail);searchMode();showRoomSearchChoice();searchControls();
+    if(typeof initReservationCalendar==='function')initReservationCalendar();
+    try{
+        const [options,properties]=await Promise.all([roomPublicRead('/api/public/rooms/options'),roomPublicRead('/api/public/properties')]);
+        if(options.amenities){roomSearchAmenities=options.amenities;const select=searchEl('amenity'),chosen=roomSearchState.version!==initialVersion?select.value:saved.get('amenities')||select.value;select.replaceChildren(selectOption('','Chưa chọn'));for(const [code,label]of Object.entries(options.amenities))select.append(selectOption(code,label));select.value=chosen;}
+        const select=document.getElementById('explore-property'),chosen=roomSearchState.version!==initialVersion?select.value:saved.get('propertyId')||saved.get('property')||select.value;
+        select.replaceChildren(selectOption('','Tất cả cơ sở'));for(const property of expectList(properties))select.append(selectOption(property.propertyId,property.propertyName));select.value=chosen;
+    }catch(error){searchEl('status').textContent='Một số bộ lọc chưa tải được. Bạn vẫn có thể kiểm tra lịch hoặc thử tải lại.';}
+    if(detail)renderExploreFacts(detail);
+    let resumeQuote=false;
+    if(detail&&typeof initExploreServicePicker==='function'){
+        await initExploreServicePicker();
+        if(roomSearchState.version===initialVersion)resumeQuote=restoreReservationServices(saved);
+    }
+    const autoSearch=saved.get('search')==='1'&&roomSearchState.version===initialVersion;
+    if(autoSearch)await submitRoomSearch(Number(saved.get('offset')||0));
+    roomSearchState.preparing=false;searchControls();
+    const restoredVersion=initialVersion+(autoSearch?1:0);
+    if(detail&&saved.get('quote')&&roomSearchState.version===restoredVersion&&typeof restoreGuestQuote==='function')await restoreGuestQuote(saved.get('quote'));
+    else if(resumeQuote&&roomSearchState.detail?.availability?.available&&await checkLogin()&&roomSearchState.version===restoredVersion)await createGuestQuote();
+}
+function bindRoomSearch(detail){
+    searchEl('checkin-date').addEventListener('input',()=>{updateCheckoutMinimum(true);roomSearchChanged();});
+    for(const id of ['mode','checkout-date','start','end','now','duration','guests','suggestions','amenity','min','max'])searchEl(id).addEventListener('input',roomSearchChanged);
+    searchEl('form').addEventListener('submit',event=>{event.preventDefault();submitRoomSearch(0,true);});
+    searchEl('prev').addEventListener('click',()=>submitRoomSearch(Math.max(0,roomSearchState.result.offset-24),true));
+    searchEl('next').addEventListener('click',()=>submitRoomSearch(roomSearchState.result.offset+24,true));
+    if(detail)searchEl('submit').textContent='Áp dụng lịch';
+    searchEl('reset').addEventListener('click',()=>{roomSearchState.version++;const query=new URLSearchParams();if(detail)query.set('room',String(detail.roomId));window.location.href=roomPickerPage()+(query.size?'?'+query.toString():'');});
+}

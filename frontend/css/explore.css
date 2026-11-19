@@ -28,12 +28,11 @@
 .explore-property-address { color:#52694f; font-size:12px; line-height:1.7; margin:10px 0 14px; overflow-wrap:anywhere; }
 .explore-room-price { font-size:16px; font-weight:600; margin:22px 0 7px; }
 .explore-hourly { font-size:12px; color:#6b756b; min-height:20px; }
-.explore-room-link { display:flex; justify-content:space-between; border-top:1px solid #e3e6dd; padding-top:17px; margin-top:19px; color:#293e32; font-size:13px; text-decoration:none; }
-.explore-room-link:hover,.explore-room-copy h2 a:hover { text-decoration:underline; }
+.explore-room-copy h2 a:hover { text-decoration:underline; }
 .explore-back { display:inline-block; color:#293e32; text-decoration:none; margin-bottom:30px; }
-.explore-detail-layout { display:grid; grid-template-columns:1.1fr 1fr; gap:44px; align-items:start; }
+.explore-detail-layout { display:grid; grid-template-columns:minmax(0,1.1fr) minmax(0,1fr); gap:44px; align-items:start; }
 .explore-detail-photo .explore-photo { aspect-ratio:4/3; border-radius:14px; }
-.explore-detail-copy h1 { font-size:36px; line-height:1.2; margin-bottom:12px; overflow-wrap:anywhere; }
+.explore-detail-heading h1 { font-size:36px; line-height:1.2; margin-bottom:12px; overflow-wrap:anywhere; }
 .explore-detail-copy h2 { font-size:17px; margin:28px 0 13px; }
 .explore-detail-copy { min-width:0; }
 .explore-rate-panel { margin-top:28px; padding:25px; border:1px solid #e2e3d9; border-radius:20px; background:#fffefb; box-shadow:0 10px 32px #293e3206; }
@@ -73,6 +72,28 @@
 .explore-footer { display:flex; justify-content:space-between; gap:20px; padding:28px 32px; border-top:1px solid #e3e6dd; font-size:12px; color:#6b756b; }
 .explore-footer a { color:inherit; }
 @media(max-width:1000px) { .explore-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }.explore-nav { gap:15px; }.explore-detail-layout { gap:26px; } }
-@media(max-width:767px) { .explore-main { width:calc(100% - 36px); padding-top:32px; }.explore-header { flex-wrap:wrap; padding:18px; gap:16px; }.explore-nav { order:3; width:100%; justify-content:space-between; }.explore-filters { grid-template-columns:1fr; padding:18px; }.explore-grid,.explore-detail-layout { grid-template-columns:minmax(0,1fr); }.explore-detail-copy h1 { font-size:30px; }.explore-footer { flex-direction:column; padding:24px 18px; }.explore-prices dd { font-size:16px; } }
+@media(max-width:767px) { .explore-main { width:calc(100% - 36px); padding-top:32px; }.explore-header { flex-wrap:wrap; padding:18px; gap:16px; }.explore-nav { order:3; width:100%; justify-content:space-between; }.explore-filters { grid-template-columns:1fr; padding:18px; }.explore-grid,.explore-detail-layout { grid-template-columns:minmax(0,1fr); }.explore-detail-heading h1 { font-size:30px; }.explore-footer { flex-direction:column; padding:24px 18px; }.explore-prices dd { font-size:16px; } }
 
 #explore-account .account-actions { text-align:left; }
+
+.explore-detail-heading { margin-bottom:24px; }
+.explore-detail-heading .explore-eyebrow { margin-bottom:8px; }
+.explore-detail-photo { min-width:0; }
+@media(max-width:739px) {
+    .explore-detail-layout { grid-template-columns:minmax(0,1fr); }
+}
+@media(min-width:740px) and (max-width:767px) {
+    .explore-detail-layout { grid-template-columns:minmax(0,1fr) minmax(0,1fr); }
+}
+
+.explore-night-rates > :only-child,.explore-hour-rates > :only-child { grid-column:1/-1; }
+@media(max-width:480px) {
+    .explore-main { padding-top:22px; }
+    .explore-detail-heading { margin-bottom:16px; }
+    .explore-detail-heading h1 { font-size:clamp(25px,7vw,30px); }
+    .explore-back { margin-bottom:16px; }
+    .explore-detail-photo .room-photo-frame img { aspect-ratio:16/9; }
+    .explore-rate-value strong { font-size:20px; }
+    .explore-hour-rates { grid-template-columns:repeat(2,minmax(0,1fr)); }
+    .explore-page .ai-mascot { width:48px; height:52px; }
+}

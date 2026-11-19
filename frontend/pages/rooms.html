@@ -137,10 +137,10 @@
     <p id="stay-message" class="text-muted" role="status" aria-live="polite"></p>
     <section class="stay-section" aria-labelledby="stay-schedule-title"><h3 id="stay-schedule-title">Khách & lịch đặt</h3><div id="stay-bookings"></div></section>
     <section id="stay-invoice" class="stay-section" hidden aria-labelledby="stay-invoice-title">
-      <h3 id="stay-invoice-title">Trả phòng & thanh toán</h3><p id="stay-invoice-summary"></p><div id="stay-invoice-lines" class="text-muted"></div>
+      <h3 id="stay-invoice-title">Bảng kê trước trả phòng</h3><p id="stay-invoice-summary"></p><div id="stay-invoice-lines" class="text-muted"></div>
       <a id="stay-services-link" href="checkout.html">Xem hóa đơn đầy đủ / thêm dịch vụ</a>
-      <div class="form-group"><label for="stay-payment">Phương thức thanh toán</label><select id="stay-payment"><option>Tiền mặt</option><option>Chuyển khoản</option><option>Thẻ ngân hàng</option></select></div>
-      <button type="button" class="btn btn-primary" onclick="payRoomStay()">Xác nhận đã thu tiền & trả phòng</button>
+      <p><a id="stay-ledger-link" href="payments.html">Mở sổ thanh toán / đối soát khoản thu</a></p>
+      <button id="stay-checkout-confirm" type="button" class="btn btn-primary" onclick="payRoomStay()" disabled>Xác nhận trả phòng</button>
     </section>
     <form id="stay-form" class="stay-section" novalidate onsubmit="event.preventDefault();saveRoomStay()">
       <h3>Đặt phòng theo giờ</h3>
@@ -155,6 +155,19 @@
   </div>
 </div>
 
+<div class="modal-overlay" id="guest-details-modal"><div class="modal-box">
+    <h3 id="guest-details-title">Thông tin phòng dành cho khách</h3>
+    <p id="guest-details-source" class="text-muted"></p>
+    <form id="guest-details-form" onsubmit="event.preventDefault(); saveGuestDetails()" novalidate>
+        <div class="form-group"><label for="guest-details-guests">Số khách (tối đa khi xác nhận, gợi ý khi chưa xác nhận)</label><input id="guest-details-guests" type="number" min="1" max="20" placeholder="Chưa rõ"></div>
+        <div class="form-grid"><div class="form-group"><label for="guest-details-beds">Số giường nhìn thấy / đã xác nhận</label><input id="guest-details-beds" type="number" min="1" max="20" placeholder="Chưa rõ"></div><div class="form-group"><label for="guest-details-bed-type">Loại giường</label><input id="guest-details-bed-type" maxlength="80" placeholder="Chưa xác nhận"></div></div>
+        <div class="form-group"><label for="guest-details-amenities">Tiện nghi (có thể chọn nhiều)</label><select id="guest-details-amenities" multiple size="6" aria-describedby="guest-details-amenity-help"></select><p id="guest-details-amenity-help" class="text-muted">Máy tính: giữ Ctrl/Cmd để chọn nhiều. Chỉ xác nhận các tiện nghi cơ sở có thể cung cấp.</p></div>
+        <div class="form-group"><label for="guest-details-note">Nguồn thông tin / ghi chú cho khách</label><textarea id="guest-details-note" maxlength="500" rows="3"></textarea></div>
+        <label><input id="guest-details-verified" type="checkbox"> Tôi đã đối chiếu thực tế và xác nhận thông tin này cho cơ sở</label>
+        <p id="guest-details-status" class="form-error" role="status" aria-live="polite"></p>
+        <div class="modal-footer"><button id="guest-details-close" type="button" data-modal-close class="btn btn-secondary" onclick="closeGuestDetails()">Đóng</button><button id="guest-details-save" type="submit" class="btn btn-primary" disabled>Lưu thông tin khách xem</button></div>
+    </form>
+</div></div>
 <!-- JS tien ich chung -->
 <script src="../js/api.js"></script>
 <script src="../js/shell.js"></script>
@@ -165,5 +178,6 @@
 <script src="../js/rooms.js"></script>
 
 <script src="../ai/widget.js"></script>
+<script src="../js/room-guest-details.js"></script>
 </body>
 </html>

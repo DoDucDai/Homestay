@@ -17,7 +17,7 @@ assert.equal(e.context.propertyScopedEndpoint('/rooms/7'),'/rooms/7');
 assert.equal(e.context.propertyScopedEndpoint('/auth/me'),'/auth/me');
 assert.deepEqual(Array.from(e.context.propertyRooms(rooms),r=>r.roomId),[2]);
 e.context.renderExploreDetail({...rooms[2],propertyName:'Cơ sở 3',propertyAddress:'789 Đường Bình Minh, TP. Hồ Chí Minh'});
-assert.match(e.el('explore-book-link').href,/property=3/);
+assert.equal(e.el('explore-book-link').href,'reserve.html?room=3');
 assert.equal(vm.runInContext("RoomPhotos.lookup({roomCode:'Room 104'}).number",e.context),'104');
 assert.equal(vm.runInContext("RoomPhotos.lookup({roomCode:'Room 807'}).number",e.context),'807');
 assert.equal(vm.runInContext("RoomPhotos.lookup({roomCode:'Room 408'})",e.context),null);

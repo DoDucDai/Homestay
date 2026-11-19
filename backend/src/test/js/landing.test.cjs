@@ -28,12 +28,12 @@ const rooms=[
     assert.equal(host.getAttribute('aria-busy'),'false');
     console.log('PASS verified admin identity replaces the guest login button and repeated rendering keeps one account menu');
 
-    const e=env('landing');e.context.apiGet=async endpoint=>{assert.equal(endpoint,'/rooms');return rooms;};
+    const e=env('landing');e.context.fetch=async endpoint=>{assert.equal(endpoint,'/api/public/rooms');return {ok:true,json:async()=>rooms};};
     await e.context.loadLandingRooms();
-    assert.equal(e.el('landing-total').textContent,'3');assert.equal(e.el('landing-free').textContent,'1');assert.equal(e.el('landing-types-count').textContent,'2');
-    console.log('PASS landing statistics reflect actual inventory, availability and room types');
+    assert.equal(e.el('landing-total').textContent,'3');assert.equal(e.el('landing-free').textContent,'0');assert.equal(e.el('landing-types-count').textContent,'2');
+    console.log('PASS landing statistics reflect public inventory, property count and room types');
 
-    e.context.apiGet=async()=>{throw Error('database unavailable')};await e.context.loadLandingRooms();assert.equal(e.el('landing-total').textContent,'3');assert.match(e.el('landing-sync').textContent,/lần tải trước/);
+    e.context.fetch=async()=>{throw Error('database unavailable')};await e.context.loadLandingRooms();assert.equal(e.el('landing-total').textContent,'3');assert.match(e.el('landing-sync').textContent,/lần tải trước/);
     console.log('PASS refresh failure retains last known inventory with an explicit stale-data status');
     console.log('Landing: 3 groups passed.');
 })().catch(error=>{console.error(error);process.exitCode=1;});

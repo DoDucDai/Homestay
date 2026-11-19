@@ -4,15 +4,18 @@ const loginForm = document.getElementById('login-form');
 let loginSubmitting = false, loginChecking = true, loginRedirecting = false, loginCheckVersion = 0;
 // NOTE FRONTEND: Chỉ nhận URL next cùng origin và thuộc danh sách trang cho phép để quay lại sau đăng nhập.
 function loginDestination(user) {
+    const fallback = user?.role === 'admin' ? 'bookings.html' : user?.role === 'customer' ? 'reserve.html' : 'landing.html';
     const next=new URLSearchParams(window.location.search).get('next');
-    if(!next) return 'landing.html';
+    if(!next) return fallback;
     try {
         const url=new URL(next,window.location.href);
-        const pages=['landing','explore','account','bookings','customers','services','checkin','checkout','rooms','statistics','assistant','support','policies'];
-        if(url.origin===window.location.origin && pages.some(page=>url.pathname==='/pages/'+page+'.html'))
-            return url.pathname+url.search+url.hash;
+        if(url.origin!==window.location.origin || url.username || url.password)return fallback;
+        if(url.pathname==='/pages/landing.html' && !url.search && !url.hash)return fallback;
+        const accessible=['landing','explore','reserve','account','assistant','policies','support','guest-bookings','guest-services','documents'];
+        if(user?.role==='admin')accessible.push('bookings','operations','payments','customers','services','checkin','checkout','rooms','statistics','rag-documents');
+        if(accessible.some(page=>url.pathname==='/pages/'+page+'.html'))return url.pathname+url.search+url.hash;
     } catch (_) {}
-    return 'landing.html';
+    return fallback;
 }
 // NOTE FRONTEND: Hiện thông báo đăng nhập bằng textContent, chọn vai trò alert/status cho trình đọc màn hình.
 function loginMessage(message = '', type = 'error') {
@@ -37,7 +40,7 @@ function updateLoginControls() {
     loginForm.querySelector('[type="submit"]').disabled = locked;
     loginForm.setAttribute('aria-busy', String(locked));
     document.getElementById('login-submit-label').textContent = loginChecking ? 'Đang kiểm tra...' : loginSubmitting ? 'Đang đăng nhập...' : loginRedirecting ? 'Đang chuyển trang...' : 'Đăng nhập';
-    document.getElementById('login-status').textContent = loginChecking ? 'Đang kiểm tra phiên đăng nhập...' : loginSubmitting ? 'Đang xác nhận tài khoản...' : loginRedirecting ? 'Đăng nhập thành công. Đang mở trang chủ...' : '';
+    document.getElementById('login-status').textContent = loginChecking ? 'Đang kiểm tra phiên đăng nhập...' : loginSubmitting ? 'Đang xác nhận tài khoản...' : loginRedirecting ? 'Đăng nhập thành công. Đang chuyển trang...' : '';
 }
 // NOTE FRONTEND: Kiểm tra phiên sẵn có, bỏ kết quả cũ nếu đã có lần kiểm tra mới; đăng nhập rồi thì chuyển đến trang đích.
 async function initializeLoginSession(force = false) {
@@ -56,7 +59,7 @@ if (loginForm) {
         document.getElementById(id).addEventListener('input', () => { loginFieldError(id); loginMessage(); });
     }
     // NOTE FRONTEND: Chặn gửi form mặc định và gửi lặp, kiểm tra độ dài rồi POST thông tin đăng nhập.
-    // Sau thành công, xóa mật khẩu trên form và đọc lại /auth/me trước khi chuyển trang; lỗi thì mở lại form.
+    // Sau thành công, dùng vai trò do máy chủ trả về để chọn trang đích.
     loginForm.addEventListener('submit', async event => {
         event.preventDefault(); if (loginSubmitting || loginChecking || loginRedirecting) return;
         const username = document.getElementById('username').value.trim();
@@ -68,10 +71,10 @@ if (loginForm) {
         }
         loginMessage(); loginSubmitting = true; updateLoginControls();
         try {
-            await apiPost('/auth/login', {username, password});
+            const {user}=await apiPost('/auth/login', {username, password});
+            if(!['admin','customer'].includes(user?.role))throw new Error('Không xác nhận được tài khoản. Vui lòng thử lại.');
             document.getElementById('password').value = '';
             setPasswordVisibility(document.getElementById('password'), document.getElementById('password-toggle'));
-            const user=await checkLogin(true);
             loginRedirecting = true; window.location.replace(loginDestination(user));
         } catch (error) {
             setPasswordVisibility(document.getElementById('password'), document.getElementById('password-toggle'));

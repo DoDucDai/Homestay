@@ -2,14 +2,15 @@
 // Luồng chung: sự kiện người dùng → kiểm tra dữ liệu/trạng thái → gọi API hoặc dựng giao diện → cập nhật kết quả.
 'use strict';
 let verificationUser=null,verificationBusy=false,verificationNextSend=0,verificationTimer=null;
-// NOTE FRONTEND: Chỉ cho URL quay về trang bookings cùng origin; URL ngoài hoặc không đúng trang sẽ dùng đường dẫn mặc định.
+// Khách có thể quay lại trang đặt phòng hoặc lịch sử của mình sau khi xác thực.
 function emailReturnTarget() {
     try {
         const requested=new URLSearchParams(window.location.search).get('next');
-        const url=new URL(requested || 'bookings.html',window.location.href);
-        if(url.origin===window.location.origin && url.pathname==='/pages/bookings.html')return url.pathname+url.search;
+        if(!requested)return 'guest-bookings.html';
+        const url=new URL(requested,window.location.href);
+        if(url.origin===window.location.origin && !url.username && !url.password && ['/pages/reserve.html','/pages/explore.html','/pages/guest-bookings.html'].includes(url.pathname))return url.pathname+url.search+url.hash;
     } catch(_) {}
-    return 'bookings.html';
+    return 'guest-bookings.html';
 }
 // NOTE FRONTEND: Hiện email/trạng thái thực và ẩn thao tác OTP nếu cấu hình đang tắt hoặc email đã xác thực.
 function renderEmailVerification(user) {

@@ -3,36 +3,60 @@
 checkLogin();
 let currentCheckoutBookingId = null, checkoutPreviewReady = false, checkoutSubmitting = false;
 let checkoutPreviewVersion = 0, checkoutListVersion = 0, paymentListVersion = 0, serviceCatalogVersion = 0;
-let officialInvoice = null, availableServices = [], servicesReady = false, serviceBusy = false;
-const invoiceFields = ['id','customer','room','checkin','checkout','nights','price-per-night','room-total','service-total','grand-total','paid-at','method','warning'];
+let officialInvoice = null, availableServices = [], servicesReady = false, serviceBusy = false, currentCheckoutQuote = null;
+const invoiceFields = ['id','customer','room','checkin','checkout','nights','price-per-night','room-total','service-total','grand-total','paid-at','method','warning','scheduled-start','scheduled-end','actual-checkin','actual-checkout','booked-total','extension-total','overstay-total','stay-policy'];
+let currentExtensionQuote=null;
+function checkoutBalanceDue(p){
+    return Math.max(0,p.grandTotal-(p.ledger?.netReceived??0));
+}
+function checkoutServiceLink(booking,request){
+    return 'services.html?'+new URLSearchParams({booking,...(request?{request}:{})});
+}
 // NOTE FRONTEND: Đồng bộ nút thêm dịch vụ, thu tiền, in và đóng theo preview đã sẵn sàng, đang ghi hay đã có hóa đơn.
+function serviceOrderStorageKey() {
+    return 'desk-service:'+currentUser?.userId+':'+currentCheckoutBookingId;
+}
+function pendingServiceOrder(){
+    if(!currentCheckoutBookingId || !currentUser)return null;
+    try{return JSON.parse(sessionStorage.getItem(serviceOrderStorageKey()));}catch{return null;}
+}
 function updateCheckoutControls() {
+    const pending=pendingServiceOrder();
     const locked = checkoutSubmitting || serviceBusy;
+    document.getElementById('extension-controls').hidden=!!officialInvoice || !checkoutPreviewReady || !currentCheckoutQuote?.stayPolicy;
+    document.getElementById('extension-preview-btn').disabled=locked;
+    document.getElementById('extension-confirm-btn').disabled=locked || !currentExtensionQuote;
+    document.getElementById('extension-end').disabled=locked;
+    document.getElementById('extension-accepted').disabled=locked;
     document.getElementById('invoice-state').textContent = officialInvoice ? 'Đã thanh toán · Hóa đơn đã lưu'
-        : checkoutSubmitting ? 'Đang ghi nhận thanh toán' : serviceBusy ? 'Đang cập nhật dịch vụ'
+        : checkoutSubmitting ? 'Đang lưu trả phòng' : serviceBusy ? 'Đang cập nhật dịch vụ'
         : checkoutPreviewReady ? 'Chưa thanh toán · Bản tạm tính' : 'Chưa có dữ liệu hóa đơn đã xác nhận';
     document.getElementById('invoice-actions-header').hidden = !!officialInvoice;
     document.getElementById('checkout-confirm-btn').setAttribute('aria-busy',String(checkoutSubmitting));
     document.getElementById('service-save-btn').setAttribute('aria-busy',String(serviceBusy));
-    document.getElementById('checkout-confirm-btn').disabled = !checkoutPreviewReady || locked || !!officialInvoice;
+    document.getElementById('checkout-confirm-btn').disabled = !checkoutPreviewReady || locked || !!pending || !!officialInvoice || Number(currentCheckoutQuote?.pendingServiceRequests)>0 || !currentCheckoutQuote?.ledger || checkoutBalanceDue(currentCheckoutQuote)!==0;
     document.getElementById('checkout-confirm-btn').hidden = !!officialInvoice;
-    document.getElementById('checkout-confirm-btn').textContent = checkoutSubmitting ? 'Đang ghi nhận...' : 'Xác nhận đã thu tiền & Check-out';
+    document.getElementById('checkout-confirm-btn').textContent = checkoutSubmitting ? 'Đang ghi nhận...' : 'Xác nhận trả phòng';
     document.getElementById('checkout-cancel-btn').disabled = locked;
-    document.getElementById('payment-method').disabled = locked || !checkoutPreviewReady || !!officialInvoice;
     document.getElementById('payment-controls').hidden = !!officialInvoice;
     document.getElementById('add-service-btn').disabled = locked || !checkoutPreviewReady || !!officialInvoice;
+    document.getElementById('add-service-btn').textContent=pending?'Kiểm tra lần thêm dịch vụ trước':'Thêm dịch vụ';
     document.getElementById('add-service-btn').hidden = !!officialInvoice;
     document.getElementById('invoice-print-btn').disabled = !officialInvoice || locked;
     document.getElementById('invoice-preview-btn').disabled = !officialInvoice || locked;
     document.getElementById('service-save-btn').disabled = !servicesReady || locked;
     document.getElementById('service-cancel-btn').disabled = locked;
-    document.getElementById('service-select').disabled = locked || !servicesReady;
-    document.getElementById('service-quantity').disabled = locked;
+    document.getElementById('service-select').disabled = locked || !servicesReady || !!pending;
+    document.getElementById('service-quantity').disabled = locked || !!pending;
+    document.getElementById('service-save-btn').textContent=pending?'Xác nhận lại lần thêm này':'Thêm dịch vụ';
     document.querySelectorAll('#invoice-services button').forEach(button => { button.disabled = locked || !checkoutPreviewReady; });
 }
 // NOTE FRONTEND: Xóa số liệu và hóa đơn cũ, đặt các nút về trạng thái chưa có preview hợp lệ.
 function resetCheckoutPreview() {
-    checkoutPreviewReady = false; officialInvoice = null;
+    checkoutPreviewReady = false; officialInvoice = null; currentCheckoutQuote = null;currentExtensionQuote=null;
+    document.getElementById('checkout-balance').textContent='Đang tải số tiền…';
+    document.getElementById('checkout-pending-services').hidden=true;
+    document.getElementById('extension-accepted').checked=false;document.getElementById('extension-status').textContent='';
     invoiceFields.forEach(key => { document.getElementById('inv-' + key).textContent = '--'; });
     tableState('invoice-services', 5, 'Chưa tải bảng kê dịch vụ.'); updateCheckoutControls();
 }
@@ -47,6 +71,7 @@ function closeCheckoutModal() {
 // NOTE FRONTEND: Đối chiếu bookingId, thời gian, giá giờ/đêm, các dòng dịch vụ và phép cộng tổng tiền trước khi cho thu tiền.
 function isValidCheckoutPreview(p, bookingId) {
     if (!p || p.bookingId !== bookingId) return false;
+    if(p.stayPolicy && (!Number.isInteger(p.stayRevision) || p.stayRevision<0))return false;
     if (!['pricePerNight','roomTotal','serviceTotal','grandTotal'].every(key => Number.isSafeInteger(p[key]) && p[key] >= 0 && p[key] <= 999999999999)) return false;
     if (p.billingUnit === 'Hour') {
         const elapsed=Date.parse(p.checkoutAt+'+07:00')-Date.parse(p.checkinAt+'+07:00');
@@ -65,6 +90,13 @@ function isValidCheckoutPreview(p, bookingId) {
 }
 // NOTE FRONTEND: Dựng nội dung hóa đơn tạm hoặc chính thức từ dữ liệu server, kèm bảng kê dịch vụ và cảnh báo.
 function renderInvoice(p, official = false) {
+    for(const [id,value] of Object.entries({
+        'scheduled-start':stayTimeLabel(p.scheduledStartAt), 'scheduled-end':stayTimeLabel(p.scheduledEndAt),
+        'actual-checkin':stayTimeLabel(p.actualCheckinAt), 'actual-checkout':p.actualCheckoutAt?stayTimeLabel(p.actualCheckoutAt):'Chưa trả · Báo giá lúc '+stayTimeLabel(p.previewedAt),
+        'booked-total':formatMoney(p.bookedRoomTotal??p.roomTotal),'extension-total':formatMoney(p.extensionTotal??0),
+        'overstay-total':formatMoney(p.overstayTotal??0),
+        'stay-policy':p.stayPolicy?'Miễn '+p.stayPolicy.graceMinutes+' phút quá giờ · Dọn '+p.stayPolicy.cleaningMinutes+' phút · Trả sớm không giảm tiền':'Điều kiện cũ; không tự áp phụ thu mới'
+    }))document.getElementById('inv-'+id).textContent=value;
     document.getElementById('invoice-title').textContent = official ? 'Hóa đơn HD' + p.paymentId : 'Tạm tính BK' + p.bookingId;
     const values = {id: official ? 'HD'+p.paymentId : 'BK'+p.bookingId, customer:p.customerName || '', room:(p.roomCode || '')+' — '+(p.roomName || ''),
         checkin:bookingTime(p,'checkin'), checkout:bookingTime(p,'checkout'), nights:p.billingUnit==='Hour'?p.billedHours+' giờ':p.nights+' đêm',
@@ -74,8 +106,17 @@ function renderInvoice(p, official = false) {
     Object.entries(values).forEach(([key,value]) => { document.getElementById('inv-'+key).textContent = value; });
     const body = document.getElementById('invoice-services'); body.replaceChildren();
     if (!p.services.length) tableState('invoice-services',official ? 4 : 5,'Chưa sử dụng dịch vụ.');
-    p.services.forEach(s => appendTableRow(body,[s.serviceName,s.quantity,formatMoney(s.unitPrice),formatMoney(s.totalPrice)],
-        official ? [] : [actionButton('Hủy dòng','btn btn-danger',() => removeBookingService(s.bookingServiceId))]));
+    p.services.forEach(s => {
+        const actions=[];
+        if(!official){
+            if(s.guestServiceRequestId){
+                const link=textNode('a','Điều chỉnh yêu cầu','btn btn-secondary');
+                link.href=checkoutServiceLink(p.bookingId,s.guestServiceRequestId);
+                actions.push(link);
+            }else actions.push(actionButton('Hủy dòng','btn btn-danger',()=>removeBookingService(s.bookingServiceId)));
+        }
+        appendTableRow(body,[s.serviceName,s.quantity,formatMoney(s.unitPrice),formatMoney(s.totalPrice)],actions);
+    });
 }
 document.addEventListener('DOMContentLoaded', async () => {
     if (!await checkLogin()) return;
@@ -135,13 +176,18 @@ async function openCheckoutModal(bookingId) {
     if (checkoutSubmitting || serviceBusy) return;
     const version = ++checkoutPreviewVersion; currentCheckoutBookingId = bookingId; resetCheckoutPreview();
     document.getElementById('invoice-title').textContent = 'Tạm tính BK'+bookingId;
-    document.getElementById('payment-method').value = 'Tiền mặt';
     document.getElementById('checkout-status').textContent = 'Đang tải hóa đơn tạm tính...'; openModal('checkout-modal');
     try {
         const p = await apiGet('/checkout/preview/'+bookingId);
         if (version !== checkoutPreviewVersion) return;
         if (p.success !== true || !isValidCheckoutPreview(p,bookingId)) throw new Error('Dữ liệu hóa đơn tạm tính không hợp lệ.');
-        renderInvoice(p); checkoutPreviewReady = true; document.getElementById('checkout-status').textContent = '';
+        renderInvoice(p);
+        document.getElementById('checkout-ledger-link').href='payments.html?booking='+bookingId;
+        document.getElementById('checkout-balance').textContent='Đã thu ròng '+formatMoney(p.ledger?.netReceived??0)+' · Còn phải thu theo bảng kê '+formatMoney(checkoutBalanceDue(p));
+        document.getElementById('checkout-pending-services').hidden=!(p.pendingServiceRequests>0);
+        document.getElementById('checkout-pending-service-total').textContent=p.pendingServiceRequests+' yêu cầu chưa xử lý · Giá trị dịch vụ đang chờ '+formatMoney(p.ledger?.pendingServiceTotal??0);
+        document.getElementById('checkout-service-requests-link').href=checkoutServiceLink(bookingId);
+        currentCheckoutQuote=p; checkoutPreviewReady = true; document.getElementById('checkout-status').textContent = '';
     } catch (err) {
         if (version !== checkoutPreviewVersion) return;
         resetCheckoutPreview(); document.getElementById('checkout-status').textContent = err.message;
@@ -182,6 +228,13 @@ async function openServiceModal() {
     document.getElementById('service-select').replaceChildren(selectOption('','Đang tải...'));
     document.getElementById('service-quantity').value = '1'; document.getElementById('service-status').textContent = 'Đang tải danh mục dịch vụ...';
     document.getElementById('service-price').textContent = '--'; openModal('service-modal'); updateCheckoutControls();
+    const pending=pendingServiceOrder();
+    if(pending){
+        document.getElementById('service-select').replaceChildren(selectOption(pending.serviceId,pending.name));
+        document.getElementById('service-quantity').value=pending.quantity;
+        document.getElementById('service-status').textContent='Lần thêm trước chưa có phản hồi. Xác nhận lại để đối chiếu cùng một dòng dịch vụ.';
+        servicesReady=true;updateCheckoutControls();return;
+    }
     try {
         const list = expectList(await apiGet('/services'));
         if (version !== serviceCatalogVersion) return;
@@ -208,10 +261,26 @@ function updateServicePrice() {
 async function addBookingService() {
     if (!servicesReady || !checkoutPreviewReady || serviceBusy || checkoutSubmitting || officialInvoice) return;
     const serviceId = Number(document.getElementById('service-select').value), quantity = Number(document.getElementById('service-quantity').value);
-    if (!availableServices.some(s => s.serviceId === serviceId) || !Number.isInteger(quantity) || quantity < 1 || quantity > 10000) {
+    const service=availableServices.find(s=>s.serviceId===serviceId);
+    const pending=pendingServiceOrder();
+    if (!pending && (!service || !Number.isInteger(quantity) || quantity < 1 || quantity > 10000)) {
         document.getElementById('service-status').textContent = 'Chọn dịch vụ và số lượng nguyên từ 1–10000.'; return;
     }
-    await mutateService(() => apiPost('/bookings/'+currentCheckoutBookingId+'/services',{serviceId,quantity}));
+    const order=pending || {key:crypto.randomUUID(),serviceId,quantity,name:service.serviceName};
+    const storage=serviceOrderStorageKey();
+    try{sessionStorage.setItem(storage,JSON.stringify(order));}
+    catch{document.getElementById('service-status').textContent='Cần cho phép lưu phiên để đối chiếu lần thêm dịch vụ.';return;}
+    await mutateService(async()=>{
+        try{
+            const result=await apiPost('/bookings/'+currentCheckoutBookingId+'/services',
+                {serviceId:order.serviceId,quantity:order.quantity},order.key);
+            if(result.success===true)sessionStorage.removeItem(storage);
+            return result;
+        }catch(error){
+            if([400,404,409].includes(error.status))sessionStorage.removeItem(storage);
+            throw error;
+        }
+    });
 }
 // NOTE FRONTEND: Xác nhận và gửi DELETE theo ID dòng dịch vụ gọi nhầm, không phải xóa dịch vụ trong danh mục.
 async function removeBookingService(id) {
@@ -232,24 +301,60 @@ async function mutateService(write) {
 // NOTE FRONTEND: Gửi phương thức thanh toán cho booking; chỉ chuyển sang hóa đơn chính thức khi server trả kết quả thành công.
 async function confirmCheckout() {
     if (!currentCheckoutBookingId || !checkoutPreviewReady || checkoutSubmitting || serviceBusy || officialInvoice) return;
-    const method = document.getElementById('payment-method').value;
-    if (!['Tiền mặt','Chuyển khoản','Thẻ ngân hàng'].includes(method)) return;
-    if (!await askConfirmation('Xác nhận bạn đã thu đủ tiền và trả phòng? Hệ thống chỉ ghi nhận phương thức thu tiền.')) return;
+    if(!currentCheckoutQuote?.ledger||checkoutBalanceDue(currentCheckoutQuote)!==0||currentCheckoutQuote.pendingServiceRequests>0)return;
+    if (!await askConfirmation('Xác nhận trả phòng và lưu bảng kê cuối? Tiền đã ghi nhận trong sổ thanh toán.')) return;
     if (!currentCheckoutBookingId || !checkoutPreviewReady || checkoutSubmitting || serviceBusy || officialInvoice) return;
     const bookingId = currentCheckoutBookingId; checkoutSubmitting = true; updateCheckoutControls();
-    document.getElementById('checkout-status').textContent = 'Đang ghi nhận thanh toán...';
-    let paymentId = null, message = '';
+    document.getElementById('checkout-status').textContent = 'Đang lưu trả phòng...';
+    let paymentId = null, message = '', servicesOpen=false;
     try {
-        const res = await apiPost('/checkout/'+bookingId,{paymentMethod:method});
+        const res = await apiPost('/checkout/'+bookingId,{expectedGrandTotal:currentCheckoutQuote.grandTotal,expectedStayRevision:currentCheckoutQuote.stayRevision});
         if (res.success !== true || !Number.isInteger(res.paymentId) || res.paymentId < 1) throw new Error('Chưa xác nhận được mã hóa đơn.');
         paymentId = res.paymentId;
     } catch (err) {
         message = err.message;
+        servicesOpen=err.code==='SERVICE_REQUESTS_OPEN';
         // A lost POST response may follow a successful commit. Reconcile using reads only.
-        try { const list = expectList(await apiGet('/payments?bookingId='+bookingId)); paymentId = list.find(p => p.bookingId === bookingId)?.paymentId || null; }
-        catch { message += ' Chưa đối soát được; tải lại danh sách hóa đơn trước khi thử tiếp.'; }
+        if(!servicesOpen){
+            try { const list = expectList(await apiGet('/payments?bookingId='+bookingId)); paymentId = list.find(p => p.bookingId === bookingId)?.paymentId || null; }
+            catch { message += ' Chưa đối soát được; tải lại danh sách hóa đơn trước khi thử tiếp.'; }
+        }
     } finally { checkoutSubmitting = false; checkoutPreviewReady = false; updateCheckoutControls(); }
     loadCheckedInBookings(); loadPayments();
     if (paymentId) await openPayment(paymentId);
+    else if(servicesOpen){
+        await openCheckoutModal(bookingId);
+        document.getElementById('checkout-status').textContent=message;
+    }
     else document.getElementById('checkout-status').textContent = message+' Hãy đóng và kiểm tra lại booking/hóa đơn; không tự gửi lại thanh toán.';
+}
+function resetExtensionQuote() {
+    currentExtensionQuote=null;document.getElementById('extension-accepted').checked=false;
+    document.getElementById('extension-status').textContent='Kiểm tra lịch và báo giá trước khi gia hạn.';updateCheckoutControls();
+}
+async function previewStayExtension() {
+    if(!checkoutPreviewReady || checkoutSubmitting || serviceBusy || officialInvoice)return;
+    const id=currentCheckoutBookingId,end=document.getElementById('extension-end').value;
+    resetExtensionQuote();serviceBusy=true;updateCheckoutControls();
+    try {
+        const quote=await apiGet('/bookings/'+id+'/extension-preview?checkoutAt='+encodeURIComponent(end+'+07:00'));
+        if(quote.success!==true || !Number.isSafeInteger(quote.extraAmount) || quote.extraAmount<0 || !Number.isInteger(quote.stayRevision))throw new Error('Báo giá gia hạn chưa hợp lệ.');
+        currentExtensionQuote=quote;
+        document.getElementById('extension-status').textContent='Trả mới '+stayTimeLabel(quote.scheduledEndAt)+' · Thêm '+(quote.extraNights?quote.extraNights+' đêm':quote.extraHours+' giờ')+' · Phụ thu '+formatMoney(quote.extraAmount)+'.';
+    } catch(error) {document.getElementById('extension-status').textContent=error.message;}
+    finally {serviceBusy=false;updateCheckoutControls();}
+}
+async function confirmStayExtension() {
+    if(!currentExtensionQuote || serviceBusy || checkoutSubmitting || officialInvoice)return;
+    if(!document.getElementById('extension-accepted').checked){document.getElementById('extension-status').textContent='Cần xác nhận khách đồng ý báo giá.';return;}
+    const reason=document.getElementById('extension-reason').value.trim();if(!reason){document.getElementById('extension-status').textContent='Nhập lý do gia hạn đã trao đổi với khách.';return;}
+    const id=currentCheckoutBookingId,quote=currentExtensionQuote;
+    serviceBusy=true;updateCheckoutControls();let message='';
+    try {
+        const result=await apiPost('/bookings/'+id+'/extend',{checkoutAt:quote.scheduledEndAt,expectedStayRevision:quote.stayRevision,expectedAmount:quote.extraAmount,accepted:true,reason});
+        if(result.success!==true)throw new Error(result.message||'Chưa xác nhận gia hạn.');
+        message='Đã gia hạn theo báo giá đã đồng ý.';
+    } catch(error) {message=error.message+' Hãy kiểm tra lại lịch trước khi thử tiếp.';}
+    finally {serviceBusy=false;currentExtensionQuote=null;}
+    await openCheckoutModal(id);document.getElementById('checkout-status').textContent=message;loadCheckedInBookings();
 }

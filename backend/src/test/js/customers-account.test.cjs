@@ -88,10 +88,12 @@ function accountEnv(handler) {
     e=env('customers');vm.runInContext("currentUser={role:'customer'}",e.context);e.context.renderTable([{...guest,documentType:'PASSPORT',cccd:'AB123456',phone:'0901234567'}]);
     assert.equal(e.el('customers-tbody').children[0].children.at(-1).children.length,2);await e.context.deleteCustomer(1,'Guest');assert.equal(e.writes.length,0);
     e=env('services');vm.runInContext("currentUser={role:'customer'}",e.context);e.context.renderTable([{serviceId:1,serviceName:'Water',unitPrice:10000,status:'Hoạt động'}]);
-    assert.equal(e.el('services-tbody').children[0].children.at(-1).children.length,2);
+    assert.equal(e.el('services-tbody').children[0].children.at(-1).children.length,0);
     e.context.openEditModal({serviceId:1,serviceName:'Water',unitPrice:10000,status:'Hoạt động'});
+    await e.context.saveService();assert.equal(e.writes.length,0);
+    vm.runInContext("currentUser={role:'admin'}",e.context);e.context.openEditModal({serviceId:1,serviceName:'Water',unitPrice:10000,status:'Hoạt động'});
     await e.context.saveService();assert.equal(e.writes[0].endpoint,'/services/1');
-    pass('staff can edit service catalog while customer deletion remains restricted');
+    pass('customer cannot mutate service catalog; admin can edit while customer deletion remains restricted');
 
     e=env('customers');e.context.openAddModal();e.el('customer-email').value='invalid';e.el('customer-address').value='x'.repeat(201);
     await e.context.saveCustomer();assert.equal(e.writes.length,0);assert.equal(e.el('customer-name').focused,true);
@@ -127,8 +129,8 @@ function accountEnv(handler) {
 
     a=accountEnv();await a.events.DOMContentLoaded();
     a.el('account-info-link').events.click({preventDefault(){}});assert.equal(a.context.window.location.href,'account.html#profile-personal');
-    a.el('account-admin-link').events.click({preventDefault(){}});assert.equal(a.context.window.location.href,'statistics.html');
-    vm.runInContext('accountBusy=true',a.context);a.context.setAccountBusy(true);a.el('account-info-link').events.click({preventDefault(){}});assert.equal(a.context.window.location.href,'statistics.html');
+    a.el('account-admin-link').events.click({preventDefault(){}});assert.equal(a.context.window.location.href,'bookings.html');
+    vm.runInContext('accountBusy=true',a.context);a.context.setAccountBusy(true);a.el('account-info-link').events.click({preventDefault(){}});assert.equal(a.context.window.location.href,'bookings.html');
     vm.runInContext('accountBusy=false',a.context);a.context.setAccountBusy(false);a.context.addAccountControls({fullName:'Staff',role:'customer'});assert.equal(a.el('account-admin-link').hidden,true);
     pass('profile/admin links navigate correctly, block navigation during writes and hide administration for staff');
 

@@ -5,8 +5,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.*;
 import java.util.*;
-import java.util.concurrent.*;
-import java.util.function.Supplier;
+import java.util.concurrent.TimeUnit;
 
 /** Real SQL Server checks in a disposable database, never the configured database. */
 // NOTE KIỂM THỬ: Kiểm tra qua HTTP/SQL thật: đăng nhập, cookie, CSRF, CORS, phân quyền và thu hồi phiên khi đổi mật khẩu/quyền.
@@ -43,7 +42,7 @@ public class SecurityHttpSqlServerIT {
                     if (!batch.isBlank()) stmt.execute(batch);
                 }
                 ProcessBuilder child = new ProcessBuilder(
-                        Path.of(System.getProperty("java.home"), "bin", "java.exe").toString(),
+                        Path.of(System.getProperty("java.home"), "bin", System.getProperty("os.name").startsWith("Windows")?"java.exe":"java").toString(),
                         "-cp", System.getProperty("java.class.path"),
                         SecurityHttpSqlServerIT.class.getName(), "--isolated-child");
                 child.environment().put("DB_NAME", database);
@@ -92,30 +91,10 @@ public class SecurityHttpSqlServerIT {
         if (!condition) throw new AssertionError(message);
     }
 
-    private static boolean success(Map<String, Object> response) {
-        return Boolean.TRUE.equals(response.get("success"));
-    }
-
     private static void pass(String name) {
         passed++;
         System.out.println("PASS " + name);
     }
-
-    private static List<Map<String, Object>> concurrent(Supplier<Map<String, Object>> a,
-                                                       Supplier<Map<String, Object>> b) throws Exception {
-        ExecutorService executor = Executors.newFixedThreadPool(2);
-        CountDownLatch start = new CountDownLatch(1);
-        try {
-            Future<Map<String, Object>> one = executor.submit(() -> { start.await(); return a.get(); });
-            Future<Map<String, Object>> two = executor.submit(() -> { start.await(); return b.get(); });
-            start.countDown();
-            return List.of(one.get(20, TimeUnit.SECONDS), two.get(20, TimeUnit.SECONDS));
-        } finally {
-            executor.shutdownNow();
-        }
-    }
-
-
 
     private static final com.fasterxml.jackson.databind.ObjectMapper JSON=new com.fasterxml.jackson.databind.ObjectMapper();
     private static String base;
@@ -134,8 +113,25 @@ public class SecurityHttpSqlServerIT {
             if(body!=null) request.header("Content-Type","application/json");
             return http.send(request.method(method,publisher).build(),java.net.http.HttpResponse.BodyHandlers.ofString());
         }
+        void collect(int booking) throws Exception {
+            var summary=data(get("/api/bookings/"+booking+"/ledger"));
+            var request=java.net.http.HttpRequest.newBuilder(java.net.URI.create(base+"/api/bookings/"+booking+"/payment-intents"))
+                .header("Content-Type","application/json").header("X-CSRF-TOKEN",token).header("Idempotency-Key",java.util.UUID.randomUUID().toString())
+                .POST(java.net.http.HttpRequest.BodyPublishers.ofString(JSON.writeValueAsString(Map.of("method","Cash","purpose","Balance","expectedTotal",summary.get("total"))))).build();
+            var created=http.send(request,java.net.http.HttpResponse.BodyHandlers.ofString());status(created,200);
+            var intent=data(created);status(write("POST","/api/bookings/"+booking+"/payment-intents/"+intent.get("intentId")+"/confirm",Map.of("receivedAmount",intent.get("amount"),"reason","Collected for regression fixture")),200);
+        }
         java.net.http.HttpResponse<String> get(String path) throws Exception { return send("GET",path,null,Map.of()); }
         java.net.http.HttpResponse<String> write(String method,String path,Object body) throws Exception {
+            if("POST".equals(method) && path.matches("/api/checkout/[0-9]+")) {
+                var preview=get("/api/checkout/preview/"+path.substring(path.lastIndexOf('/')+1));
+                if(preview.statusCode()==200) {
+                    Map<String,Object> approved=new LinkedHashMap<>();
+                    if(body instanceof Map<?,?> fields)fields.forEach((key,value)->approved.put(key.toString(),value));
+                    approved.put("expectedGrandTotal",data(preview).get("grandTotal"));
+                    approved.put("expectedStayRevision",data(preview).get("stayRevision"));body=approved;
+                }
+            }
             return send(method,path,body,Map.of("X-CSRF-TOKEN",token));
         }
         java.net.http.HttpResponse<String> csrf() throws Exception {
@@ -148,7 +144,7 @@ public class SecurityHttpSqlServerIT {
         }
         String session() {
             return cookies.getCookieStore().getCookies().stream().filter(c -> "HOMESTAY_SESSION".equals(c.getName()))
-                    .map(java.net.HttpCookie::getValue).findFirst().orElse(null);
+                    .map(cookie->cookie.getValue()).findFirst().orElse(null);
         }
     }
     @SuppressWarnings("unchecked")
@@ -224,10 +220,11 @@ public class SecurityHttpSqlServerIT {
         pass("IP and concurrent account rate limits expire correctly after the cooldown");
 
         var application=new org.springframework.boot.SpringApplication(com.homestay.HomestayApplication.class);
+        TestStayClock.install(application);
         try(var context=(org.springframework.boot.web.servlet.context.ServletWebServerApplicationContext)application.run(
                 "--server.port=0","--server.address=127.0.0.1","--spring.main.banner-mode=off","--logging.level.root=ERROR",
                 "--auth.allowed-origins=http://localhost:5500","--server.servlet.session.cookie.secure=false")) {
-            base="http://localhost:"+context.getWebServer().getPort();
+            base="http://localhost:"+context.getWebServer().getPort();com.homestay.controller.OperationsTestSupport.readyAll();
             Client anonymous=new Client();
             status(anonymous.get("/pages/login.html"),200);status(anonymous.get("/js/api.js"),200);
             status(anonymous.get("/pages/landing.html"),200);
@@ -257,6 +254,12 @@ public class SecurityHttpSqlServerIT {
             var room=admin.write("POST","/api/rooms",Map.of("roomCode","SEC1","roomName","Security room","roomType","Single","price",300000));
             status(room,200);require(Boolean.TRUE.equals(data(room).get("success")),"Admin cannot create room");
             status(admin.get("/api/statistics/overview"),200);
+            status(admin.write("POST","/api/services",Map.of("serviceName","Admin catalog check","unitPrice",12000,"status","Hoạt động")),200);
+            int catalogId=Integer.parseInt(value("SELECT service_id FROM Services WHERE service_name=N'Admin catalog check'"));
+            status(admin.write("PUT","/api/services/"+catalogId,Map.of("serviceName","Admin catalog updated","unitPrice",15000,"status","Ngừng")),200);
+            require("15000".equals(value("SELECT CONVERT(varchar(20),unit_price) FROM Services WHERE service_id="+catalogId)),"Admin catalog update not persisted");
+            status(admin.write("DELETE","/api/services/"+catalogId,null),200);
+            require("0".equals(value("SELECT COUNT(*) FROM Services WHERE service_id="+catalogId)),"Admin catalog delete not persisted");
             pass("missing/wrong CSRF rejected while admin can mutate with valid token and read statistics");
 
             Client unknown=new Client(),wrong=new Client();
@@ -272,48 +275,38 @@ public class SecurityHttpSqlServerIT {
 
             Client staff=new Client();var staffLogin=staff.login("customer",STAFF_PASSWORD);status(staffLogin,200);
             require("customer".equals(user(staffLogin).get("role")),"Forged login role trusted");
-            status(staff.get("/api/rooms"),200);status(staff.get("/api/services"),200);status(staff.get("/api/customers"),200);
-            status(staff.get("/api/statistics/overview"),403);
-            status(staff.get("/pages/statistics.html"),403);
-            status(staff.get("/pages/rooms.html"),403);
-            status(staff.get("/pages/customers.html?workspace=admin"),403);
-            status(staff.get("/pages/customers.html"),200);
+            status(staff.get("/api/services"),200);
             status(staff.get("/pages/account.html"),200);
-            status(staff.write("POST","/api/rooms",Map.of()),403);
-            status(staff.write("PUT","/api/rooms/1",Map.of()),403);
-            status(staff.write("PUT","/api/rooms/1/status",Map.of("status","Bảo trì")),403);
-            status(staff.get("/api/rooms?type=Single&status=Tr%E1%BB%91ng&search=P"),200);
-            status(staff.get("/api/payments"),200);
-            for(String path:List.of("/api/rooms/1","/api/customers/1")) status(staff.write("DELETE",path,null),403);
-            status(staff.write("POST","/api/services",Map.of("serviceName","Staff catalog test","unitPrice",12000,"status","Hoạt động")),200);
-            int staffService=Integer.parseInt(value("SELECT service_id FROM Services WHERE service_name=N'Staff catalog test'"));
-            status(staff.write("PUT","/api/services/"+staffService,Map.of("serviceName","Staff catalog updated","unitPrice",15000,"status","Ngừng")),200);
-            require("15000".equals(value("SELECT CONVERT(varchar(20),unit_price) FROM Services WHERE service_id="+staffService)),"Staff service update not persisted");
-            status(staff.write("DELETE","/api/services/"+staffService,null),200);
             status(staff.send("PUT","/api/rooms/1",Map.of("role","admin","userId",1),Map.of("X-CSRF-TOKEN",staff.token,"X-Role","admin")),403);
-            pass("staff service create/edit/delete allowed; room writes, admin statistics/customer deletion and forged role denied");
+            pass("customer identity cannot forge admin authority in headers or JSON");
 
-            var customer=staff.write("POST","/api/customers",Map.of("fullName","Test guest","cccd","000000000001","phone","0900000000"));
-            status(customer,200);require(Boolean.TRUE.equals(data(customer).get("success")),"Staff customer create failed");
+            var customer=admin.write("POST","/api/customers",Map.of("fullName","Test guest","cccd","000000000001","phone","0900000000"));
+            status(customer,200);require(Boolean.TRUE.equals(data(customer).get("success")),"Admin customer create failed");
             int customerId=Integer.parseInt(value("SELECT MAX(customer_id) FROM Customers"));
             int roomId=Integer.parseInt(value("SELECT MAX(room_id) FROM Rooms"));
             sql("INSERT INTO Services(service_name,unit_price,status) VALUES(N'Water',10000,N'Hoạt động')");
             int serviceId=Integer.parseInt(value("SELECT MAX(service_id) FROM Services"));
             java.time.LocalDate today=java.time.LocalDate.now(java.time.ZoneId.of("Asia/Ho_Chi_Minh"));
-            var booking=staff.write("POST","/api/bookings",Map.of("customerId",customerId,"roomId",roomId,"checkinDate",today.toString(),"checkoutDate",today.plusDays(1).toString()));
-            status(booking,200);require(Boolean.TRUE.equals(data(booking).get("success")),"Staff booking failed");
+            var booking=admin.write("POST","/api/bookings",Map.of("customerId",customerId,"roomId",roomId,"checkinDate",today.toString(),"checkoutDate",today.plusDays(1).toString()));
+            status(booking,200);require(Boolean.TRUE.equals(data(booking).get("success")),"Admin booking failed");
             int bookingId=((Number)data(booking).get("bookingId")).intValue();
-            status(staff.write("PUT","/api/checkin/"+bookingId,null),200);
-            var service=staff.write("POST","/api/bookings/"+bookingId+"/services",Map.of("serviceId",serviceId,"quantity",2));status(service,200);
-            require(Boolean.TRUE.equals(data(service).get("success")),"Staff service add failed");
+            com.homestay.controller.OperationsTestSupport.readyAll();com.homestay.controller.OperationsTestSupport.inspectedGuest(bookingId);status(admin.write("PUT","/api/checkin/"+bookingId,com.homestay.controller.OperationsTestSupport.checkinRevision(bookingId)),200);
+            var service=admin.send("POST","/api/bookings/"+bookingId+"/services",Map.of("serviceId",serviceId,"quantity",2),Map.of("X-CSRF-TOKEN",admin.token,"Idempotency-Key",java.util.UUID.randomUUID().toString()));status(service,200);
+            require(Boolean.TRUE.equals(data(service).get("success")),"Admin service add failed");
             int lineId=((Number)data(service).get("bookingServiceId")).intValue();
-            var removal=staff.write("DELETE","/api/bookings/services/"+lineId,null);status(removal,200);
-            require(Boolean.TRUE.equals(data(removal).get("success")),"Staff service delete failed");
-            var payment=staff.write("POST","/api/checkout/"+bookingId,Map.of());status(payment,200);
-            require(Boolean.TRUE.equals(data(payment).get("success")),"Staff checkout failed");
-            status(staff.get("/api/payments/"+data(payment).get("paymentId")),200);
-            status(staff.get("/api/payments?bookingId="+bookingId),200);
-            pass("staff customer/booking/check-in/service add-delete/checkout/invoice flow works through protected HTTP APIs");
+            var removal=admin.write("DELETE","/api/bookings/services/"+lineId,null);status(removal,200);
+            require(Boolean.TRUE.equals(data(removal).get("success")),"Admin service delete failed");
+            admin.collect(bookingId);var payment=admin.write("POST","/api/checkout/"+bookingId,Map.of());status(payment,200);
+            require(Boolean.TRUE.equals(data(payment).get("success")),"Admin checkout failed");
+            status(admin.get("/api/payments/"+data(payment).get("paymentId")),200);
+            status(admin.get("/api/payments?bookingId="+bookingId),200);
+            pass("admin customer/booking/check-in/service add-delete/checkout/invoice flow works through protected HTTP APIs");
+
+            CustomerAccessChecks.verify((method,path,body)->staff.write(method,path,body),customerId,roomId,bookingId,serviceId,lineId,((Number)data(payment).get("paymentId")).intValue());
+            sql("INSERT INTO Users(username,password,password_scheme,full_name,role) SELECT 'customer_b',password,password_scheme,N'Customer B','customer' FROM Users WHERE username='customer'");
+            Client secondCustomer=new Client();status(secondCustomer.login("customer_b",STAFF_PASSWORD),200);
+            CustomerAccessChecks.verify((method,path,body)->secondCustomer.write(method,path,body),customerId,roomId,bookingId,serviceId,lineId,((Number)data(payment).get("paymentId")).intValue());
+            pass("phase 1: two customers denied all operational IDs, filters, invoices, exports and mutations without changing SQL data");
 
             Client cors=new Client();
             var allowed=cors.send("OPTIONS","/api/rooms",null,Map.of("Origin","http://localhost:5500","Access-Control-Request-Method","GET","Access-Control-Request-Headers","X-CSRF-TOKEN"));

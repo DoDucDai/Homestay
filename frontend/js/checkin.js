@@ -11,6 +11,7 @@ const checkinBusy = new Set();
 function checkinGroup(booking) {
     const reason=checkinReason(booking);
     if(!reason)return 'ready';
+    if(booking.scheduledStartAt)return Date.parse(vietnamNow()+'+07:00')<Date.parse(booking.scheduledStartAt)?'upcoming':'attention';
     const start=booking.billingUnit==='Hour'?booking.checkinAt:booking.checkinDate;
     const now=booking.billingUnit==='Hour'?vietnamNow():vietnamToday();
     return start && now<start?'upcoming':'attention';
@@ -30,6 +31,12 @@ function refreshCheckinView() { renderTable([...pendingCheckins.values()]); }
 function checkinReason(booking) {
     const today = vietnamToday();
     if (booking.status !== 'Confirmed') return 'Booking không còn ở trạng thái chờ nhận phòng.';
+    if(booking.scheduledStartAt && booking.scheduledEndAt) {
+        const now=Date.parse(vietnamNow()+'+07:00');
+        if(now<Date.parse(booking.scheduledStartAt))return 'Chưa đến giờ nhận phòng đã chốt.';
+        if(now>=Date.parse(booking.scheduledEndAt))return 'Đã hết thời gian dự kiến. Cần xử lý booking.';
+        return '';
+    }
     if (booking.billingUnit === 'Hour') {
         if(!booking.checkinAt || !booking.checkoutAt) return 'Thiếu giờ nhận/trả phòng.';
         if(vietnamNow()<booking.checkinAt) return 'Chưa đến giờ nhận phòng.';
@@ -74,7 +81,8 @@ function renderTable(bookings) {
             () => doCheckin(b.bookingId, b.roomCode, b.customerName));
         button.disabled = !!reason || checkinBusy.has(b.bookingId); button.title = reason;
         button.setAttribute('aria-label',button.textContent+' BK'+b.bookingId);
-        const actions = [button];
+        const profile=textNode('a','Kiểm tra người ở, phòng và tiền');profile.href='operations.html?arrival='+b.bookingId;
+        const actions = [button,profile];
         const state=textNode('div','');
         const group=checkinGroup(b);
         state.append(textNode('span',({ready:'Đến lịch nhận',upcoming:'Chưa đến lịch',attention:'Cần xử lý'})[group],'badge '+({ready:'badge-success',upcoming:'badge-info',attention:'badge-neutral'})[group]));
@@ -131,10 +139,10 @@ async function confirmCheckin() {
     updateCheckinControls(); renderTable([...pendingCheckins.values()]);
     document.getElementById('checkin-status').textContent = 'Đang xác nhận nhận phòng...';
     try {
-        const result = await apiPut('/checkin/' + booking.bookingId, {});
+        const result = await apiPut('/checkin/' + booking.bookingId, {expectedRevision:booking.stayRevision});
         if (result.success !== true) throw new Error(result.message || 'Chưa xác nhận được việc nhận phòng.');
         checkinSubmitting = false; checkinBusy.delete(booking.bookingId); closeCheckinModal();
-        document.getElementById('checkin-success-message').textContent = `Đã nhận phòng cho ${booking.customerName || ''}, phòng ${booking.roomCode || ''}. Quản lý dịch vụ tại trang khách đang ở.`;
+        document.getElementById('checkin-success-message').textContent = `Đã nhận phòng cho ${result.customerName}, phòng ${result.roomCode}. Quản lý dịch vụ tại trang khách đang ở.`;
         document.getElementById('checkin-success').hidden = false;
         showAlert(result.message || 'Nhận phòng thành công!');
         await loadPendingBookings();

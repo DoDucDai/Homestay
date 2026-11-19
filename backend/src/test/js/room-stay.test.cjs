@@ -43,5 +43,14 @@ function setup(rate=70000){
  assert.equal(e.context.isValidCheckoutPreview({...p,pricePerNight:0,nights:0,billedHours:1},1),false);
  e.context.renderInvoice(p);assert.equal(e.el('inv-nights').textContent,'2 giờ');assert.ok(e.el('inv-price-per-night').textContent.includes('/ giờ'));
  pass('full invoice supports hourly stays while preserving hour labels and arithmetic validation');
+ e=setup();await e.context.openRoomStay(room);
+ const preview={...p,success:true,stayRevision:2,ledger:{netReceived:40000,balanceDue:100000}};
+ const originalGet=e.context.apiGet;e.context.apiGet=async url=>url.startsWith('/checkout/preview/')?preview:originalGet(url);
+ await e.context.previewStayCheckout(booking);assert.equal(e.el('stay-checkout-confirm').disabled,true);
+ assert.equal(e.el('stay-ledger-link').href,'payments.html?booking=1');await e.context.payRoomStay();assert.equal(e.writes.length,0);
+ preview.ledger={netReceived:140000,balanceDue:0};await e.context.previewStayCheckout(booking);
+ assert.equal(e.el('stay-checkout-confirm').disabled,false);await e.context.payRoomStay();
+ assert.equal(e.writes.length,1);assert.equal(e.writes[0].body.paymentMethod,undefined);assert.equal(e.writes[0].body.expectedGrandTotal,140000);
+ pass('room checkout uses the ledger, blocks unpaid stays and never pretends to collect money');
  console.log(passed+' room/hourly frontend groups passed');
 })().catch(err=>{console.error(err);process.exitCode=1;});

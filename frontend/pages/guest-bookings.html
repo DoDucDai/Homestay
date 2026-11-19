@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="vi">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <meta name="robots" content="noindex,nofollow">
+    <title>Đặt phòng của tôi — Homestay</title>
+    <link rel="icon" type="image/svg+xml" href="../css/images/homestay-logo.svg">
+    <link rel="stylesheet" href="../css/style.css">
+    <link rel="stylesheet" href="../css/landing.css">
+    <link rel="stylesheet" href="../css/public-header.css">
+    <link rel="stylesheet" href="../css/booking-workspace.css">
+    <link rel="stylesheet" href="../css/guest-payment.css">
+</head>
+<body class="public-header-page">
+<a class="skip-link" href="#main-content">Bỏ qua điều hướng</a>
+<header class="stay-header public-header guest-bookings-header">
+    <a class="stay-brand" href="landing.html" aria-label="Homestay, trang chủ">
+        <span class="stay-brand-mark"><img src="../css/images/homestay-logo.svg" alt="" width="32" height="32"></span>
+        <span>Homestay<span class="stay-brand-tag">A LITTLE TIME FOR YOURSELF</span></span>
+    </a>
+    <nav class="stay-top-nav" aria-label="Khám phá Homestay">
+        <a href="landing.html">Trang chủ</a>
+        <a href="explore.html">Khám phá phòng</a>
+        <a class="stay-booking-entry" href="reserve.html" data-booking-entry>Đặt phòng</a>
+        <a href="guest-bookings.html" aria-current="page">Đặt phòng của tôi</a>
+        <a href="policies.html">Bảo mật &amp; điều khoản</a>
+        <a href="assistant.html">Trợ lý AI</a>
+    </nav>
+    <div id="public-account" aria-busy="true" aria-label="Tài khoản"></div>
+</header>
+<main id="main-content" class="booking-workspace guest-bookings-workspace public-page-main" tabindex="-1">
+    <div id="guest-bookings-content">
+        <h1>Đặt phòng của tôi</h1>
+        <p>Lịch ở, yêu cầu dịch vụ và lịch sử tiền của bạn, trong cùng một nơi.</p>
+        <details class="work-section">
+            <summary>Thông báo đặt phòng</summary>
+            <div id="guest-notices"></div>
+        </details>
+        <div class="work-columns">
+            <section>
+                <form id="guest-booking-filter" class="work-form">
+                    <label for="guest-booking-status">Lọc đặt phòng
+                        <select id="guest-booking-status">
+                            <option value="all">Tất cả</option>
+                            <option value="PendingPayment">Chờ thanh toán</option>
+                            <option value="Confirmed">Sắp tới</option>
+                            <option value="CheckedIn">Đang ở</option>
+                            <option value="CheckedOut">Đã hoàn tất</option>
+                            <option value="Cancelled">Đã hủy</option>
+                            <option value="Expired">Hết hạn giữ chỗ</option>
+                            <option value="NoShow">Khách không đến</option>
+                        </select>
+                    </label>
+                    <button type="submit" class="btn btn-secondary">Tải danh sách</button>
+                </form>
+                <div id="guest-booking-list" aria-live="polite"></div>
+                <button id="guest-booking-more" class="btn btn-secondary" type="button" hidden>Xem tiếp</button>
+            </section>
+            <section id="guest-booking-detail" aria-live="polite">
+                <p>Chọn một đặt phòng để xem lịch ở và thanh toán.</p>
+            </section>
+        </div>
+    </div>
+    <section id="guest-payment-view" aria-labelledby="guest-payment-title" hidden>
+        <a class="guest-payment-back" href="guest-bookings.html">← Đặt phòng của tôi</a>
+        <header class="guest-payment-heading">
+            <h1 id="guest-payment-title">Thanh toán đặt phòng</h1>
+            <p id="guest-payment-status" role="status" aria-live="polite">Đang kiểm tra đặt phòng…</p>
+        </header>
+        <div id="guest-payment-content" class="guest-payment-layout" hidden>
+            <section id="guest-payment-transfer" class="guest-payment-transfer" aria-labelledby="guest-payment-transfer-title">
+                <span class="guest-payment-demo-label">Giả lập</span>
+                <h2 id="guest-payment-transfer-title">Chuyển khoản mẫu</h2>
+                <p>Thông tin dưới đây chỉ dùng để minh họa luồng đặt phòng.</p>
+                <dl class="guest-payment-transfer-lines">
+                    <div><dt>Ngân hàng</dt><dd>Ngân hàng mô phỏng</dd></div>
+                    <div><dt>Chủ tài khoản</dt><dd>Homestay Demo</dd></div>
+                    <div><dt>Số tài khoản mẫu</dt><dd>DEMO-HOMESTAY</dd></div>
+                    <div><dt>Nội dung chuyển khoản</dt><dd id="guest-payment-transfer-reference"></dd></div>
+                </dl>
+                <div class="guest-payment-transfer-total">
+                    <span id="guest-payment-amount-label">Số tiền mô phỏng</span>
+                    <strong id="guest-payment-amount"></strong>
+                </div>
+                <button id="guest-payment-confirm" type="button" class="stay-button stay-button-gold" hidden>Xác nhận thanh toán demo</button>
+            </section>
+            <aside class="guest-payment-summary" aria-labelledby="guest-payment-summary-title">
+                <h2 id="guest-payment-summary-title">Thông tin đặt phòng</h2>
+                <dl id="guest-payment-details"></dl>
+                <div class="guest-payment-actions">
+                    <a id="guest-payment-booking" class="btn btn-primary" href="guest-bookings.html">Xem chi tiết đặt phòng</a>
+                    <a id="guest-payment-receipt" href="guest-bookings.html" hidden>Xem phiếu thu giả lập</a>
+                </div>
+            </aside>
+        </div>
+        <div id="guest-payment-recovery" class="guest-payment-actions" hidden>
+            <button id="guest-payment-retry" type="button" class="btn btn-secondary">Tải lại trạng thái</button>
+            <a class="btn btn-secondary" href="reserve.html">Tìm phòng khác</a>
+        </div>
+    </section>
+</main>
+<script src="../js/private-workspace.js"></script>
+<script src="../js/api.js"></script>
+<script src="../js/account.js"></script>
+<script src="../js/public-page.js"></script>
+<script src="../js/payment-ledger.js"></script>
+<script src="../js/booking-changes.js"></script>
+<script src="../js/guest-payment.js"></script>
+<script src="../js/guest-bookings-page.js"></script>
+</body>
+</html>

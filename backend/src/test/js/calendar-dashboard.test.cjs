@@ -19,20 +19,38 @@ async function run(){
     const [a,z]=c.calendarBounds(hourly);assert.equal(z-a,5*3600000);assert.equal(a,Date.parse('2026-10-31T03:00:00Z'));
     console.log('PASS Vietnam dates cross month/year correctly; hourly departure uses actual timestamp, not legacy DATE envelope');
 
-    vm.runInContext(`calendarRooms=[{roomId:1,roomCode:'P1',roomName:'Single',roomType:'Single',status:'Trống'},{roomId:2,roomCode:'P2',roomName:'VIP',roomType:'VIP',status:'Bảo trì'}];bookingRows=[{bookingId:10,roomId:1,customerName:'Nguyễn An',phone:'0901234567',status:'Confirmed',checkinDate:'2026-11-01',checkoutDate:'2026-11-02'}];`,c);
+    vm.runInContext(`calendarRooms=[{roomId:1,roomCode:'P1',roomName:'Single',roomType:'Single',status:'Trống'},{roomId:2,roomCode:'P2',roomName:'VIP',roomType:'VIP',status:'Bảo trì'}];bookingRows=[{bookingId:10,roomId:1,customerName:'Nguyễn An',phone:'0901234567',reference:'HS-10',status:'Confirmed',checkinDate:'2026-11-01',checkoutDate:'2026-11-02'},{bookingId:100,roomId:1,customerName:'Hoàng Bình',status:'Confirmed',checkinDate:'2026-11-02',checkoutDate:'2026-11-03'}];`,c);
     e.el('booking-search').value='nguyễn';assert.equal(c.calendarVisibleRooms().length,1);
-    e.el('booking-search').value='BK10';assert.equal(c.calendarVisibleRooms()[0].roomId,1);
+    let exported;
+    c.downloadCsv=(_name,_columns,rows)=>{exported=Array.from(rows,row=>row.bookingId);};
+    for(const query of ['BK10','10','HS-10','nguyễn']){
+        e.el('booking-search').value=query;
+        const [room]=c.calendarVisibleRooms();
+        assert.equal(room.roomId,1);assert.deepEqual(Array.from(c.calendarRowsForRoom(room),row=>row.bookingId),[10]);
+        c.exportCalendar();assert.deepEqual(exported,[10]);
+    }
+    e.el('booking-search').value='P1';c.exportCalendar();assert.deepEqual(exported,[10,100]);
     e.el('booking-search').value='';vm.runInContext("calendarType='VIP'",c);assert.equal(c.calendarVisibleRooms()[0].roomId,2);
     console.log('PASS room and guest/booking search combine with room-type filters against actual inventory');
 
-    vm.runInContext(`hourlyBookingReady=true;hourlyRooms=[{roomId:1,hourlyPrice:80000}];hourlyCustomers=[{customerId:3}];bookingRows=[];`,c);
+    vm.runInContext(`hourlyBookingReady=true;hourlyRooms=[{roomId:1,hourlyPrice:80000,graceMinutes:0,cleaningMinutes:30}];hourlyCustomers=[{customerId:3}];bookingRows=[];`,c);
     e.el('hourly-room').value='1';e.el('hourly-customer').value='3';e.el('hourly-start').value='2026-10-31T15:00';e.el('hourly-end').value='2026-10-31T16:01';
     assert.equal(c.hourlyBookingInput().hours,2);assert.equal(c.hourlyBookingInput().total,160000);
     vm.runInContext(`bookingRows=[{roomId:1,status:'Confirmed',billingUnit:'Hour',checkinAt:'2026-10-31T16:00',checkoutAt:'2026-10-31T17:00'}]`,c);
     assert.throws(()=>c.hourlyBookingInput(),/đã có lượt đặt/);
-    e.el('hourly-end').value='2026-10-31T16:00';assert.equal(c.hourlyBookingInput().hours,1);
+    e.el('hourly-end').value='2026-10-31T16:00';assert.throws(()=>c.hourlyBookingInput(),/đã có lượt đặt/);
+    vm.runInContext("bookingRows[0].checkinAt='2026-10-31T16:29';bookingRows[0].checkoutAt='2026-10-31T17:00'",c);
+    assert.throws(()=>c.hourlyBookingInput(),/đã có lượt đặt/);
+    for(const minute of ['30','31']){
+        vm.runInContext("bookingRows[0].checkinAt='2026-10-31T16:"+minute+"'",c);
+        assert.equal(c.hourlyBookingInput().hours,1);
+    }
+    vm.runInContext("bookingRows[0].stayPolicy={graceMinutes:0,cleaningMinutes:30}",c);
+    e.el('hourly-end').value='2026-10-31T19:00';e.el('hourly-start').value='2026-10-31T17:29';
+    assert.throws(()=>c.hourlyBookingInput(),/đã có lượt đặt/);
+    e.el('hourly-start').value='2026-10-31T17:30';assert.equal(c.hourlyBookingInput().hours,2);
     e.el('hourly-start').value='2026-10-31T13:59';assert.throws(()=>c.hourlyBookingInput(),/quá khứ/);
-    console.log('PASS hourly estimate rounds up, rejects overlaps/past times and permits adjacent bookings');
+    console.log('PASS hourly estimate rounds up and checks the real 30-minute buffer on both sides of a reservation');
 
     e=setup();c=e.context;
     vm.runInContext('calendarReady=true; calendarRooms=[{roomId:1}]; bookingRows=[{bookingId:99}];',c);

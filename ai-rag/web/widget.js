@@ -1,4 +1,4 @@
-// NOTE MOCHI: Dựng nút Mochi nổi, chỉ tải bộ chat khi mở lần đầu; phần thông báo Support hoạt động riêng.
+// NOTE MOCHI: Dựng nút Mochi nổi, chỉ tải bộ chat khi mở lần đầu.
 // Luồng chung: sự kiện người dùng → kiểm tra dữ liệu/trạng thái → gọi API hoặc dựng giao diện → cập nhật kết quả.
 document.addEventListener('DOMContentLoaded',()=>{
  const wrap=document.createElement('div');wrap.className='ai-mascot-wrap';
@@ -20,8 +20,4 @@ document.addEventListener('DOMContentLoaded',()=>{
    if(!chat){host.replaceChildren();chat=HomestayChat.mount(host,{compact:true});}if(!panel.hidden)chat.focus();
   }catch{host.textContent='Chưa tải được trợ lý. Vui lòng thử lại.';}
  };
- // Support notifications stay separate from the AI mascot.
- // NOTE MOCHI: Khi trang đang hiển thị, kiểm tra admin rồi đọc số ticket chưa xem để cập nhật liên kết Support.
- async function refresh(){if(document.hidden)return;try{const me=await fetch('/api/auth/me',{credentials:'include',cache:'no-store'});if(!me.ok)return;const account=await me.json();if(account.user?.role!=='admin')return;const response=await fetch('/api/assistant/support',{credentials:'include',cache:'no-store'});if(!response.ok)return;const data=await response.json();for(const link of document.querySelectorAll('.stay-top-nav a[href="support.html"], .policy-header nav a[href="support.html"]'))link.textContent=data.unread?'Support ('+data.unread+')':'Support';}catch{}}
- refresh();const timer=setInterval(refresh,30000);window.addEventListener('pagehide',()=>clearInterval(timer));
 });

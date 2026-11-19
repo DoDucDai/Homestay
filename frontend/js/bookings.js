@@ -91,20 +91,20 @@ function renderBookingRows(bookings) {
     }
     pageRows('bookings', bookings, renderBookingRows).forEach(b => {
         const actions = [];
-        if (b.status === 'Confirmed') {
+        if (b.status === 'Confirmed' && !b.arrivalOverdue) {
             const cancel = actionButton(cancellingBookings.has(b.bookingId) ? 'Đang hủy...' : 'Hủy đặt phòng', 'btn btn-danger', () => cancelBooking(b.bookingId));
             cancel.disabled = cancellingBookings.has(b.bookingId); actions.push(cancel);
             cancel.setAttribute('aria-label',cancel.textContent+' BK'+b.bookingId);
         }
         appendTableRow(body, [textNode('strong', 'BK' + b.bookingId), b.customerName || b.fullName || '', b.roomCode || '',
             bookingTime(b,'checkin'), bookingTime(b,'checkout'), textNode('span',
-                ({Confirmed:'Đã xác nhận',CheckedIn:'Đã nhận phòng',CheckedOut:'Đã trả phòng',Cancelled:'Đã hủy'}[b.status] || b.status), 'badge ' +
+                (b.arrivalOverdue?'Quá hạn nhận':({Confirmed:'Đã xác nhận',CheckedIn:'Đã nhận phòng',CheckedOut:'Đã trả phòng',Cancelled:'Đã hủy',NoShow:'Khách không đến',PendingPayment:'Chờ thanh toán',Expired:'Hết hạn giữ chỗ'})[b.status] || b.status), 'badge ' +
                 ({ Confirmed: 'bg-primary', CheckedIn: 'bg-warning', CheckedOut: 'bg-success' }[b.status] || 'bg-secondary')), b.note || ''], actions);
     });
 }
 // NOTE FRONTEND: Xác nhận hủy, khóa theo bookingId và gửi PUT /bookings/{id}/cancel; tải lại dữ liệu sau kết quả.
-async function cancelBooking(bookingId) {
-    const row = bookingRows.find(b => b.bookingId === bookingId && b.status === 'Confirmed');
+async function cancelBooking(bookingId,{handlePaidConflict=false}={}) {
+    const row = bookingRows.find(b => b.bookingId === bookingId && ['Confirmed','PendingPayment'].includes(b.status));
     if (!row || cancellingBookings.has(bookingId)) return;
     if (!await askConfirmation(`Hủy BK${bookingId} của khách ${row.customerName || ''}, phòng ${row.roomCode || ''}?`)) return;
     if (cancellingBookings.has(bookingId)) return;
@@ -113,7 +113,10 @@ async function cancelBooking(bookingId) {
         const result = await apiPut('/bookings/' + bookingId + '/cancel');
         if (result.success !== true) throw new Error(result.message || 'Chưa xác nhận được việc hủy booking.');
         showAlert(result.message || 'Đã hủy đặt phòng!');
-    } catch (err) { showRequestError(err, 'Không thể hủy booking.'); }
+    } catch (err) {
+        if(handlePaidConflict&&err.code==='CANCELLATION_REVIEW_REQUIRED')return err;
+        showRequestError(err, 'Không thể hủy booking.');
+    }
     finally {
         cancellingBookings.delete(bookingId);
         await loadBookings();

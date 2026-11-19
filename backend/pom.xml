@@ -8,7 +8,7 @@
     <parent>
         <groupId>org.springframework.boot</groupId>
         <artifactId>spring-boot-starter-parent</artifactId>
-        <version>3.2.0</version>
+        <version>3.5.16</version>
     </parent>
 
     <groupId>com.homestay</groupId>
@@ -16,9 +16,9 @@
     <version>1.0.0</version>
     <name>Homestay Management Backend</name>
 
-    <!-- NOTE BUILD: Chọn Java 17 và thư mục build; homestay.build.directory có thể đổi khi cần tạo bản build kiểm tra riêng. -->
+    <!-- NOTE BUILD: Chọn Java 25 và thư mục build; homestay.build.directory có thể đổi khi cần tạo bản build kiểm tra riêng. -->
     <properties>
-        <java.version>17</java.version>
+        <java.version>25</java.version>
         <homestay.build.directory>target</homestay.build.directory>
     </properties>
 
@@ -58,15 +58,62 @@
 
     <build>
         <directory>${homestay.build.directory}</directory>
-        <!-- NOTE BUILD: Đóng gói migration tài khoản/quyền, giao diện AI, cấu hình và frontend vào classpath/JAR cùng backend. -->
         <resources>
-            <resource><directory>../database/migrations</directory><targetPath>db</targetPath><includes><include>008_account_registration.sql</include><include>009_two_roles.sql</include></includes><filtering>false</filtering></resource>
-            <resource><directory>../ai-rag/web</directory><targetPath>static/ai</targetPath><filtering>false</filtering></resource>
             <resource><directory>src/main/resources</directory><filtering>false</filtering></resource>
-            <resource><directory>../frontend</directory><targetPath>static</targetPath><filtering>false</filtering></resource>
         </resources>
         <!-- NOTE BUILD: Plugin Spring Boot tạo JAR thực thi chứa ứng dụng và các thư viện phụ thuộc. -->
         <plugins>
+            <plugin>
+                <artifactId>maven-resources-plugin</artifactId>
+                <executions>
+                    <execution>
+                        <id>copy-workspace-resources</id>
+                        <!-- Maven copies the sibling directories during a full build. m2e only builds the backend project. -->
+                        <?m2e ignore?>
+                        <phase>process-resources</phase>
+                        <goals><goal>copy-resources</goal></goals>
+                        <configuration>
+                            <outputDirectory>${project.build.outputDirectory}</outputDirectory>
+                            <resources>
+                                <resource>
+                                    <directory>../database/migrations</directory>
+                                    <targetPath>db</targetPath>
+                                    <includes>
+                                        <include>008_account_registration.sql</include>
+                                        <include>009_two_roles.sql</include>
+                                        <include>010_booking_ownership.sql</include>
+                                        <include>011_stay_timing.sql</include>
+                                        <include>012_room_guest_details.sql</include>
+                                        <include>013_guest_quotes.sql</include>
+                                        <include>014_guest_booking_confirmation.sql</include>
+                                        <include>015_guest_services.sql</include>
+                                        <include>016_payment_ledger.sql</include>
+                                        <include>017_payment_simulator.sql</include>
+                                        <include>018_booking_requests.sql</include>
+                                        <include>019_room_housekeeping.sql</include>
+                                        <include>020_operations_indexes.sql</include>
+                                        <include>021_stay_exceptions.sql</include>
+                                        <include>022_arrival_profiles.sql</include>
+                                        <include>023_desk_and_posting.sql</include>
+                                        <include>024_booking_no_shows.sql</include>
+                                    </includes>
+                                    <filtering>false</filtering>
+                                </resource>
+                                <resource>
+                                    <directory>../ai-rag/web</directory>
+                                    <targetPath>static/ai</targetPath>
+                                    <filtering>false</filtering>
+                                </resource>
+                                <resource>
+                                    <directory>../frontend</directory>
+                                    <targetPath>static</targetPath>
+                                    <filtering>false</filtering>
+                                </resource>
+                            </resources>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
             <plugin>
                 <groupId>org.springframework.boot</groupId>
                 <artifactId>spring-boot-maven-plugin</artifactId>

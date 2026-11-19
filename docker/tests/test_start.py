@@ -1,4 +1,5 @@
 import importlib.util
+import json
 import os
 from pathlib import Path
 import sqlite3
@@ -33,7 +34,8 @@ class ContainerStartTest(unittest.TestCase):
             with patch.dict(os.environ,{'AI_RAG_DB_PATH':str(target)}):
                 start.seed_knowledge()
                 db=sqlite3.connect(target)
-                self.assertEqual(db.execute('SELECT COUNT(*) FROM documents').fetchone()[0],102)
+                expected_slugs={doc['slug'] for doc in json.loads((ROOT/'ai-rag/knowledge/published.json').read_text(encoding='utf-8'))['documents']}
+                self.assertEqual({row[0] for row in db.execute('SELECT slug FROM rag_imports')},expected_slugs)
                 first,second=[r[0] for r in db.execute('SELECT document_id FROM rag_imports ORDER BY document_id LIMIT 2')]
                 db.execute('UPDATE documents SET content=? WHERE id=?',('Admin changed this',first))
                 db.execute('DELETE FROM documents WHERE id=?',(second,));db.commit();db.close()

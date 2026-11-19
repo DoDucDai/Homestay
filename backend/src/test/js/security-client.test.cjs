@@ -54,12 +54,15 @@ function pass(name) { passed++; console.log('PASS ' + name); }
     env=environment(async()=>response(401,{message:'Anonymous'}),true);
     Object.assign(env.context.window.location,{href:'http://localhost:8080/pages/login.html',origin:'http://localhost:8080',search:'?next='+encodeURIComponent('/pages/bookings.html?date=2026-11-02&mode=hours')});
     vm.runInContext(fs.readFileSync(path.join(frontend,'auth.js'),'utf8'),env.context);
-    assert.equal(env.context.loginDestination(),'/pages/bookings.html?date=2026-11-02&mode=hours');
+    assert.equal(env.context.loginDestination({role:'admin'}),'/pages/bookings.html?date=2026-11-02&mode=hours');
     for(const next of ['https://evil.example/pages/rooms.html','//evil.example/pages/rooms.html','/api/customers','javascript:alert(1)']) {
         env.context.window.location.search='?next='+encodeURIComponent(next);
         assert.equal(env.context.loginDestination(),'landing.html');
     }
-    pass('post-login destination retains selected dates and rejects external or non-page redirects');
+    assert.equal(env.context.loginDestination({role:'customer'}),'reserve.html');
+    env.context.window.location.search='?next='+encodeURIComponent('/pages/bookings.html');
+    assert.equal(env.context.loginDestination({role:'customer'}),'reserve.html');
+    pass('post-login destination preserves admin context, sends customers to reserve and rejects unsafe redirects');
 
     const pending = deferred();
     env = environment(async url => url.endsWith('/me') ? pending.promise : response(200, []));
@@ -121,8 +124,9 @@ function pass(name) { passed++; console.log('PASS ' + name); }
     pass('logout calls the server then clears cached identity and rechecks me');
 
     const loginPending = deferred(); writes = 0;
+    let signedIn = false;
     env = environment(async url => {
-        if (url.endsWith('/me')) return response(401, { message: 'Anonymous' });
+        if (url.endsWith('/me')) return signedIn ? response(200, { success: true, user }) : response(401, { message: 'Anonymous' });
         if (url.endsWith('/csrf')) return response(200, { token: 'token', headerName: 'X-CSRF-TOKEN' });
         writes++; return loginPending.promise;
     }, true);
@@ -138,14 +142,15 @@ function pass(name) { passed++; console.log('PASS ' + name); }
     const loginCall = env.calls.find(call => call.url.endsWith('/auth/login'));
     assert.equal(JSON.parse(loginCall.options.body).password, '  keep password spaces  ');
     assert.equal(JSON.parse(loginCall.options.body).username, 'customer');
+    signedIn = true;
     loginPending.resolve(response(200, { success: true, user })); await first;
-    assert.equal(env.elements.get('password').value, ''); assert.equal(env.redirects[0], 'landing.html');
+    assert.equal(env.elements.get('password').value, ''); assert.equal(env.redirects[0], 'reserve.html');
     pass('login preserves password spaces, prevents double submit and does not store auth in browser storage');
     env = environment(async () => response(200, {success:true,user}), true);
     vm.runInContext(fs.readFileSync(path.join(frontend,'auth.js'),'utf8'),env.context);
     await env.events.DOMContentLoaded();
-    assert.equal(env.redirects[0],'landing.html');assert.equal(env.calls.filter(c=>c.url.endsWith('/login')).length,0);
-    pass('login with an existing server session redirects to the landing page without resubmitting credentials');
+    assert.equal(env.redirects[0],'reserve.html');assert.equal(env.calls.filter(c=>c.url.endsWith('/login')).length,0);
+    pass('login with an existing server session redirects to booking without resubmitting credentials');
 
     const oldResponse=deferred();
     env=environment(async url=>url.endsWith('/me')?response(200,{success:true,user}):oldResponse.promise);

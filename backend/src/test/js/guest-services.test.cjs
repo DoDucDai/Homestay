@@ -1,0 +1,23 @@
+const assert=require('node:assert/strict'),vm=require('node:vm'),fs=require('node:fs'),path=require('node:path');
+const {env,root,payload}=require('./frontend-test-env.cjs');
+const service={serviceId:1,serviceName:payload,description:payload,group:'Tiện ích',icon:'laundry',unit:'use',unitLabel:'lần',unitPrice:50000,policyRevision:1,maxQuantity:10,weekdays:[1,2,3,4,5,6,7],opensAt:'09:00',closesAt:'18:00',requiresConfirmation:true};
+const context={roomId:1,unit:'Night',start:'2031-01-15T14:00+07:00',end:'2031-01-17T12:00+07:00',guests:3};
+(async()=>{
+ const e=env('explore');for(const file of ['guest-service-picker.js','service-requests.js'])vm.runInContext(fs.readFileSync(path.join(root,file),'utf8'),e.context);
+ const Picker=vm.runInContext('GuestServicePicker',e.context);let changes=0,selection=context;const picker=new Picker(e.el('picker'),()=>selection,()=>changes++);
+ e.context.apiGetPublicServices=async()=>[service,{...service,serviceId:2,unit:'night',unitLabel:'đêm'},{...service,serviceId:3,unit:'guest',unitLabel:'khách'}];await picker.load();assert.match(e.el('picker').textContent,/suất|lần/);assert.equal(e.context.pwned,undefined);assert.equal(picker.requests().length,0);
+ assert.equal(picker.rows.get(2).quantity.value,'2');assert.equal(picker.rows.get(3).quantity.value,'3');assert.equal(picker.rows.get(2).quantity.readOnly,true);
+ const row=picker.rows.get(1);row.check.checked=true;row.quantity.value='2';row.time.value='2031-01-15T15:00';row.check.events.change();assert.equal(picker.none.checked,false);assert.equal(changes,1);
+ assert.deepEqual(JSON.parse(JSON.stringify(picker.requests())),[{serviceId:1,quantity:2,serviceAt:'2031-01-15T15:00+07:00'}]);row.quantity.value='11';assert.throws(()=>picker.requests(),/Số lượng/);row.quantity.value='2';
+ picker.none.checked=true;picker.none.events.change();assert.equal(row.check.checked,false);assert.equal(picker.requests().length,0);
+ picker.restore([{kind:'service',serviceId:1,quantity:4,serviceAt:'2031-01-15T15:30+07:00'}]);assert.equal(row.quantity.value,'4');assert.equal(row.time.value,'2031-01-15T15:30');assert.equal(picker.none.checked,false);
+ selection={...context,unit:'Hour'};picker.render();assert.equal(picker.rows.has(2),false);assert.equal(picker.none.checked,true);
+ picker.restore([{kind:'service',serviceId:2,quantity:1,serviceAt:'2031-01-15T15:30+07:00'}]);assert.equal(picker.requests().length,0);
+ selection=context;picker.render();assert.equal(picker.rows.get(2).quantity.value,'2');
+ let finish;e.context.apiGetPublicServices=()=>new Promise(resolve=>{finish=resolve;});const stale=picker.load();e.context.apiGetPublicServices=async()=>[];await picker.load();finish([service]);await stale;assert.match(e.el('picker').textContent,/Chưa có dịch vụ/);assert.equal(picker.items.length,0);picker.render();assert.match(e.el('picker').textContent,/Chưa có dịch vụ/);
+ e.context.apiGetPublicServices=async()=>{throw Error('Offline');};await picker.load();assert.match(e.el('picker').textContent,/Offline/);assert.equal(picker.rows.size,0);
+ const request={requestId:10,revision:2,status:'Accepted',line:{...service,label:payload,quantity:2,total:100000,serviceAt:'2031-01-15T15:30+07:00'},events:[{status:'Accepted',reason:payload}]};let reloads=0;
+ e.context.renderServiceRequests(e.el('requests'),{bookingId:9,requests:[request]},false,async()=>{reloads++;});const card=e.el('requests').children[0],reason=card.querySelector('textarea'),button=card.querySelector('button');await button.events.click();assert.equal(e.writes.length,0);reason.value='Không còn nhu cầu';await button.events.click();assert.equal(e.writes[0].endpoint,'/guest/bookings/9/service-requests/10/cancel');assert.equal(e.writes[0].body.expectedRevision,2);assert.equal(reloads,1);
+ e.context.renderServiceRequests(e.el('requests'),{bookingId:9,requests:[{...request,status:'Fulfilled'}]},false,async()=>{});assert.equal(e.el('requests').querySelector('button'),null);
+ console.log('PASS guest service cards, explicit empty choice, computed units, limits, snapshot restoration, stale responses, XSS and owned cancellation');
+})().catch(error=>{console.error(error);process.exitCode=1;});

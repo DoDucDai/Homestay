@@ -16,18 +16,8 @@ import java.util.*;
 public class RoomController {
     private final Clock clock;
     public RoomController() { this(RoomSchedule.CLOCK); }
+    @org.springframework.beans.factory.annotation.Autowired
     RoomController(Clock clock) { this.clock = clock; }
-
-    // NOTE BACKEND: Đọc số nguyên long chính xác, dùng giá trị dự phòng nếu giá trị không hợp lệ.
-    private long parseLong(Object val, long fallback) {
-        try { return new java.math.BigDecimal(String.valueOf(val)).longValueExact(); }
-        catch (RuntimeException e) { return fallback; }
-    }
-
-    // NOTE BACKEND: Đọc chuỗi và bỏ khoảng trắng hai đầu; dùng giá trị dự phòng nếu trường không có.
-    private String text(Map<String, Object> body, String key, String fallback) {
-        return body.get(key) == null ? fallback : body.get(key).toString().trim();
-    }
 
     public List<Map<String, Object>> getAllRooms() { return getAllRooms(null, null, null); }
 
@@ -75,7 +65,7 @@ public class RoomController {
             String requested = Input.oneOf(Input.text(body,"status",30,true,null),Set.of("Trống","Bảo trì"),"Trạng thái phòng");
             return RoomSchedule.transaction(conn -> {
                 RoomSchedule.LockedRoom room = RoomSchedule.lockRoom(conn,id);
-                String actual = RoomSchedule.requestedStatus(conn,id,room.status(),requested,RoomSchedule.today(clock));
+                String actual = RoomSchedule.requestedStatus(conn,id,room.status(),requested,clock);
                 try (PreparedStatement stmt = conn.prepareStatement("UPDATE Rooms SET status=? WHERE room_id=?")) {
                     stmt.setString(1,actual); stmt.setInt(2,id); stmt.executeUpdate();
                 }
@@ -173,7 +163,7 @@ public class RoomController {
             }
             return RoomSchedule.transaction(conn -> {
                 RoomSchedule.LockedRoom room = RoomSchedule.lockRoom(conn,id);
-                String status = RoomSchedule.requestedStatus(conn,id,room.status(),requested,RoomSchedule.today(clock));
+                String status = RoomSchedule.requestedStatus(conn,id,room.status(),requested,clock);
                 if (!code.isEmpty()) {
                     try (PreparedStatement stmt = conn.prepareStatement("SELECT room_id FROM Rooms WHERE room_code=? AND room_id<>?")) {
                         stmt.setString(1,code);

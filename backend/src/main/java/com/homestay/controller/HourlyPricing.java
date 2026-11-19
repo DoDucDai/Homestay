@@ -70,6 +70,7 @@ final class HourlyPricing {
             BigDecimal total=base.add(extraRate.multiply(BigDecimal.valueOf(extra)));
             if(best==null || total.compareTo(best.total())<0)best=new Quote(included,base,extra,extraRate,total);
         }
+        if(best==null)throw new IllegalStateException("No hourly package candidates.");
         BookingInvoiceSnapshot.money(best.total());return best;
     }
 }

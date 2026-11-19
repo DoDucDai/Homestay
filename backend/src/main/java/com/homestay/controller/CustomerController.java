@@ -32,6 +32,21 @@ public class CustomerController {
         if(email!=null && !email.isEmpty() && !email.matches("[^\\s@]+@[^\\s@]+\\.[^\\s@]+")) warnings.add("Email cũ cần chuẩn hóa.");
         result.put("validationWarnings",warnings);return result;
     }
+    @GetMapping("/lookup")
+    public Map<String,Object> lookup(@RequestParam(defaultValue="") String q,@RequestParam(defaultValue="0") int offset) {
+        String keyword=q.trim();
+        if(keyword.length()>100 || offset<0) throw ApiErrors.invalid("Từ khóa hoặc trang không hợp lệ.");
+        return BookingWork.transaction(c -> {
+            var matches=BookingWork.rows(c,"""
+                SELECT customer_id AS customerId,full_name AS fullName,phone FROM dbo.Customers
+                WHERE ?='' OR CHARINDEX(?,full_name)>0 OR CHARINDEX(?,phone)>0
+                ORDER BY full_name,customer_id OFFSET ? ROWS FETCH NEXT 16 ROWS ONLY
+                """,keyword,keyword,keyword,offset);
+            boolean more=matches.size()>15;
+            if(more) matches.removeLast();
+            return Map.of("customers",matches,"hasMore",more);
+        });
+    }
     public List<Map<String,Object>> getAllCustomers() {
         return getAllCustomers(null);
     }
@@ -76,6 +91,7 @@ public class CustomerController {
                 // Payments is unique per booking. Never join service lines into this query.
                 try(PreparedStatement stmt=conn.prepareStatement("""
                     SELECT b.booking_id,b.checkin_date,b.checkout_date,b.billing_unit,b.checkin_at,b.checkout_at,b.status,b.note,
+                           b.scheduled_start_at,b.scheduled_end_at,b.actual_checkin_at,b.actual_checkout_at,b.room_ready_at,b.pricing_policy_snapshot,b.extension_total,b.stay_revision,
                            DATEDIFF(day,b.checkin_date,b.checkout_date) AS nights,r.room_id,r.room_code,r.room_name,
                            p.payment_id,p.grand_total,p.payment_method,p.paid_at
                     FROM Bookings b JOIN Rooms r ON r.room_id=b.room_id
@@ -87,6 +103,7 @@ public class CustomerController {
                         while(rs.next()) {
                             Map<String,Object> booking=new LinkedHashMap<>();
                             booking.put("bookingId",rs.getInt("booking_id"));
+                            StayTiming.describe(rs,booking);
                             booking.put("roomId",rs.getInt("room_id"));
                             booking.put("roomCode",rs.getString("room_code"));booking.put("roomName",rs.getString("room_name"));
                             booking.put("checkinDate",rs.getDate("checkin_date").toString());booking.put("checkoutDate",rs.getDate("checkout_date").toString());
@@ -97,7 +114,8 @@ public class CustomerController {
                             booking.put("checkinAt",start==null ? null : start.toLocalDateTime().toString());
                             booking.put("checkoutAt",end==null ? null : end.toLocalDateTime().toString());
                             booking.put("nights",hourly ? null : rs.getInt("nights"));
-                            booking.put("billedHours",hourly ? HourlyStay.billedHours(start.toLocalDateTime(),end.toLocalDateTime()) : null);
+                            booking.put("billedHours",hourly && start!=null && end!=null
+                                ? HourlyStay.billedHours(start.toLocalDateTime(),end.toLocalDateTime()) : null);
                             booking.put("status",rs.getString("status"));booking.put("note",rs.getString("note"));
                             int paymentId=rs.getInt("payment_id");boolean paid=!rs.wasNull();
                             java.math.BigDecimal amount=paid ? BookingInvoiceSnapshot.money(rs.getBigDecimal("grand_total")) : java.math.BigDecimal.ZERO;

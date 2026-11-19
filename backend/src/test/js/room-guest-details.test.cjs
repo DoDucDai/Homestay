@@ -1,0 +1,20 @@
+const assert=require('node:assert/strict'),vm=require('node:vm'),fs=require('node:fs'),path=require('node:path');
+const {env,payload,root}=require('./frontend-test-env.cjs');
+(async()=>{
+    const e=env('rooms');vm.runInContext(fs.readFileSync(path.join(root,'room-guest-details.js'),'utf8'),e.context);
+    e.context.openModal=()=>{};e.context.showAlert=()=>{};
+    const facts={source:'image',verified:false,maxGuests:null,suggestedGuests:2,bedCount:1,bedType:payload,amenities:['wifi'],evidenceNote:payload,revision:3};
+    e.context.apiGet=async url=>url.startsWith('/public/')?{amenities:{wifi:'Wi-Fi',kitchen:'Khu bếp'}}:facts;
+    await e.context.openGuestDetails({roomId:7,roomCode:payload});assert.equal(e.el('guest-details-verified').checked,false);assert.equal(e.el('guest-details-guests').value,'2');assert.equal(e.context.pwned,undefined);
+    let finish,body;e.context.apiPut=(_url,data)=>{body=data;return new Promise(resolve=>finish=resolve);};
+    const saving=e.context.saveGuestDetails();await e.context.saveGuestDetails();e.context.closeGuestDetails();
+    assert.equal(e.el('guest-details-close').disabled,true);assert.equal(body.expectedRevision,3);assert.equal(body.maxGuests,null);assert.equal(body.suggestedGuests,2);assert.equal(body.verified,false);
+    finish({success:true});await saving;
+    await e.context.openGuestDetails({roomId:7,roomCode:'Room 104'});e.el('guest-details-verified').checked=true;e.el('guest-details-guests').value='';
+    await e.context.saveGuestDetails();assert.match(e.el('guest-details-status').textContent,/sức chứa tối đa/);
+    e.el('guest-details-guests').value='3';let writes=0;e.context.apiPut=async(_url,data)=>{writes++;assert.equal(data.maxGuests,3);assert.equal(data.suggestedGuests,null);throw Error('Thông tin vừa được thay đổi');};
+    await e.context.saveGuestDetails();await e.context.saveGuestDetails();assert.equal(writes,1);assert.equal(e.el('guest-details-save').disabled,true);assert.match(e.el('guest-details-status').textContent,/tải lại/);
+    e.context.closeGuestDetails();vm.runInContext("currentUser={role:'customer'}",e.context);let reads=0;e.context.apiGet=async()=>{reads++;return facts;};
+    await e.context.openGuestDetails({roomId:7,roomCode:'Room 104'});assert.equal(reads,0);
+    console.log('PASS admin photo suggestions, explicit verification, capacity validation, revision, pending-write guards, reload after failure and customer restriction');
+})().catch(error=>{console.error(error);process.exitCode=1;});

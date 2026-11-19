@@ -1,4 +1,4 @@
-// NOTE FRONTEND: Tổng hợp chỉ số 7/14/30 ngày và so với kỳ trước từ phòng, booking và hóa đơn đã thu.
+// NOTE FRONTEND: Tổng hợp chỉ số 7/14/30 ngày và so với kỳ trước từ phòng, booking và bảng kê đã chốt.
 // Luồng chung: sự kiện người dùng → kiểm tra dữ liệu/trạng thái → gọi API hoặc dựng giao diện → cập nhật kết quả.
 let dashboardDays=7,dashboardVersion=0,dashboardReady=false,dashboardData=null;
 // NOTE FRONTEND: Cộng ngày cho biên kỳ báo cáo bằng chuỗi YYYY-MM-DD để vượt tháng/năm đúng.
@@ -11,7 +11,7 @@ function dashboardCompact(money){return new Intl.NumberFormat('vi-VN',{notation:
 function dashboardInPeriod(date,start,end){return date && date.slice(0,10)>=start && date.slice(0,10)<end;}
 // NOTE FRONTEND: Lọc lượt đặt theo ngày nhận trong kỳ đang xét.
 function dashboardRangeBookings(rows,start,end){return rows.filter(b=>dashboardInPeriod(b.checkinDate,start,end));}
-// NOTE FRONTEND: Tổng hợp doanh thu đã thu, số lượt, hủy và công suất; đêm phòng được khử trùng theo cặp roomId/ngày.
+// NOTE FRONTEND: Tổng hợp giá trị bảng kê đã thu, số lượt, hủy và công suất; đêm phòng được khử trùng theo cặp roomId/ngày.
 function dashboardPeriodMetrics(data,start,end){
     const invoices=data.invoices.filter(p=>dashboardInPeriod(p.paidAt,start,end));
     const arrivals=dashboardRangeBookings(data.bookings,start,end);
@@ -65,9 +65,9 @@ function renderDashboard(data){
     document.getElementById('dashboard-period').textContent=dashboardDate(data.start)+' – '+dashboardDate(data.today)+'/'+data.today.slice(0,4)+' · so sánh với '+dashboardDays+' ngày liền trước.';
     const kpis=document.getElementById('dashboard-kpis');kpis.replaceChildren();
     for(const [label,value,delta,help] of [
-        ['Doanh thu đã thu',dashboardCompact(c.revenue),dashboardDelta(c.revenue,p.revenue),'VNĐ · gồm tiền phòng & dịch vụ'],
+        ['Tổng bảng kê lưu trú đã chốt',dashboardCompact(c.revenue),dashboardDelta(c.revenue,p.revenue),'VNĐ · gồm tiền phòng & dịch vụ'],
         ['Lượt đặt theo giờ',c.hourly,dashboardDelta(c.hourly,p.hourly),'Không gồm lượt đã hủy'],
-        ['Tiền phòng đã thu',dashboardCompact(c.roomRevenue),dashboardDelta(c.roomRevenue,p.roomRevenue),'VNĐ · không gồm dịch vụ'],
+        ['Tiền phòng trên bảng kê',dashboardCompact(c.roomRevenue),dashboardDelta(c.roomRevenue,p.roomRevenue),'VNĐ · không gồm dịch vụ'],
         ['Lượt đặt trong kỳ',c.count,dashboardDelta(c.count,p.count),'Theo ngày nhận · gồm theo giờ'],
         ['Tỷ lệ hủy',c.cancelRate.toLocaleString('vi-VN',{maximumFractionDigits:1})+'%',dashboardDelta(c.cancelRate,p.cancelRate,true),c.cancelled+'/'+c.count+' lượt nhận trong kỳ']
     ]){
@@ -138,16 +138,16 @@ function renderDashboardRooms(data){
     }
     const target=document.getElementById('dashboard-top-rooms');target.replaceChildren();
     const rows=[...grouped.values()].sort((a,b)=>b.room-a.room).slice(0,5);
-    if(!rows.length){appendTableRow(target,['—','Chưa có hóa đơn đã thu trong kỳ','—','—','—']);}
+    if(!rows.length){appendTableRow(target,['—','Chưa có bảng kê đã chốt trong kỳ','—','—','—']);}
     rows.forEach((row,i)=>{const room=textNode('div','','top-room-name');room.append(textNode('strong',row.name || row.code),textNode('span',row.code));appendTableRow(target,[i+1,room,row.count,formatMoney(row.room),formatMoney(row.total)]);});
-    document.getElementById('dashboard-room-count').textContent=grouped.size+' phòng có doanh thu';
+    document.getElementById('dashboard-room-count').textContent=grouped.size+' phòng có giá trị bảng kê';
 }
 // NOTE FRONTEND: Xuất dữ liệu dashboard chỉ khi kỳ báo cáo đã tải thành công và sẵn sàng.
 function exportDashboard(){
     if(!dashboardReady || !dashboardData)return;
     downloadCsv('bao-cao-'+dashboardData.start+'-'+dashboardData.today+'.csv',[
-        {label:'Hóa đơn',value:p=>'HD'+p.paymentId},{label:'Ngày thu',value:p=>p.paidAt},
+        {label:'Hóa đơn',value:p=>'HD'+p.paymentId},{label:'Ngày chốt',value:p=>p.paidAt},
         {label:'Khách hàng',value:p=>p.customerName,text:true},{label:'Phòng',value:p=>p.roomCode,text:true},
-        {label:'Tiền phòng (VND)',value:p=>p.roomTotal},{label:'Dịch vụ (VND)',value:p=>p.serviceTotal},{label:'Tổng đã thu (VND)',value:p=>p.grandTotal}
+        {label:'Tiền phòng (VND)',value:p=>p.roomTotal},{label:'Dịch vụ (VND)',value:p=>p.serviceTotal},{label:'Tổng bảng kê (VND)',value:p=>p.grandTotal}
     ],dashboardData.current.invoices,true);
 }

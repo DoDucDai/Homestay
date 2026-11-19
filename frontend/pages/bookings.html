@@ -7,7 +7,6 @@
     <link rel="stylesheet" href="../css/style.css">
     <link rel="stylesheet" href="../css/bookings.css">
     <link rel="icon" type="image/svg+xml" href="../css/images/homestay-logo.svg">
-<link rel="stylesheet" href="../ai/assistant.css">
 </head>
 <body class="session-pending calendar-page">
 
@@ -29,31 +28,37 @@
 
     <main id="main-content" class="main-content" tabindex="-1">
         <header class="bookings-heading">
-            <div><p class="bookings-eyebrow">ĐẶT PHÒNG · <span data-property-label>Cơ sở 1</span></p>
-                <h1>Lịch đặt phòng</h1><p class="text-muted">Theo dõi từng khung giờ, khách đến và phòng sẵn sàng cho lượt đặt tiếp theo.</p></div>
+            <div><p class="bookings-eyebrow"><span data-property-label>Cơ sở 1</span></p>
+                <h1>Lịch đặt phòng</h1><p class="text-muted">Xem tình trạng phòng, theo dõi khách đến và tạo lượt đặt ngay trên lịch.</p></div>
             <div class="heading-actions"><span id="calendar-sync" class="sync-status" role="status">Đang kết nối…</span>
                 <button id="calendar-export" class="btn btn-secondary" onclick="exportCalendar()" disabled>Xuất CSV</button>
-                <button class="btn btn-primary" onclick="openHourlyBooking()">+ Đặt phòng theo giờ</button></div>
+                <button class="btn btn-primary" onclick="openAddModal()">+ Đặt phòng</button></div>
         </header>
         <div id="alert-message" class="alert" role="status" aria-live="polite" style="display:none;"></div>
-        <section id="calendar-summary" class="calendar-summary" aria-label="Tóm tắt tình trạng hôm nay"></section>
+        <section class="calendar-overview" aria-labelledby="calendar-overview-title">
+            <div class="calendar-overview-heading">
+                <h2 id="calendar-overview-title">Tổng quan hôm nay</h2>
+                <nav aria-label="Công cụ quản lý phòng"><a href="rooms.html">Quản lý phòng ↗</a><a href="operations.html">Vận hành phòng ↗</a><a href="statistics.html">Thống kê ↗</a></nav>
+            </div>
+            <div id="calendar-summary" class="calendar-summary"></div>
+        </section>
         <section class="calendar-toolbar" aria-label="Bộ lọc lịch phòng">
             <label class="visually-hidden" for="booking-search">Tìm booking, khách hàng hoặc phòng</label>
             <input id="booking-search" type="search" placeholder="Tìm phòng, tên khách, mã đặt…" maxlength="100">
             <div id="calendar-types" class="filter-pills" aria-label="Loại phòng"></div>
             <label class="visually-hidden" for="booking-status-filter">Trạng thái booking</label>
-            <select id="booking-status-filter"><option value="">Tất cả trạng thái</option><option value="Confirmed">Đã xác nhận</option><option value="CheckedIn">Đang ở</option><option value="CheckedOut">Đã trả phòng</option><option value="Cancelled">Đã hủy</option></select>
+            <select id="booking-status-filter"><option value="">Tất cả trạng thái</option><option value="PendingPayment">Chờ thanh toán</option><option value="Expired">Hết hạn giữ chỗ</option><option value="Confirmed">Đã xác nhận</option><option value="CheckedIn">Đang ở</option><option value="CheckedOut">Đã trả phòng</option><option value="Cancelled">Đã hủy</option><option value="NoShow">Khách không đến</option></select>
             <div class="calendar-view-toggle" aria-label="Chế độ lịch"><button class="active" id="view-hours" onclick="setCalendarMode('hours')" aria-pressed="true">Theo giờ</button><button id="view-days" onclick="setCalendarMode('days')" aria-pressed="false">Nhiều ngày</button></div>
             <div class="calendar-navigation"><button class="btn btn-secondary icon-button" aria-label="Khoảng trước" onclick="moveCalendar(-1)">‹</button><button class="btn btn-secondary" onclick="moveCalendar(0)">Hôm nay</button><button class="btn btn-secondary icon-button" aria-label="Khoảng tiếp theo" onclick="moveCalendar(1)">›</button><label class="visually-hidden" for="calendar-date">Ngày bắt đầu lịch</label><input id="calendar-date" type="date" aria-label="Ngày bắt đầu lịch"></div>
         </section>
         <div id="calendar-attention" class="calendar-attention" hidden><span id="calendar-attention-label"></span><button class="btn btn-ghost" onclick="setCalendarAttention('')">Bỏ lọc</button></div>
         <section id="calendar-panel" class="calendar-panel" aria-labelledby="calendar-title">
             <div class="calendar-panel-heading"><div><h2 id="calendar-title">Lịch phòng</h2><p id="calendar-range" class="text-muted">Đang tải dữ liệu…</p></div>
-                <div class="calendar-legend"><span><i class="legend-occupied"></i>Đang ở</span><span><i class="legend-confirmed"></i>Đã xác nhận</span><span><i class="legend-departure"></i>Đã trả phòng</span><span><i class="legend-maintenance"></i>Bảo trì</span></div>
+                <div class="calendar-legend"><span><i class="legend-occupied"></i>Đang ở</span><span><i class="legend-confirmed"></i>Đã xác nhận</span><span><i class="legend-payment"></i>Chờ thanh toán</span><span><i class="legend-overdue"></i>Quá hạn</span><span><i class="legend-departure"></i>Đã trả phòng</span><span><i class="legend-maintenance"></i>Bảo trì</span></div>
                 <div class="calendar-panel-actions"><button class="btn btn-ghost" onclick="loadBookings()" aria-label="Đồng bộ lại lịch">↻ Làm mới</button><button id="calendar-expand" class="btn btn-secondary" onclick="toggleCalendarExpand()" aria-pressed="false">Mở rộng lịch</button></div></div>
             <div id="calendar-error" class="calendar-error" role="status" hidden></div>
             <div id="calendar-scroll" class="calendar-scroll" tabindex="0" role="region" aria-label="Lịch đặt phòng, cuộn ngang và dọc để xem đầy đủ"><div id="booking-calendar" class="booking-calendar"></div></div>
-            <div class="calendar-footnote"><span>Bấm lượt đặt để xem chi tiết · Bấm ô trống để đặt phòng</span><span>Giờ Việt Nam · Tự cập nhật mỗi 5 giây</span></div>
+            <div class="calendar-footnote"><span>Bấm tên phòng hoặc lượt đặt để xem chi tiết · Bấm ô trống để đặt phòng</span><span>Giờ Việt Nam · Tự cập nhật mỗi 5 giây</span></div>
         </section>
         <details class="booking-history"><summary>Xem danh sách đặt phòng & lịch sử</summary>
         <section class="card bookings-list" aria-labelledby="bookings-list-title">
@@ -150,10 +155,13 @@
     <h3>Đặt phòng theo giờ</h3><div class="booking-unit-switch"><button type="button" onclick="closeHourlyBooking(); openAddModal()">Theo đêm</button><span>Theo giờ</span></div>
     <p class="booking-editor-intro text-muted">Chọn phòng và khung giờ lưu trú. Giá được chốt theo giờ khi xác nhận.</p>
     <form id="hourly-booking-form" onsubmit="event.preventDefault(); saveHourlyBooking()">
+        <label><input type="checkbox" id="hourly-now"> Nhận ngay — máy chủ xác định giờ bắt đầu khi xác nhận</label>
+        <div id="hourly-duration-group" class="form-group" hidden><label for="hourly-duration">Thời lượng (phút)</label><input id="hourly-duration" type="number" min="1" max="10080" value="120"></div>
         <div class="form-grid"><div class="form-group"><label for="hourly-start">Nhận phòng *</label><input type="datetime-local" id="hourly-start" required></div><div class="form-group"><label for="hourly-end">Trả phòng *</label><input type="datetime-local" id="hourly-end" required></div></div>
         <div class="form-group"><label for="hourly-room">Phòng *</label><select id="hourly-room" required></select></div>
         <div class="form-group"><label for="hourly-customer">Khách hàng *</label><select id="hourly-customer" required></select><p class="form-help">Chưa có hồ sơ? Thêm khách hàng tại mục Khách hàng trước khi đặt.</p></div>
         <div class="form-group"><label for="hourly-note">Ghi chú</label><textarea id="hourly-note" rows="2" maxlength="500"></textarea></div>
+        <p id="hourly-policy" class="form-help"></p>
         <p id="hourly-estimate" class="booking-estimate"></p><p id="hourly-status" class="form-help" role="status" aria-live="polite"></p>
         <div class="modal-footer"><button type="button" data-modal-close class="btn btn-secondary" onclick="closeHourlyBooking()">Đóng</button><button id="hourly-save" type="submit" class="btn btn-primary" disabled>Xác nhận đặt theo giờ</button></div>
     </form>
@@ -161,6 +169,11 @@
 <div class="modal-overlay booking-detail-overlay" id="booking-detail-modal"><div class="modal-box booking-detail-box">
     <div class="detail-heading"><div><p id="detail-code" class="bookings-eyebrow"></p><h3 id="detail-name">Chi tiết đặt phòng</h3></div><button class="btn btn-ghost icon-button" data-modal-close onclick="closeBookingDetail()" aria-label="Đóng chi tiết">×</button></div>
     <div id="booking-detail-content"></div><p id="detail-message" role="status" aria-live="polite"></p><div id="booking-detail-actions" class="detail-actions"></div>
+</div></div>
+<div class="modal-overlay booking-detail-overlay" id="calendar-room-modal"><div class="modal-box booking-detail-box">
+    <div class="detail-heading"><div><p id="calendar-room-code" class="bookings-eyebrow"></p><h3 id="calendar-room-name">Thông tin phòng</h3></div><button class="btn btn-ghost icon-button" data-modal-close onclick="closeCalendarRoom()" aria-label="Đóng thông tin phòng">×</button></div>
+    <div id="calendar-room-content"></div>
+    <div id="calendar-room-actions" class="detail-actions"></div>
 </div></div>
 <!-- JS tien ich chung -->
 <script src="../js/api.js"></script>
@@ -170,6 +183,5 @@
 <script src="../js/bookings.js"></script>
 <script src="../js/booking-calendar.js"></script>
 
-<script src="../ai/widget.js"></script>
 </body>
 </html>

@@ -5,8 +5,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.*;
 import java.util.*;
-import java.util.concurrent.*;
-import java.util.function.Supplier;
+import java.util.concurrent.TimeUnit;
 
 /** Real SQL Server checks in a disposable database, never the configured database. */
 // NOTE KIỂM THỬ: Kiểm tra API từ chối dữ liệu sai, trả đúng lỗi HTTP, lọc lịch sử khách và đối chiếu doanh thu thống kê.
@@ -92,30 +91,10 @@ public class ValidationHttpSqlServerIT {
         if (!condition) throw new AssertionError(message);
     }
 
-    private static boolean success(Map<String, Object> response) {
-        return Boolean.TRUE.equals(response.get("success"));
-    }
-
     private static void pass(String name) {
         passed++;
         System.out.println("PASS " + name);
     }
-
-    private static List<Map<String, Object>> concurrent(Supplier<Map<String, Object>> a,
-                                                       Supplier<Map<String, Object>> b) throws Exception {
-        ExecutorService executor = Executors.newFixedThreadPool(2);
-        CountDownLatch start = new CountDownLatch(1);
-        try {
-            Future<Map<String, Object>> one = executor.submit(() -> { start.await(); return a.get(); });
-            Future<Map<String, Object>> two = executor.submit(() -> { start.await(); return b.get(); });
-            start.countDown();
-            return List.of(one.get(20, TimeUnit.SECONDS), two.get(20, TimeUnit.SECONDS));
-        } finally {
-            executor.shutdownNow();
-        }
-    }
-
-
 
     private static final com.fasterxml.jackson.databind.ObjectMapper JSON=new com.fasterxml.jackson.databind.ObjectMapper();
     private static String base;
@@ -148,7 +127,7 @@ public class ValidationHttpSqlServerIT {
         }
         String session() {
             return cookies.getCookieStore().getCookies().stream().filter(c -> "HOMESTAY_SESSION".equals(c.getName()))
-                    .map(java.net.HttpCookie::getValue).findFirst().orElse(null);
+                    .map(cookie->cookie.getValue()).findFirst().orElse(null);
         }
     }
     @SuppressWarnings("unchecked")
@@ -298,8 +277,8 @@ public class ValidationHttpSqlServerIT {
             var booking=staff.write("POST","/api/bookings",Map.of("customerId",customerId,"roomId",roomId,"checkinDate",today.toString(),"checkoutDate",today.plusDays(1).toString()));
             status(booking,200);require(Boolean.TRUE.equals(data(booking).get("success")),"Staff booking failed");
             int bookingId=((Number)data(booking).get("bookingId")).intValue();
-            status(staff.write("PUT","/api/checkin/"+bookingId,null),200);
-            var service=staff.write("POST","/api/bookings/"+bookingId+"/services",Map.of("serviceId",serviceId,"quantity",2));status(service,200);
+            com.homestay.controller.OperationsTestSupport.inspectedGuest(bookingId);status(staff.write("PUT","/api/checkin/"+bookingId,com.homestay.controller.OperationsTestSupport.checkinRevision(bookingId)),200);
+            var service=staff.send("POST","/api/bookings/"+bookingId+"/services",Map.of("serviceId",serviceId,"quantity",2),Map.of("X-CSRF-TOKEN",staff.token,"Idempotency-Key",java.util.UUID.randomUUID().toString()));status(service,200);
             require(Boolean.TRUE.equals(data(service).get("success")),"Staff service add failed");
             int lineId=((Number)data(service).get("bookingServiceId")).intValue();
             var removal=staff.write("DELETE","/api/bookings/services/"+lineId,null);status(removal,200);
@@ -419,7 +398,7 @@ public class ValidationHttpSqlServerIT {
         var yearly=admin.get("/api/statistics/yearly?year=2031");status(yearly,200);
         List<Number> months=JSON.readValue(yearly.body(),List.class);
         require(months.size()==12 && months.get(0).intValue()==100 && months.get(1).intValue()==200,"Yearly data has wrong month/status/year");
-        require(months.stream().mapToLong(Number::longValue).sum()==300,"Yearly total mismatch");
+        require(months.stream().mapToLong(amount->amount.longValue()).sum()==300,"Yearly total mismatch");
         var empty=admin.get("/api/statistics/yearly?year=2040");status(empty,200);
         require(((List<Number>)JSON.readValue(empty.body(),List.class)).stream().allMatch(n->n.intValue()==0),"Empty year is not zero filled");
         pass("REPORT-01 yearly returns exactly 12 months, excludes unpaid/other-year amounts and zero-fills empty months");
@@ -467,7 +446,7 @@ public class ValidationHttpSqlServerIT {
         for(String path:List.of("/api/rooms/999999","/api/customers/999999","/api/services/999999","/api/payments/999999")) error(admin.get(path),404);
         for(String path:List.of("/api/rooms/-1","/api/customers/abc","/api/services/1.5","/api/payments/0")) error(admin.get(path),400);
         error(admin.write("PUT","/api/bookings/999999/cancel",null),404);
-        error(admin.write("PUT","/api/checkin/999999",null),404);
+        error(admin.write("PUT","/api/checkin/999999",Map.of("expectedRevision",0)),404);
         error(admin.write("DELETE","/api/bookings/services/999999",null),404);
         pass("missing resources are 404 and invalid path IDs are 400 with consistent sanitized JSON");
 
@@ -476,7 +455,7 @@ public class ValidationHttpSqlServerIT {
         error(admin.write("POST","/api/customers",customerBody("000000000001","CCCD","0900000000")),409);
         error(admin.write("POST","/api/services",Map.of("serviceName","Water","unitPrice",1)),409);
         int paidBooking=Integer.parseInt(value("SELECT MAX(booking_id) FROM Bookings"));
-        error(admin.write("PUT","/api/checkin/"+paidBooking,null),409);
+        error(admin.write("PUT","/api/checkin/"+paidBooking,com.homestay.controller.OperationsTestSupport.checkinRevision(paidBooking)),409);
         error(admin.write("POST","/api/checkout/"+paidBooking,Map.of()),409);
         pass("duplicate catalog/documents and invalid booking transitions use 409");
 

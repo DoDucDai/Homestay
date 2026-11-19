@@ -1,4 +1,5 @@
 import importlib.util
+from concurrent.futures import ThreadPoolExecutor
 import json
 from pathlib import Path
 import tempfile
@@ -30,6 +31,7 @@ class ServiceTest(unittest.TestCase):
             if path=='/auth/me':return {'user':{'userId':self.uid,'role':'admin' if self.admin else 'customer'}}
             if path=='/auth/csrf':return {'token':'test-csrf'}
             if path.startswith('/bookings/available-rooms'):return [{'roomId':1,'roomCode':'101','price':100,'secret':'hidden'}]
+            if path=='/public/rooms/booking-terms':return {**s.BOOKING_TERMS,'scope':'Điều khoản từ Java'}
             raise AssertionError('Unexpected backend access: '+path)
         self.backend=patch.object(s.Handler,'backend',backend)
         self.backend.start()
@@ -37,10 +39,12 @@ class ServiceTest(unittest.TestCase):
         self.server.shutdown();self.server.server_close();self.backend.stop()
         for file in self.temp.iterdir():file.unlink()
         self.temp.rmdir()
-    def call(self,path,body=None,csrf='test-csrf'):
+    def call(self,path,body=None,csrf='test-csrf',key=None):
+        headers={'Content-Type':'application/json','X-CSRF-TOKEN':csrf}
+        if key is not None:headers['Idempotency-Key']=key
         req=urllib.request.Request('http://127.0.0.1:'+str(self.server.server_port)+path,
           data=None if body is None else json.dumps(body).encode(),
-          headers={'Content-Type':'application/json','X-CSRF-TOKEN':csrf})
+          headers=headers)
         try:
             with urllib.request.urlopen(req) as r:return r.status,json.load(r)
         except urllib.error.HTTPError as e:return e.code,json.load(e)
@@ -70,6 +74,26 @@ class ServiceTest(unittest.TestCase):
         self.assertEqual(self.call('/support')[1]['unread'],0)
         self.uid,self.admin=1,False
         self.assertEqual(self.call('/support')[1]['tickets'][0]['reply'],'Resolved')
+    def test_ticket_retry_is_atomic_and_scoped_to_owner(self):
+        body={'subject':'Yêu cầu thử','message':'Mất phản hồi sau khi lưu'}
+        key=str(uuid.uuid4())
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            writes=list(pool.map(lambda _:self.call('/support',body,key=key),range(4)))
+        for write in writes:self.assertEqual(write,writes[0])
+        status,first=writes[0]
+        self.assertEqual(status,200)
+        for i in range(4):
+            self.assertEqual(self.call('/support',{**body,'message':str(i)},key=str(uuid.uuid4()))[0],200)
+        self.assertEqual(self.call('/support',body,key=key),(200,first))
+        self.assertEqual(self.call('/support',{**body,'message':'Changed'},key=key)[0],409)
+        self.assertEqual(self.call('/support',body,key=str(uuid.uuid4()))[0],429)
+        self.assertEqual(self.call('/support',body,key='invalid')[0],400)
+        tickets=self.call('/support')[1]['tickets']
+        self.assertEqual(len(tickets),5)
+        self.assertTrue(all('|' not in ticket['created'] for ticket in tickets))
+        self.assertNotIn(key,json.dumps(tickets))
+        self.uid=2
+        self.assertNotEqual(self.call('/support',body,key=key)[1]['id'],first['id'])
     def test_documents_permissions_retrieval_and_removal(self):
         self.assertEqual(self.call('/documents')[0],403)
         self.admin=True
@@ -85,6 +109,7 @@ class ServiceTest(unittest.TestCase):
         with patch.object(s,'answer',return_value='Test answer') as model:
             status,result=self.call('/chat',{'message':'chính sách đặt cọc'})
             self.assertEqual(status,200);self.assertTrue(result['sources']);self.assertIsNone(result['rooms'])
+            self.assertEqual(model.call_args.args[3]['scope'],'Điều khoản từ Java')
             self.assertEqual(self.call('/chat',{'message':'rooms','checkin':'bad','checkout':'bad'})[0],400)
             start=s.dt.date.today()+s.dt.timedelta(days=30)
             status,result=self.call('/chat',{'message':'rooms','checkin':str(start),'checkout':str(start+s.dt.timedelta(days=1))})
@@ -149,7 +174,17 @@ class ServiceTest(unittest.TestCase):
             self.assertEqual(payload['question'],attack)
             self.assertEqual(payload['documents'],[source])
             self.assertIsNone(payload['rooms'])
+            self.assertEqual(payload['bookingTerms']['version'],'quote-terms-v3-20261118')
             self.assertEqual(body['provider']['max_price'],{'prompt':0,'completion':0})
             self.assertNotIn('test-only-key',json.dumps(body))
+
+    def test_outdated_policy_is_not_returned_as_context(self):
+        with s.connect() as db:
+            db.execute('INSERT INTO documents(title,content) VALUES (?,?)',
+                       ('Chính sách đặt cọc cũ','Hiện chưa có chính sách đặt cọc hoặc hoàn tiền được công bố.'))
+        documents=s.retrieve('chính sách đặt cọc')
+        self.assertTrue(documents)
+        self.assertTrue(any('quote-terms-v3-20261118' in doc['text'] for doc in documents))
+        self.assertTrue(all('đặt cọc cũ' not in doc['title'] for doc in documents))
 
 if __name__=='__main__':unittest.main()

@@ -89,13 +89,30 @@
                 <div><dt>Thời lượng tính tiền</dt><dd id="inv-nights">--</dd></div>
                 <div><dt>Ngày nhận</dt><dd id="inv-checkin">--</dd></div>
                 <div><dt>Ngày trả</dt><dd id="inv-checkout">--</dd></div>
+                <div><dt>Nhận dự kiến (giờ Việt Nam)</dt><dd id="inv-scheduled-start">--</dd></div>
+                <div><dt>Trả dự kiến sau gia hạn</dt><dd id="inv-scheduled-end">--</dd></div>
+                <div><dt>Nhận thực tế</dt><dd id="inv-actual-checkin">--</dd></div>
+                <div><dt>Trả thực tế / thời điểm tạm tính</dt><dd id="inv-actual-checkout">--</dd></div>
+                <div><dt>Điều kiện đã chốt</dt><dd id="inv-stay-policy">--</dd></div>
                 <div><dt>Đơn giá phòng đã chốt</dt><dd id="inv-price-per-night">--</dd></div>
             </dl>
+            <section id="extension-controls" class="no-print" hidden aria-labelledby="extension-title">
+                <h4 id="extension-title">Gia hạn thời gian lưu trú</h4>
+                <label for="extension-end">Giờ trả mới (giờ Việt Nam)</label><input id="extension-end" type="datetime-local" oninput="resetExtensionQuote()">
+                <button type="button" id="extension-preview-btn" class="btn btn-secondary" onclick="previewStayExtension()">Kiểm tra lịch & báo giá</button>
+                <p id="extension-status" role="status" aria-live="polite"></p>
+                <label for="extension-reason">Lý do gia hạn</label><input id="extension-reason" maxlength="500" placeholder="Nội dung đã trao đổi với khách">
+                <label><input type="checkbox" id="extension-accepted"> Khách đã đồng ý khoản gia hạn này</label>
+                <button type="button" id="extension-confirm-btn" class="btn btn-primary" onclick="confirmStayExtension()" disabled>Xác nhận gia hạn</button>
+            </section>
             <h4 id="invoice-services-title">Bảng kê dịch vụ</h4>
             <div class="table-scroll invoice-service-scroll" role="region" aria-labelledby="invoice-services-title" tabindex="0">
                 <table id="invoice-service-table"><caption class="visually-hidden">Dịch vụ đã sử dụng với số lượng và đơn giá đã chốt.</caption><thead><tr><th scope="col">Dịch vụ</th><th scope="col">Số lượng</th><th scope="col" class="text-money">Đơn giá</th><th scope="col" class="text-money">Thành tiền</th><th id="invoice-actions-header" scope="col" class="no-print">Thao tác</th></tr></thead><tbody id="invoice-services"></tbody></table>
             </div>
-            <dl class="invoice-totals"><div><dt>Tiền phòng</dt><dd id="inv-room-total">--</dd></div>
+            <dl class="invoice-totals"><div><dt>Tiền phòng ban đầu</dt><dd id="inv-booked-total">--</dd></div>
+                <div><dt>Gia hạn đã đồng ý</dt><dd id="inv-extension-total">--</dd></div>
+                <div><dt>Phụ thu quá giờ sau miễn phí</dt><dd id="inv-overstay-total">--</dd></div>
+                <div><dt>Tổng tiền phòng</dt><dd id="inv-room-total">--</dd></div>
                 <div><dt>Tiền dịch vụ</dt><dd id="inv-service-total">--</dd></div>
                 <div class="invoice-grand-total"><dt>Tổng cộng</dt><dd id="inv-grand-total">--</dd></div></dl>
             <dl class="invoice-meta invoice-payment-meta"><div><dt>Ngày thu</dt><dd id="inv-paid-at">--</dd></div>
@@ -104,21 +121,22 @@
         </article>
         <button id="add-service-btn" class="btn btn-secondary" onclick="openServiceModal()">Thêm dịch vụ</button>
         <div class="form-group" id="payment-controls">
-            <h4>Ghi nhận thanh toán và trả phòng</h4>
-            <p class="form-help">Chỉ xác nhận sau khi đã thu đủ tiền. Phương thức dùng để ghi nhận; hệ thống chưa xác minh tiền về hoặc kết nối cổng thanh toán. Tiền phòng tính theo khung giờ hoặc số đêm đã đặt; phần giờ được làm tròn lên.</p>
-            <label for="payment-method">Phương thức thanh toán</label>
-            <select id="payment-method">
-                <option value="Tiền mặt">Tiền mặt</option>
-                <option value="Chuyển khoản">Chuyển khoản</option>
-                <option value="Thẻ ngân hàng">Thẻ ngân hàng</option>
-            </select>
+            <h4>Đối soát trước khi trả phòng</h4>
+            <p id="checkout-balance" role="status">Đang tải số tiền…</p>
+            <div id="checkout-pending-services" hidden>
+                <p id="checkout-pending-service-total" role="status"></p>
+                <a id="checkout-service-requests-link" href="services.html" class="btn btn-secondary">Mở yêu cầu dịch vụ</a>
+            </div>
+            <p>Ghi nhận hoặc đối soát tiền trong sổ thanh toán, sau đó tải lại bảng kê để trả phòng.</p>
+            <a id="checkout-ledger-link" href="payments.html" class="btn btn-secondary">Mở sổ thanh toán</a>
+            <button type="button" class="btn btn-secondary" onclick="openCheckoutModal(currentCheckoutBookingId)">Tải lại bảng kê</button>
         </div>
 
         <div class="modal-footer">
             <button data-modal-close id="checkout-cancel-btn" class="btn btn-secondary" onclick="closeCheckoutModal()">Đóng</button>
             <button id="invoice-print-btn" class="btn btn-primary" onclick="printInvoice()" disabled>In hóa đơn</button>
             <button id="invoice-preview-btn" class="btn btn-secondary" onclick="previewInvoicePrint()" disabled>Xem bản in</button>
-            <button id="checkout-confirm-btn" class="btn btn-primary" aria-busy="false" onclick="confirmCheckout()" disabled>Xác nhận đã thu tiền & Check-out</button>
+            <button id="checkout-confirm-btn" class="btn btn-primary" aria-busy="false" onclick="confirmCheckout()" disabled>Xác nhận trả phòng</button>
         </div>
     </div>
 </div>

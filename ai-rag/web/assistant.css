@@ -19,3 +19,7 @@
 .ai-quick-panel .ai-composer,.ai-quick-panel .ai-prompts,.ai-quick-panel .ai-chat-status,.ai-quick-panel .ai-quick-dates { flex-shrink:0; }
 
 .ai-composer textarea { box-sizing:border-box; overflow-y:hidden; max-height:none; }
+
+body:has(#pager-customers) .ai-mascot-wrap { --patrol-distance:0px; }
+body:has(#pager-customers) .ai-mascot-hint { display:none; }
+#pager-customers { padding-inline-end:min(116px, 30%); }

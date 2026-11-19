@@ -3,6 +3,8 @@
 # ========================
 .env
 .env.docker
+.env.*.local
+database/backups/
 __pycache__/
 ai-rag/data/
 

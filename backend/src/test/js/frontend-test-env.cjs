@@ -36,11 +36,13 @@ class Element {
 function env(module, options = {}) {
     const elements = new Map(), events = {}, writes = [], confirmations = [];
     const el = id => { if (!elements.has(id)) elements.set(id, new Element(id.includes('tbody') ? 'tbody' : 'div')); return elements.get(id); };
+    const session=new Map();
     const context = vm.createContext({
+        crypto:require("node:crypto").webcrypto,
         Node: Element, document: { body:new Element('body'),createElementNS:(_,tag)=>new Element(tag),createElement: tag => new Element(tag), getElementById: el,
             addEventListener: (name, fn) => { events[name] = fn; }, querySelectorAll: selector => selector.startsWith('#invoice-details') ? [...elements].filter(([id]) => id.startsWith('inv-')).map(([, node]) => node) : [], querySelector: () => null },
         window: { location: { pathname: '/pages/rooms.html', replace() {} }, addEventListener() {} },
-        sessionStorage: { removeItem() {} }, setTimeout: () => 0, clearTimeout() {}, setInterval: () => 0, URLSearchParams,
+        sessionStorage: {getItem:key=>session.get(key)??null,setItem:(key,value)=>session.set(key,String(value)),removeItem:key=>session.delete(key)}, setTimeout: () => 0, clearTimeout() {}, setInterval: () => 0, URLSearchParams,
         fetch: async () => ({ ok: true, status: 200, json: async () => ({ success: true, user: { role: 'admin' } }) }),
         confirm: message => { confirmations.push(message); return false; }, console
     });
@@ -50,7 +52,7 @@ function env(module, options = {}) {
     vm.runInContext(fs.readFileSync(path.join(root, module + '.js'), 'utf8'), context);
     if (!options.realConfirmation) context.askConfirmation = async message => context.confirm(message);
     // Rendering protected admin actions requires a verified identity in the fixture.
-    vm.runInContext("currentUser = {role:'admin'}", context);
+    vm.runInContext("currentUser = {userId:1,role:'admin'}", context);
     context.apiGet = async () => [];
     context.apiPost = async (endpoint, body) => { writes.push({ endpoint, body }); return { success: true }; };
     context.apiPut = context.apiPost;

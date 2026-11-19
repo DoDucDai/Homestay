@@ -37,11 +37,11 @@
         <section id="dashboard-content" aria-label="Tổng quan kinh doanh">
             <p id="dashboard-status" role="status" aria-live="polite"></p>
             <div id="dashboard-kpis" class="dashboard-kpis"></div>
-            <div class="dashboard-main-grid"><section class="card dashboard-revenue"><div class="dashboard-card-heading"><div><h2>Doanh thu theo ngày</h2><p class="text-muted">Tiền đã thu, gồm tiền phòng và dịch vụ</p></div><span class="chart-key"><i></i>Đã thanh toán</span></div><div id="daily-revenue-chart" class="daily-revenue-chart"></div></section>
+            <div class="dashboard-main-grid"><section class="card dashboard-revenue"><div class="dashboard-card-heading"><div><h2>Giá trị bảng kê theo ngày</h2><p class="text-muted">Tính theo ngày phát hành bảng kê</p></div><span class="chart-key"><i></i>Đã chốt</span></div><div id="daily-revenue-chart" class="daily-revenue-chart"></div></section>
             <section class="card dashboard-today"><div class="dashboard-card-heading"><h2>Hôm nay</h2><a href="bookings.html">Mở lịch phòng ›</a></div><div id="dashboard-today-counts" class="dashboard-today-counts"></div><h3>Cần chú ý</h3><div id="dashboard-attention"></div></section></div>
             <div class="dashboard-secondary-grid"><section class="card"><div class="dashboard-card-heading"><div><h2>Phân bố phòng hiện tại</h2><p class="text-muted">Tình trạng thực tế của toàn bộ phòng</p></div></div><div id="dashboard-distribution"></div></section>
             <section class="card"><div class="dashboard-card-heading"><div><h2>Hình thức lưu trú</h2><p class="text-muted">Theo lượt nhận phòng trong kỳ</p></div></div><div id="dashboard-billing"></div></section></div>
-            <section class="card dashboard-top-rooms"><div class="dashboard-card-heading"><div><h2>Phòng có doanh thu cao nhất</h2><p class="text-muted">Xếp theo tiền phòng đã thu trong kỳ</p></div><span id="dashboard-room-count" class="text-muted"></span></div><div class="table-scroll"><table><thead><tr><th>#</th><th>PHÒNG</th><th>LƯỢT ĐÃ THU</th><th class="text-money">TIỀN PHÒNG</th><th class="text-money">TỔNG ĐÃ THU</th></tr></thead><tbody id="dashboard-top-rooms"></tbody></table></div></section>
+            <section class="card dashboard-top-rooms"><div class="dashboard-card-heading"><div><h2>Phòng có tổng tiền phòng cao nhất</h2><p class="text-muted">Xếp theo tiền phòng trên bảng kê trong kỳ</p></div><span id="dashboard-room-count" class="text-muted"></span></div><div class="table-scroll"><table><thead><tr><th>#</th><th>PHÒNG</th><th>SỐ BẢNG KÊ</th><th class="text-money">TIỀN PHÒNG</th><th class="text-money">TỔNG BẢNG KÊ</th></tr></thead><tbody id="dashboard-top-rooms"></tbody></table></div></section>
         </section>
         <details class="dashboard-reports"><summary>Báo cáo chi tiết theo tháng & năm</summary>
         <div class="statistics-overview-heading"><div><h2>Tổng quan hiện tại</h2><p id="overview-period" class="text-muted">Các chỉ số tháng hiện tại tính theo giờ Việt Nam, không đổi theo bộ lọc báo cáo bên dưới.</p></div>
@@ -66,8 +66,8 @@
             </div>
 
             <div class="card statistics-kpi statistics-kpi-revenue">
-                <p class="statistics-kpi-label">Doanh thu tháng này</p><p class="statistics-kpi-value" id="stat-revenue">--</p>
-                <p class="statistics-kpi-help">Chỉ tính tiền đã thanh toán</p>
+                <p class="statistics-kpi-label">Tổng bảng kê lưu trú đã chốt tháng này</p><p class="statistics-kpi-value" id="stat-revenue">--</p>
+                <p class="statistics-kpi-help">Theo ngày chốt bảng kê khi trả phòng</p>
             </div>
 
         </div>
@@ -75,12 +75,12 @@
         <div id="alert-message" class="alert" style="display:none;" role="status" aria-live="polite"></div>
         <p id="overview-status" class="report-status" role="status" aria-live="polite"></p>
         <div class="chart-grid statistics-charts">
-            <section class="card" aria-labelledby="yearly-title"><h2 id="yearly-title">Doanh thu theo năm</h2>
+            <section class="card" aria-labelledby="yearly-title"><h2 id="yearly-title">Giá trị bảng kê theo năm</h2>
                 <div class="yearly-toolbar"><div class="form-group"><label for="chart-year">Năm báo cáo</label><input id="chart-year" type="number" min="1" max="9999" aria-describedby="yearly-status"></div><button class="btn btn-primary" onclick="loadYearly()">Xem năm</button></div>
                 <p id="yearly-status" class="report-status" role="status" aria-live="polite"></p>
-                <div class="statistics-chart-scroll" role="region" aria-label="Biểu đồ doanh thu năm, cuộn ngang để xem đủ 12 tháng" tabindex="0"><svg id="yearly-chart" viewBox="0 0 800 280" role="img" aria-label="Biểu đồ doanh thu 12 tháng"></svg></div>
+                <div class="statistics-chart-scroll" role="region" aria-label="Biểu đồ giá trị bảng kê năm, cuộn ngang để xem đủ 12 tháng" tabindex="0"><svg id="yearly-chart" viewBox="0 0 800 280" role="img" aria-label="Biểu đồ giá trị bảng kê 12 tháng"></svg></div>
                 <p class="report-total">Tổng năm <strong id="yearly-total">--</strong></p>
-                <details class="yearly-data"><summary>Số liệu 12 tháng</summary><div class="table-scroll"><table id="yearly-table"><caption class="visually-hidden">Số liệu tương đương biểu đồ doanh thu năm.</caption><thead><tr><th scope="col">Tháng</th><th scope="col" class="text-money">Đã thu (VND)</th></tr></thead><tbody id="yearly-tbody"></tbody></table></div></details>
+                <details class="yearly-data"><summary>Số liệu 12 tháng</summary><div class="table-scroll"><table id="yearly-table"><caption class="visually-hidden">Số liệu tương đương biểu đồ giá trị bảng kê năm.</caption><thead><tr><th scope="col">Tháng</th><th scope="col" class="text-money">Giá trị bảng kê (VND)</th></tr></thead><tbody id="yearly-tbody"></tbody></table></div></details>
             </section>
             <section class="card" aria-labelledby="room-chart-title"><h2 id="room-chart-title">Trạng thái phòng hôm nay</h2><svg id="room-chart" viewBox="0 0 220 220" role="img" aria-label="Biểu đồ trạng thái phòng hôm nay"></svg>
                 <p class="text-muted">Số phòng theo ngày Việt Nam. Bảng dưới đây dùng cùng số liệu với biểu đồ.</p>
@@ -99,9 +99,9 @@
             </section>
         </div>
 
-        <!-- Doanh thu theo thang -->
+        <!-- Giá trị bảng kê theo thang -->
         <section class="card monthly-revenue" aria-labelledby="revenue-title">
-            <div class="card-header"><div><h2 id="revenue-title">Chi tiết doanh thu tháng</h2><p class="text-muted">Chỉ tính hóa đơn đã thanh toán theo ngày thu tiền, giờ Việt Nam.</p></div>
+            <div class="card-header"><div><h2 id="revenue-title">Bảng kê lưu trú đã chốt trong tháng</h2><p class="text-muted">Tính theo ngày phát hành bảng kê, giờ Việt Nam.</p></div>
                 <button id="revenue-export" class="btn btn-secondary" onclick="exportRevenue()" disabled>Xuất CSV</button></div>
             <div class="monthly-toolbar"><div class="form-group"><label for="stat-month">Tháng báo cáo</label>
                 <select id="stat-month" aria-describedby="revenue-status">
@@ -121,16 +121,16 @@
                 </div><div class="form-group"><label for="stat-year">Năm báo cáo</label><input min="1" max="9999" type="number" id="stat-year" aria-describedby="revenue-status"></div>
                 <button class="btn btn-primary" onclick="loadRevenue()">Xem tháng</button>
             </div>
-            <p id="revenue-status" class="report-status" role="status" aria-live="polite"></p>
-            <div class="table-scroll" role="region" aria-label="Bảng doanh thu tháng, cuộn ngang để xem đầy đủ" tabindex="0"><table id="revenue-table">
+            <h3>Sổ tiền theo kỳ</h3><p>Thu và hoàn theo ngày ghi sổ (giờ Việt Nam), gồm cả thanh toán giả lập. Phí hủy theo ngày khách chấp thuận, không cộng thêm vào thu ròng. Sổ giao dịch không bao gồm các bảng kê cũ chưa có phiếu thu.</p><div id="cashflow-summary" aria-live="polite"></div><p id="revenue-status" class="report-status" role="status" aria-live="polite"></p>
+            <div class="table-scroll" role="region" aria-label="Bảng giá trị bảng kê tháng, cuộn ngang để xem đầy đủ" tabindex="0"><table id="revenue-table">
                 <caption class="visually-hidden">Hóa đơn đã thu trong kỳ báo cáo đã xác nhận.</caption>
-                <thead><tr><th scope="col">Hóa đơn</th><th scope="col">Ngày thu</th><th scope="col">Khách hàng</th><th scope="col">Phòng</th><th scope="col" class="text-money">Tiền phòng</th><th scope="col" class="text-money">Dịch vụ</th><th scope="col">Phương thức</th><th scope="col" class="text-money">Tổng tiền</th></tr></thead>
+                <thead><tr><th scope="col">Hóa đơn</th><th scope="col">Ngày chốt</th><th scope="col">Khách hàng</th><th scope="col">Phòng</th><th scope="col" class="text-money">Tiền phòng</th><th scope="col" class="text-money">Dịch vụ</th><th scope="col">Phương thức</th><th scope="col" class="text-money">Tổng tiền</th></tr></thead>
                 <tbody id="revenue-tbody">
                     <tr><td colspan="8" style="text-align:center;">Chọn tháng và năm để xem</td></tr>
                 </tbody>
             </table>
             </div>
-<nav id="pager-revenue" class="pagination" aria-label="Phân trang doanh thu tháng" hidden></nav><p class="report-total">Tổng tháng <strong id="revenue-total">--</strong></p>
+<nav id="pager-revenue" class="pagination" aria-label="Phân trang giá trị bảng kê tháng" hidden></nav><p class="report-total">Tổng tháng <strong id="revenue-total">--</strong></p>
         </section>
         </details>
         </div>
@@ -143,7 +143,7 @@
 <script src="../js/shell.js"></script>
 <script src="../js/account.js"></script>
 <!-- JS xu ly -->
-<script src="../js/statistics.js"></script>
+<script src="../js/cashflow.js"></script><script src="../js/statistics.js"></script>
 <script src="../js/dashboard.js"></script>
 
 <script src="../ai/widget.js"></script>

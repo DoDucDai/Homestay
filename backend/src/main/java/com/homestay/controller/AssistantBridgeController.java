@@ -25,7 +25,7 @@ public class AssistantBridgeController {
         String route=request.getServletPath().substring("/api/assistant".length());
         var builder=HttpRequest.newBuilder(URI.create("http://127.0.0.1:8091"+route)).timeout(Duration.ofSeconds(55))
             .header("Content-Type","application/json");
-        for(String header:new String[]{"Cookie","X-CSRF-TOKEN"}) {
+        for(String header:new String[]{"Cookie","X-CSRF-TOKEN","Idempotency-Key"}) {
             String value=request.getHeader(header);if(value!=null)builder.header(header,value);
         }
         builder.method(request.getMethod(),body==null?HttpRequest.BodyPublishers.noBody():HttpRequest.BodyPublishers.ofString(body));

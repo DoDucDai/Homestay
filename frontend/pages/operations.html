@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="vi">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <meta name="robots" content="noindex,nofollow">
+    <title>Vận hành phòng — Homestay</title>
+    <link rel="stylesheet" href="../css/style.css">
+    <link rel="stylesheet" href="../css/booking-workspace.css">
+    <link rel="stylesheet" href="../css/operations.css">
+    <link rel="icon" type="image/svg+xml" href="../css/images/homestay-logo.svg">
+</head>
+<body class="operations-page">
+<a class="skip-link" href="#main-content">Bỏ qua điều hướng</a>
+<header class="operations-bar">
+    <nav class="operations-nav" aria-label="Điều hướng vận hành">
+        <a class="operations-home" href="landing.html"><img src="../css/images/homestay-logo.svg" alt="" width="28" height="28">Trang chủ</a>
+        <a href="rooms.html">Quản lý phòng</a><a href="operations.html" aria-current="page">Vận hành phòng</a>
+        <a href="bookings.html">Lịch đặt phòng</a><a href="checkin.html">Nhận phòng</a><a href="checkout.html">Trả phòng</a>
+        <a href="payments.html">Sổ thanh toán</a><a href="services.html">Dịch vụ</a>
+    </nav>
+</header>
+<main id="main-content" class="booking-workspace operations-main" tabindex="-1">
+    <header class="operations-heading">
+        <h1>Vận hành phòng</h1>
+        <p>Theo dõi khách đến, khách trả phòng và công việc dọn phòng.</p>
+    </header>
+    <form id="operations-filter" class="work-form operations-filters">
+        <label>Cơ sở<select id="operations-property"><option value="">Tất cả cơ sở</option></select></label>
+        <label>Mã đơn hoặc tên khách<input id="operations-search" type="search" maxlength="100" placeholder="Ví dụ BK123"></label>
+        <label>Trạng thái đơn<select id="operations-booking-status">
+            <option value="">Tất cả</option><option value="Confirmed">Chờ nhận phòng</option><option value="CheckedIn">Đang ở</option>
+            <option value="PendingPayment">Chờ thanh toán</option><option value="CheckedOut">Đã trả phòng</option>
+            <option value="Cancelled">Đã hủy</option><option value="Expired">Hết hạn giữ chỗ</option><option value="NoShow">Khách không đến</option>
+        </select></label>
+        <label>Ngày lưu trú<input id="operations-date" type="date"></label>
+        <button class="btn btn-primary" type="submit">Tra cứu</button>
+    </form>
+    <p id="operations-status" class="work-status" role="status"></p>
+    <section id="operations-desk" class="work-section" hidden></section>
+    <div class="work-columns operations-board">
+        <section class="work-section operations-work" aria-labelledby="operations-booking-title">
+            <div class="operations-panel-heading"><h2 id="operations-booking-title">Việc đang mở</h2><span id="operations-booking-count"></span></div>
+            <div class="operations-groups" role="group" aria-label="Nhóm công việc">
+                <button type="button" class="btn btn-secondary" data-work-group="" aria-pressed="true">Việc đang mở</button>
+                <button type="button" class="btn btn-secondary" data-work-group="arrivals" aria-pressed="false">Đến hôm nay</button>
+                <button type="button" class="btn btn-secondary" data-work-group="departures" aria-pressed="false">Trả hôm nay</button>
+                <button type="button" class="btn btn-secondary" data-work-group="overdue" aria-pressed="false">Quá hạn nhận</button>
+                <button type="button" class="btn btn-secondary" data-work-group="finance" aria-pressed="false">Cần hoàn/đối soát</button>
+                <button type="button" class="btn btn-secondary" data-work-group="history" aria-pressed="false">Lịch sử đơn</button>
+            </div>
+            <div id="operations-bookings"></div>
+            <div class="work-actions operations-pagination">
+                <button id="bookings-prev" class="btn btn-secondary" type="button" disabled>Đơn trước</button>
+                <span id="bookings-page"></span>
+                <button id="bookings-next" class="btn btn-secondary" type="button" disabled>Đơn sau</button>
+            </div>
+        </section>
+        <section class="work-section operations-housekeeping" aria-labelledby="operations-rooms-title">
+            <div class="operations-panel-heading"><h2 id="operations-rooms-title">Dọn và kiểm tra phòng</h2><span id="operations-room-count"></span></div>
+            <div id="operations-rooms"></div>
+            <div class="work-actions operations-pagination">
+                <button id="operations-prev" class="btn btn-secondary" type="button" disabled>Phòng trước</button>
+                <span id="operations-room-page"></span>
+                <button id="operations-next" class="btn btn-secondary" type="button" disabled>Phòng sau</button>
+            </div>
+        </section>
+    </div>
+    <section id="operations-stay" class="work-section" hidden></section>
+    <section id="operations-changes" class="work-section" hidden></section>
+</main>
+<script src="../js/private-workspace.js"></script><script src="../js/api.js"></script><script src="../js/payment-ledger.js"></script>
+<script src="../js/booking-changes.js"></script><script src="../js/stay-operations.js"></script><script src="../js/front-desk.js"></script>
+<script src="../js/operations-page.js"></script>
+</body>
+</html>

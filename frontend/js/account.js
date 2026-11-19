@@ -4,7 +4,7 @@
 let accountBusy = false;
 let accountOperation = '';
 // NOTE FRONTEND: Nhận biết các trang công khai để không xử lý header như màn hình nghiệp vụ bắt buộc đăng nhập.
-function hasPublicHeader(){return ['/pages/landing.html','/pages/explore.html','/pages/policies.html','/pages/support.html','/pages/assistant.html'].includes(window.location.pathname);}
+function hasPublicHeader(){return ['/pages/landing.html','/pages/explore.html','/pages/reserve.html','/pages/policies.html','/pages/assistant.html'].includes(window.location.pathname);}
 // NOTE FRONTEND: Nối sự kiện mở/đóng menu, nhấn Escape hoặc bấm ngoài; cập nhật aria-expanded và tránh gắn sự kiện lặp.
 function wireAccountMenu(menu) {
     const summary=menu.querySelector('summary'),actions=menu.querySelector('.account-actions');
@@ -23,6 +23,14 @@ function wireAccountMenu(menu) {
 // NOTE FRONTEND: Header hiển thị tài khoản đã xác nhận hoặc liên kết đăng nhập kèm URL quay lại khi còn là khách chưa đăng nhập.
 function renderPublicAccount(host,user) {
     if(!host)return;
+    const bookingLink=document.querySelector('[data-booking-entry]');
+    if(bookingLink && user?.role==='admin'){
+        bookingLink.href='bookings.html';
+        bookingLink.textContent='Lịch đặt phòng';
+        bookingLink.removeAttribute('aria-current');
+    }
+    const guestBookings=document.querySelector('[data-guest-bookings-link]');
+    if(guestBookings)guestBookings.hidden=user?.role!=='customer';
     if(user){
         addAccountControls(user);
         const account=document.getElementById('account-controls');
@@ -100,12 +108,12 @@ function addAccountControls(user) {
     });change.id = 'account-change-btn';
     const logout = actionButton('Đăng xuất','btn btn-danger',logoutAccount);logout.id = 'account-logout-btn';
     const info=textNode('a','Thông tin tài khoản','account-menu-link');info.href='account.html#profile-personal';info.id='account-info-link';
-    const admin=textNode('a','Khu quản trị','account-menu-link');admin.href='statistics.html';admin.id='account-admin-link';admin.setAttribute('data-admin-only','');admin.hidden=user.role!=='admin';
+    const admin=textNode('a','Lịch đặt phòng','account-menu-link');admin.href='bookings.html';admin.id='account-admin-link';admin.setAttribute('data-admin-only','');admin.hidden=user.role!=='admin';
     [profile,info,admin].forEach(link=>link.addEventListener('click',event=>{
         event.preventDefault();if(!accountBusy)window.location.href=link.href;
     }));
     actions.append(info,admin,change,logout);bar.append(profile,actions);main.prepend(bar);
-    if(!hasPublicHeader()){
+    if(!hasPublicHeader()&&!document.getElementById('public-account')){
         const menu=document.createElement('details');menu.className='workspace-account-menu';
         const summary=document.createElement('summary');summary.className='account-profile workspace-account-toggle';summary.id='workspace-account-toggle';
         summary.setAttribute('aria-label','Mở menu tài khoản');summary.append(identity);

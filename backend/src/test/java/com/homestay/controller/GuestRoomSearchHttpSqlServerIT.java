@@ -1,0 +1,181 @@
+package com.homestay.controller;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.homestay.HomestayApplication;
+import com.homestay.db.*;
+import com.homestay.security.PasswordHashing;
+import org.springframework.boot.SpringApplication;
+import org.springframework.boot.web.servlet.context.ServletWebServerApplicationContext;
+import org.springframework.lang.NonNull;
+import java.net.*;
+import java.net.http.*;
+import java.nio.file.*;
+import java.sql.*;
+import java.time.*;
+import java.util.*;
+import java.util.concurrent.*;
+import java.util.concurrent.atomic.AtomicReference;
+
+/** Public HTTP reads and verified metadata writes against real, disposable SQL Server. */
+public final class GuestRoomSearchHttpSqlServerIT {
+    static final ObjectMapper JSON=new ObjectMapper();
+    static final String PASSWORD="RoomSearchTest@123";
+    static final class Time extends Clock {
+        final AtomicReference<Instant> value=new AtomicReference<>();Time(){at("2031-01-15T10:00");}
+        void at(String local){value.set(HourlyStay.parse(local).atZone(RoomSchedule.ZONE).toInstant());}
+        public ZoneId getZone(){return RoomSchedule.ZONE;}public Clock withZone(ZoneId zone){return Clock.fixed(instant(),zone);}public Instant instant(){return value.get();}
+    }
+    static String base;static int passed;@NonNull static final Time TIME=new Time();
+    static void require(boolean value,String message){if(!value)throw new AssertionError(message);}
+    static void pass(String message){passed++;System.out.println("PASS "+message);}
+    static void execute(Statement statement,String sql)throws SQLException {
+        boolean rows=statement.execute(sql);while(rows||statement.getUpdateCount()!=-1){if(rows)try(var result=statement.getResultSet()){while(result.next()){}}rows=statement.getMoreResults();}
+    }
+    static void sql(String sql)throws Exception{try(var c=DBConnection.getConnection();var s=c.createStatement()){execute(s,sql);}}
+    static String value(String sql)throws Exception{try(var c=DBConnection.getConnection();var s=c.createStatement();var r=s.executeQuery(sql)){require(r.next(),"Missing SQL result");return r.getString(1);}}
+    static void status(HttpResponse<String> response,int expected){require(response.statusCode()==expected,"Expected "+expected+" got "+response.statusCode()+": "+response.body());}
+    @SuppressWarnings("unchecked") static Map<String,Object> data(HttpResponse<String> response)throws Exception{return JSON.readValue(response.body(),Map.class);}
+    @SuppressWarnings("unchecked") static List<Map<String,Object>> rooms(HttpResponse<String> response)throws Exception{status(response,200);return (List<Map<String,Object>>)data(response).get("rooms");}
+    @SuppressWarnings("unchecked") static Map<String,Object> child(Map<String,Object> object,String key){return (Map<String,Object>)object.get(key);}
+    static List<Integer> ids(List<Map<String,Object>> rooms){return rooms.stream().map(r->((Number)r.get("roomId")).intValue()).toList();}
+    static final class Client {
+        final HttpClient http=HttpClient.newBuilder().cookieHandler(new CookieManager(null,CookiePolicy.ACCEPT_ALL)).followRedirects(HttpClient.Redirect.NEVER).build();String token;
+        HttpResponse<String> send(String method,String path,Object body,boolean csrf)throws Exception {
+            var request=HttpRequest.newBuilder(URI.create(base+path)).timeout(Duration.ofSeconds(20));if(csrf)request.header("X-CSRF-TOKEN",token);if(body!=null)request.header("Content-Type","application/json");
+            return http.send(request.method(method,body==null?HttpRequest.BodyPublishers.noBody():HttpRequest.BodyPublishers.ofString(JSON.writeValueAsString(body))).build(),HttpResponse.BodyHandlers.ofString());
+        }
+        HttpResponse<String> get(String path)throws Exception{return send("GET",path,null,false);}
+        HttpResponse<String> write(String method,String path,Object body)throws Exception{return send(method,path,body,true);}
+        void csrf()throws Exception{var response=get("/api/auth/csrf");status(response,200);token=(String)data(response).get("token");}
+        void login(String name)throws Exception{login(name,PASSWORD);}
+        void login(String name,String password)throws Exception{csrf();status(write("POST","/api/auth/login",Map.of("username",name,"password",password)),200);csrf();}
+    }
+    public static void main(String[] args)throws Exception {
+        if(args.length==1&&"--child".equals(args[0])){require(System.getenv("DB_NAME").matches("HomestayRoomSearchTest_[a-f0-9]{32}"),"Unsafe child DB");checks();return;}
+        require(Set.of("127.0.0.1","localhost").contains(System.getenv("DB_HOST")),"Local SQL Server required");
+        String name="HomestayRoomSearchTest_"+UUID.randomUUID().toString().replace("-","");
+        try(var c=DBConnection.getConnection();var s=c.createStatement()) {
+            boolean created=false;
+            try {
+                execute(s,"CREATE DATABASE ["+name+"]");created=true;execute(s,"USE ["+name+"]");
+                String schema=Files.readString(Path.of("../database/schema.sql"));
+                for(String batch:schema.substring(schema.indexOf("CREATE TABLE Users")).split("(?im)^\\s*GO\\s*$"))if(!batch.isBlank())execute(s,batch);
+                seed(c);
+                var process=new ProcessBuilder(Path.of(System.getProperty("java.home"),"bin",System.getProperty("os.name").startsWith("Windows")?"java.exe":"java").toString(),"-cp",System.getProperty("java.class.path"),GuestRoomSearchHttpSqlServerIT.class.getName(),"--child");
+                process.environment().put("DB_NAME",name);process.inheritIO();var child=process.start();
+                if(!child.waitFor(240,TimeUnit.SECONDS)){child.destroyForcibly().waitFor();throw new AssertionError("Search tests timed out");}
+                require(child.exitValue()==0,"Public search tests failed");
+            }finally{if(created){if(!c.getAutoCommit()){c.rollback();c.setAutoCommit(true);}execute(s,"USE master");execute(s,"ALTER DATABASE ["+name+"] SET SINGLE_USER WITH ROLLBACK IMMEDIATE");execute(s,"DROP DATABASE ["+name+"]");System.out.println("Disposed isolated public room search database.");}}
+        }
+    }
+    static void seed(Connection c)throws Exception {
+        try(var s=c.createStatement()) {
+            execute(s,"INSERT dbo.Properties(property_id,property_name,address,night_checkin_time,night_checkout_time) VALUES(42,N'Test North',N'Public North address','17:00','11:00'),(43,N'Test South',N'Public South address','14:00','12:00'); INSERT dbo.Customers(full_name,cccd,phone) VALUES(N'PRIVATE_GUEST_NAME','990123456789','0909999999'); INSERT dbo.Rooms(room_code,property_id,room_name,room_type,price,hourly_price,status) VALUES('GS-A',42,N'Available A','Double',400000,80000,N'Trống'),('GS-B',42,N'Illustration suggestion','Double',450000,90000,N'Trống'),('GS-C',42,N'Confirmed family','Family',500000,NULL,N'Trống'),('GS-M',42,N'Maintenance','Single',300000,70000,N'Bảo trì'),('GS-U',42,N'Family for 8 without verified capacity','Family',350000,70000,N'Trống'),('GS-SOUTH',43,N'South room','Single',300000,70000,N'Trống'),('GS-CLEAN',42,N'Cleaning test','Single',300000,70000,N'Trống'),('GS-LATE',42,N'Overdue test','Single',300000,70000,N'Trống'),('Room 103',1,N'Poster studio','Family',400000,80000,N'Trống')");
+        }
+        try(var p=c.prepareStatement("INSERT dbo.Users(username,password,full_name,role) VALUES(?,?,?,?)")){
+            for(String user:List.of("admin","alice","bob")){p.setString(1,user);p.setString(2,PasswordHashing.encoder().encode(PASSWORD));p.setString(3,user);p.setString(4,"admin".equals(user)?"admin":"customer");p.executeUpdate();}
+        }
+    }
+    static String hour(String start,String end,String extra){return "/api/public/rooms/search?propertyId=42&billingUnit=Hour&checkinAt="+URLEncoder.encode("2031-01-15T"+start+"+07:00",java.nio.charset.StandardCharsets.UTF_8)+"&checkoutAt="+URLEncoder.encode("2031-01-15T"+end+"+07:00",java.nio.charset.StandardCharsets.UTF_8)+extra;}
+    static String availability(int id,String start,String end,String extra){return hour(start,end,extra).replace("/api/public/rooms/search","/api/public/rooms/"+id+"/availability");}
+    static Map<String,Object> facts(Client admin,int id,int guests,String...amenities)throws Exception{
+        int revision=((Number)data(admin.get("/api/rooms/"+id+"/guest-details")).get("revision")).intValue();
+        var result=admin.write("PUT","/api/rooms/"+id+"/guest-details",Map.of("verified",true,"maxGuests",guests,"bedCount",1,"bedType","Verified test bed","amenities",List.of(amenities),"expectedRevision",revision));status(result,200);return data(result);
+    }
+    static int book(Client admin,int room,String start,String end)throws Exception {
+        var response=admin.write("POST","/api/bookings",Map.of("billingUnit","Hour","customerId",1,"roomId",room,"checkinAt","2031-01-15T"+start,"checkoutAt","2031-01-15T"+end,"note","PRIVATE_OPERATIONAL_NOTE"));status(response,200);return ((Number)data(response).get("bookingId")).intValue();
+    }
+    static void checks()throws Exception {
+        var app=new SpringApplication(HomestayApplication.class);app.addInitializers(c->c.getBeanFactory().registerSingleton("searchTestClock",TIME));
+        try(var context=(ServletWebServerApplicationContext)app.run("--server.port=0","--server.address=127.0.0.1","--spring.main.banner-mode=off","--logging.level.root=ERROR","--server.servlet.session.cookie.secure=false")) {
+            base="http://127.0.0.1:"+context.getWebServer().getPort();OperationsTestSupport.readyAll();Client anonymous=new Client(),admin=new Client(),alice=new Client(),bob=new Client();admin.login("admin");alice.login("alice");bob.login("bob");
+            facts(admin,1,2,"wifi","air_conditioning","kitchen");facts(admin,3,4,"wifi","bathtub");facts(admin,4,2,"wifi");facts(admin,6,1,"wifi");facts(admin,7,1,"wifi");facts(admin,8,1,"wifi");
+            sql("UPDATE dbo.Rooms SET guest_details=N'{\"maxGuests\":null,\"suggestedGuests\":2,\"bedCount\":1,\"bedType\":\"Double in illustration\",\"amenities\":[\"wifi\",\"balcony\"],\"evidenceNote\":\"Illustration, not verified\"}',guest_details_source='image' WHERE room_id=2; UPDATE dbo.Rooms SET hourly_package_2=250000,hourly_package_4=350000,hourly_package_8=550000 WHERE room_id=1");
+            book(admin,1,"10:00","12:00");
+            String query=hour("10:00","12:00","&guests=2&includeSuggestions=true");
+            var found=anonymous.get(query);require(ids(rooms(found)).equals(List.of(2)),"Search returned unavailable/maintenance/unconfirmed capacity rooms");
+            Map<String,Object> suggested=rooms(found).get(0);require(!Boolean.TRUE.equals(child(suggested,"facts").get("verified"))&&child(suggested,"facts").get("maxGuests")==null,"Illustration presented as verified capacity");
+            require("suggested".equals(child(suggested,"availability").get("capacityBasis")),"Missing provisional label");
+            require(rooms(anonymous.get(hour("10:00","12:00","&guests=2"))).isEmpty(),"Strict capacity filter accepted suggestions");
+            require(rooms(anonymous.get(hour("10:00","12:00","&guests=8&includeSuggestions=true"))).isEmpty(),"Capacity inferred from Family or room name");
+            status(anonymous.send("HEAD",query,null,false),200);
+            for(String secret:List.of("PRIVATE_GUEST_NAME","PRIVATE_OPERATIONAL_NOTE","990123456789","0909999999","bookingId","customerId","checked_in_by","password"))require(!found.body().contains(secret),"Public data leaked "+secret);
+            pass("anonymous read-only hour search hides private data and distinguishes image suggestions from confirmed capacity");
+
+            var tooSoon=data(anonymous.get(availability(1,"12:59:59","14:00","&guests=2")));require(!Boolean.TRUE.equals(child(child(tooSoon,"room"),"availability").get("available")),"60-minute buffer ignored");
+            var adjacent=data(anonymous.get(availability(1,"13:00","14:00","&guests=2")));require(Boolean.TRUE.equals(child(child(adjacent,"room"),"availability").get("available")),"Exact buffer boundary blocked");
+            require(((Number)child(adjacent,"room").get("estimatedRoomTotal")).longValue()==250000,"Server package estimate incorrect");
+            var utc=anonymous.get("/api/public/rooms/search?propertyId=42&billingUnit=Hour&checkinAt=2031-01-15T06:00Z&checkoutAt=2031-01-15T07:00Z&guests=2");
+            require(ids(rooms(utc)).equals(List.of(1)),"UTC selection differs from Vietnam time");
+            pass("hour availability shares booking buffer rules, accepts offsets and computes server package prices");
+
+            String night="/api/public/rooms/search?propertyId=42&billingUnit=Night&checkinDate=2031-01-15&checkoutDate=2031-01-16&guests=4";
+            var family=rooms(anonymous.get(night));require(ids(family).equals(List.of(3)),"Night/property/capacity selection wrong");
+            require("2031-01-15T17:00+07:00".equals(child(family.get(0),"selection").get("scheduledStartAt")),"Property check-in policy ignored");
+            require("2031-01-16T11:00+07:00".equals(child(family.get(0),"selection").get("scheduledEndAt")),"Property check-out policy ignored");
+            require(((Number)family.get(0).get("estimatedRoomTotal")).longValue()==500000,"Night quote wrong");
+            require(rooms(anonymous.get(night.replace("propertyId=42","propertyId=43"))).isEmpty(),"Property boundary bypassed");
+            require(rooms(anonymous.get(hour("13:00","14:00","&amenities=wifi,kitchen&guests=2"))).size()==1,"Confirmed amenity filter failed");
+            require(rooms(anonymous.get(hour("13:00","14:00","&amenities=balcony&includeSuggestions=false"))).isEmpty(),"Unverified amenity accepted without opt-in");
+            require(ids(rooms(anonymous.get(hour("13:00","14:00","&amenities=balcony&includeSuggestions=true")))).equals(List.of(2)),"Illustrative amenity opt-in failed");
+            require(rooms(anonymous.get(night+"&maxTotal=499999")).isEmpty(),"Total-stay budget ignored");
+            pass("night search respects each property schedule, guest count, amenity provenance and total-stay budget");
+
+            var maintenance=anonymous.get("/api/public/rooms/4");status(maintenance,200);require(Boolean.FALSE.equals(data(maintenance).get("acceptingGuests")),"Maintenance detail has no explanation state");
+            var hidden=data(anonymous.get(availability(4,"13:00","14:00","")));require("MAINTENANCE".equals(child(child(hidden,"room"),"availability").get("reasonCode")),"Maintenance reason not returned");
+            var noRate=data(anonymous.get(availability(3,"13:00","14:00","")));require("NO_HOURLY_RATE".equals(child(child(noRate,"room"),"availability").get("reasonCode")),"Missing hourly price not explained");
+            status(anonymous.get("/api/public/rooms/2147483647"),404);
+            pass("maintenance and missing hourly prices are explicit while unknown IDs stay 404");
+
+            var poster=data(anonymous.get("/api/public/rooms/9"));var posterFacts=child(poster,"facts");
+            require("image".equals(posterFacts.get("source"))&&((Number)posterFacts.get("suggestedGuests")).intValue()==4&&posterFacts.get("maxGuests")==null&&posterFacts.get("bedCount")==null,"Poster group size fabricated bed count or verified occupancy");
+            require(!((List<?>)poster.get("photos")).isEmpty(),"Approved gallery metadata missing");
+            require(((List<?>)data(anonymous.get("/api/public/rooms/5")).get("photos")).isEmpty(),"Unknown room borrowed a photo");
+            facts(admin,9,3,"wifi");
+            try(var connection=DBConnection.getConnection()){RoomGuestDetailsMigration.migrate(connection);RoomGuestDetailsMigration.migrate(connection);}
+            require(((Number)child(data(anonymous.get("/api/public/rooms/9")),"facts").get("maxGuests")).intValue()==3,"Re-import overwrote admin verification");
+            require("1".equals(value("SELECT guest_details_updated_by FROM dbo.Rooms WHERE room_id=9")),"Metadata author not bound to session");
+            pass("reviewed poster facts keep source and unknowns; photo library matches room IDs; repeat migration preserves admin edits");
+
+            int revision=((Number)data(admin.get("/api/rooms/1/guest-details")).get("revision")).intValue();
+            Map<String,Object> edit=Map.of("verified",true,"maxGuests",2,"bedCount",1,"bedType","Safe <script> text","amenities",List.of("wifi"),"expectedRevision",revision,"userId",3);
+            var denied=alice.write("PUT","/api/rooms/1/guest-details",edit);status(denied,403);status(bob.get("/api/rooms/1/guest-details"),403);
+            status(anonymous.send("PUT","/api/rooms/1/guest-details",edit,false),401);
+            status(admin.send("PUT","/api/rooms/1/guest-details",edit,false),403);
+            status(admin.write("PUT","/api/rooms/1/guest-details",Map.of("verified",true,"maxGuests",21,"expectedRevision",revision)),400);
+            status(admin.write("PUT","/api/rooms/1/guest-details",Map.of("verified",true,"maxGuests",2,"amenities",List.of("invented"),"expectedRevision",revision)),400);
+            status(admin.write("PUT","/api/rooms/1/guest-details",Map.of("verified",true,"expectedRevision",revision)),400);
+            var pool=Executors.newFixedThreadPool(2);try{
+                var a=pool.submit(()->admin.write("PUT","/api/rooms/1/guest-details",edit));var b=pool.submit(()->admin.write("PUT","/api/rooms/1/guest-details",edit));
+                var codes=List.of(a.get().statusCode(),b.get().statusCode());require(codes.contains(200)&&codes.contains(409),"Concurrent metadata edit overwrote a revision");
+            }finally{pool.shutdownNow();}
+            require("1".equals(value("SELECT guest_details_updated_by FROM dbo.Rooms WHERE room_id=1")),"Forged metadata author accepted");
+            pass("admin-only fact edits enforce CSRF, bounds, allowlisted amenities, session authorship and optimistic concurrency");
+
+            String future="/api/public/rooms/search?propertyId=42&billingUnit=Night&checkinDate=2031-02-01&checkoutDate=2031-02-02";
+            var first=rooms(anonymous.get(future+"&limit=1"));var second=rooms(anonymous.get(future+"&limit=1&offset=1"));
+            require(first.size()==1&&second.size()==1&&!ids(first).equals(ids(second)),"Pagination repeated page");
+            var ascending=rooms(anonymous.get(future+"&sort=price-up"));for(int i=1;i<ascending.size();i++)require(((Number)ascending.get(i-1).get("estimatedRoomTotal")).longValue()<=((Number)ascending.get(i).get("estimatedRoomTotal")).longValue(),"Price sort wrong");
+            require(rooms(anonymous.get(future+"&q=%27%20OR%201%3D1--")).isEmpty(),"Search term interpreted as SQL");
+            for(String extra:List.of("guests=0","guests=21","limit=0","limit=101","offset=-1","includeSuggestions=maybe","amenities=wifi,wifi","amenities=unknown","minTotal=100&maxTotal=1","sort=hack"))status(anonymous.get(future+"&"+extra),400);
+            status(anonymous.get("/api/public/rooms/search?billingUnit=Hour&startMode=Now&durationMinutes=0"),400);
+            status(anonymous.get("/api/public/rooms/search?billingUnit=Hour&checkinAt=2031-01-15T08:00&checkoutAt=2031-01-15T09:00"),400);
+            status(anonymous.get("/api/public/rooms/search?checkinDate=2031-01-15&checkoutDate=2031-06-15"),400);
+            status(anonymous.get("/api/public/rooms/search?checkinDate=2031-02-29&checkoutDate=2031-03-02"),400);
+            pass("pagination, sorting and literal query search work; malformed, excessive and contradictory criteria are rejected");
+
+            int cleaning=book(admin,7,"10:00","11:00");com.homestay.controller.OperationsTestSupport.inspectedGuest(cleaning);status(admin.write("PUT","/api/checkin/"+cleaning,com.homestay.controller.OperationsTestSupport.checkinRevision(cleaning)),200);
+            TIME.at("2031-01-15T10:10");var quote=data(admin.get("/api/checkout/preview/"+cleaning));
+            PaymentLedgerHttpSqlServerIT.collect(admin,cleaning);status(admin.write("POST","/api/checkout/"+cleaning,Map.of("expectedGrandTotal",quote.get("grandTotal"),"expectedStayRevision",quote.get("stayRevision"))),200);
+            String now="/api/public/rooms/7/availability?propertyId=42&billingUnit=Hour&startMode=Now&durationMinutes=30&guests=1";
+            require(Boolean.FALSE.equals(child(child(data(anonymous.get(now)),"room"),"availability").get("available")),"Room exposed during actual cleaning");
+            TIME.at("2031-01-15T10:40");require(Boolean.TRUE.equals(child(child(data(anonymous.get(now)),"room"),"availability").get("available")),"Exact actual cleaning boundary unavailable");
+            int overdue=book(admin,8,"10:40","11:40");com.homestay.controller.OperationsTestSupport.inspectedGuest(overdue);status(admin.write("PUT","/api/checkin/"+overdue,com.homestay.controller.OperationsTestSupport.checkinRevision(overdue)),200);TIME.at("2031-01-15T12:11");
+            var late=data(anonymous.get("/api/public/rooms/8/availability?propertyId=42&checkinDate=2031-02-01&checkoutDate=2031-02-02"));
+            require("UNAVAILABLE".equals(child(child(late,"room"),"availability").get("reasonCode")),"Overdue occupied room sold into future");
+            String count=value("SELECT COUNT(*) FROM dbo.Bookings");anonymous.get(future);anonymous.get(future);require(count.equals(value("SELECT COUNT(*) FROM dbo.Bookings")),"Search created a hold/booking");
+            pass("receive-now uses server time; real cleanup and overdue occupancy block search without search creating reservations");
+            System.out.println("Passed "+passed+" public room search groups.");
+        }
+    }
+}

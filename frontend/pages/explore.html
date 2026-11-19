@@ -6,6 +6,9 @@
     <title>Khám phá phòng — Homestay</title>
     <link rel="stylesheet" href="../css/style.css"><link rel="stylesheet" href="../css/landing.css"><link rel="stylesheet" href="../css/explore.css">
     <link rel="stylesheet" href="../css/room-photos.css">
+    <link rel="stylesheet" href="../css/guest-room-search.css">
+    <link rel="stylesheet" href="../css/reservation.css">
+    <link rel="stylesheet" href="../css/reservation-calendar.css">
     <link rel="icon" type="image/svg+xml" href="../css/images/homestay-logo.svg">
 <link rel="stylesheet" href="../ai/assistant.css">
 <link rel="stylesheet" href="../css/site-footer.css"></head>
@@ -13,30 +16,92 @@
 <a class="skip-link" href="#main-content">Bỏ qua điều hướng</a>
 <header class="stay-header explore-header">
     <a class="stay-brand" href="landing.html" aria-label="Homestay, trang chủ"><span class="stay-brand-mark"><img src="../css/images/homestay-logo.svg" alt="" width="32" height="32"></span><span>Homestay<span class="stay-brand-tag">A LITTLE TIME FOR YOURSELF</span></span></a>
-    <nav class="stay-top-nav" aria-label="Khám phá Homestay"><a href="explore.html">Khám phá phòng</a><a href="bookings.html">Đặt phòng</a><a href="services.html">Dịch vụ</a><a href="policies.html">Bảo mật &amp; điều khoản</a><a href="assistant.html">Trợ lý AI</a><a href="support.html">Support</a></nav>
+    <nav class="stay-top-nav" aria-label="Khám phá Homestay"><a href="landing.html">Trang chủ</a><a href="explore.html">Khám phá phòng</a><a class="stay-booking-entry" href="reserve.html" data-booking-entry>Đặt phòng</a><a href="guest-bookings.html" data-guest-bookings-link hidden>Đặt phòng của tôi</a><a href="policies.html">Bảo mật &amp; điều khoản</a><a href="assistant.html">Trợ lý AI</a></nav>
     <div id="explore-account" aria-busy="true"></div>
 </header>
 <main id="main-content" class="explore-main" tabindex="-1">
     <div id="alert-message" class="alert" role="status" style="display:none"></div>
     <section id="explore-list-view" aria-labelledby="explore-title">
-        <header class="explore-intro"><p class="explore-eyebrow">KHÔNG GIAN DÀNH CHO BẠN</p><h1 id="explore-title">Tìm một khoảng nghỉ phù hợp.</h1><p>Xem thông tin phòng, chọn không gian bạn thích và tiếp tục đến lịch đặt khi đã sẵn sàng.</p></header>
-        <form class="explore-filters" id="explore-filters" role="search">
+        <header class="explore-intro"><h1 id="explore-title">Tìm phòng</h1></header>
+        <section id="room-search-panel" class="room-search-panel" aria-label="Lịch ở và số khách">
+        <form id="room-search-form" class="room-search-form">
+            <div class="form-group reservation-field"><label for="room-search-mode">Hình thức lưu trú</label><select id="room-search-mode"><option value="Night">Qua đêm</option><option value="Hour">Theo giờ</option></select></div>
+            <div class="form-group reservation-field"><label for="room-search-guests">Số khách</label><input id="room-search-guests" type="number" min="1" max="20" placeholder="Chưa chọn"></div>
+            <section id="room-search-calendar" class="reservation-calendar" aria-label="Lịch chọn ngày lưu trú" hidden>
+                <div class="reservation-calendar-heading">
+                    <button id="room-search-calendar-prev" type="button" aria-label="Tháng trước">‹</button>
+                    <h2 id="room-search-calendar-month" aria-live="polite"></h2>
+                    <button id="room-search-calendar-next" type="button" aria-label="Tháng sau">›</button>
+                </div>
+                <div class="reservation-calendar-week" aria-hidden="true"><span>T2</span><span>T3</span><span>T4</span><span>T5</span><span>T6</span><span>T7</span><span>CN</span></div>
+                <div id="room-search-calendar-days" class="reservation-calendar-days" role="group" aria-labelledby="room-search-calendar-month" aria-describedby="room-search-calendar-hint"></div>
+                <p id="room-search-calendar-hint" class="reservation-calendar-hint" aria-live="polite"></p>
+            </section>
+            <div class="form-group reservation-field reservation-date-field" data-search-night><label for="room-search-checkin-date">Ngày nhận phòng</label><input id="room-search-checkin-date" type="date"></div>
+            <div class="form-group reservation-field reservation-date-field" data-search-night><label for="room-search-checkout-date">Ngày trả phòng</label><input id="room-search-checkout-date" type="date"></div>
+            <div class="form-group reservation-field reservation-hour-field" data-search-hour hidden><label for="room-search-start">Nhận phòng (giờ VN)</label><input id="room-search-start" type="datetime-local"></div>
+            <div class="form-group reservation-field reservation-hour-field" data-search-hour hidden><label for="room-search-end">Trả phòng (giờ VN)</label><input id="room-search-end" type="datetime-local"></div>
+            <div class="room-search-hour-options" data-search-hour hidden><label><input id="room-search-now" type="checkbox"> Nhận ngay theo giờ máy chủ</label><label id="room-search-duration-label" for="room-search-duration">Thời lượng (phút)</label><input id="room-search-duration" type="number" min="1" max="10080" value="120"></div>
+            <button id="room-search-submit" type="submit" class="stay-button stay-button-dark">Tìm phòng</button>
+            <details id="room-search-filters" class="room-search-filters">
+                <summary>Bộ lọc</summary>
+        <div class="explore-filters" id="explore-filters">
             <div class="form-group"><label for="explore-search">Tìm phòng</label><input id="explore-search" type="search" maxlength="100" placeholder="Tên hoặc mã phòng"></div>
             <div class="form-group"><label for="explore-property">Cơ sở</label><select id="explore-property"><option value="">Tất cả cơ sở</option></select></div>
             <div class="form-group"><label for="explore-type">Loại phòng</label><select id="explore-type"><option value="">Tất cả loại phòng</option></select></div>
-            <div class="form-group"><label for="explore-sort">Sắp xếp</label><select id="explore-sort"><option value="code">Theo mã phòng</option><option value="price-up">Giá đêm tăng dần</option><option value="price-down">Giá đêm giảm dần</option></select></div>
+            <div class="form-group"><label for="explore-sort">Sắp xếp</label><select id="explore-sort"><option value="code">Theo mã phòng</option><option value="price-up">Giá tăng dần</option><option value="price-down">Giá giảm dần</option></select></div>
+            <div class="form-group"><label for="room-search-min">Ngân sách tối thiểu cả kỳ (₫)</label><input id="room-search-min" type="number" min="0" max="999999999999" placeholder="Không giới hạn"></div>
+            <div class="form-group"><label for="room-search-max">Ngân sách tối đa cả kỳ (₫)</label><input id="room-search-max" type="number" min="0" max="999999999999" placeholder="Không giới hạn"></div>
+            <div class="form-group"><label for="room-search-amenity">Tiện nghi cần có</label><select id="room-search-amenity"><option value="">Chưa chọn</option></select></div>
+        </div>
+                <label class="room-search-suggestion"><input id="room-search-suggestions" type="checkbox" checked> Xem cả phòng có sức chứa theo ảnh minh họa</label>
+            </details>
+            <button id="room-search-reset" type="button" class="btn btn-ghost">Đặt lại</button>
         </form>
-        <p id="explore-count" class="explore-result" role="status" aria-live="polite">Đang tải danh mục phòng…</p>
-        <div id="explore-grid" class="explore-grid"></div>
+            <p id="room-search-status" class="room-search-status" role="status" aria-live="polite"></p>
+        </section>
+        <div class="reservation-results">
+            <p id="explore-count" class="explore-result" tabindex="-1" role="status" aria-live="polite">Đang tải danh mục phòng…</p>
+            <div id="explore-grid" class="explore-grid"></div>
+            <div class="room-search-pagination"><button id="room-search-prev" type="button" class="btn btn-secondary" hidden>Trang trước</button><button id="room-search-next" type="button" class="btn btn-secondary" hidden>Trang tiếp</button></div>
+        </div>
     </section>
     <section id="explore-detail-view" hidden aria-labelledby="explore-room-title">
-        <a href="explore.html" class="explore-back">← Tất cả phòng</a>
-        <div class="explore-detail-layout"><div id="explore-detail-photo" class="explore-detail-photo"></div><article class="explore-detail-copy">
-            <p id="explore-room-type" class="explore-eyebrow"></p><h1 id="explore-room-title"></h1><p id="explore-room-code" class="text-muted"></p>
-            <p id="explore-room-property" class="explore-property-address" hidden></p>
-            <h2>Thông tin phòng</h2><p id="explore-room-description" class="explore-description"></p>
-            <section class="explore-rate-panel" aria-labelledby="explore-rate-title">
-                <header class="explore-rate-heading"><h2 id="explore-rate-title">Giá lưu trú</h2><span>VND</span></header>
+        <a href="explore.html" id="explore-back-link" class="explore-back">← Tất cả phòng</a>
+        <header class="explore-detail-heading">
+            <h1 id="explore-room-title"></h1>
+            <div class="explore-room-meta"><p id="explore-room-type"></p><p id="explore-room-code"></p><p id="explore-room-property" class="explore-property-address" hidden></p></div>
+        </header>
+        <div class="explore-detail-layout">
+            <div class="reservation-room-media">
+                <div id="explore-detail-photo" class="explore-detail-photo"></div>
+                <section class="reservation-room-about" aria-labelledby="reservation-room-about-title">
+                    <h2 id="reservation-room-about-title">Thông tin phòng</h2><p id="explore-room-description" class="explore-description"></p>
+                    <details class="explore-facts-panel"><summary>Sức chứa và tiện nghi</summary><p id="explore-facts-source" class="explore-facts-source"></p><dl id="explore-room-facts"></dl><ul id="explore-room-amenities" class="explore-amenity-list"></ul><p id="explore-facts-note" class="room-search-note"></p></details>
+                </section>
+            </div>
+            <article class="explore-detail-copy">
+            <section class="explore-availability-panel" aria-labelledby="explore-availability-title">
+                <h2 id="explore-availability-title">Lịch lưu trú</h2>
+                <p id="room-search-choice"></p>
+                <details id="room-search-edit"><summary>Đổi lịch hoặc số khách</summary></details>
+                <p id="explore-detail-availability" role="status">Chọn lịch và số khách để kiểm tra khả dụng.</p>
+                <section class="guest-service-selection" aria-labelledby="guest-service-title"><h3 id="guest-service-title">Dịch vụ bổ sung <small>Không bắt buộc</small></h3><div id="guest-service-picker"></div></section>
+                <div class="reservation-price-action">
+                    <dl id="reservation-estimate" class="reservation-estimate" aria-live="polite" hidden>
+                        <div><dt>Tiền phòng</dt><dd id="explore-detail-estimate"></dd></div>
+                        <div><dt>Dịch vụ</dt><dd id="reservation-service-total"></dd></div>
+                        <div class="reservation-total"><dt>Tổng tạm tính</dt><dd id="reservation-grand-total"></dd></div>
+                    </dl>
+                    <div class="reservation-quote-action">
+                        <p class="reservation-quick-total" aria-hidden="true"><span>Tổng tạm tính</span><strong id="reservation-quick-total"></strong></p>
+                        <button id="guest-quote-create" disabled type="button" class="stay-button stay-button-dark explore-book-button">Xem giá cho lịch này</button>
+                    </div>
+                    <a id="explore-book-link" class="reservation-page-link" href="reserve.html">Mở trang đặt phòng</a>
+                </div>
+            </section>
+            <details class="explore-rate-panel">
+                <summary>Bảng giá và điều kiện lưu trú</summary>
                 <section class="explore-rate-section" aria-labelledby="explore-overnight-title">
                     <h3 id="explore-overnight-title"><svg aria-hidden="true" viewBox="0 0 24 24"><use href="../css/icons.svg#bed"></use></svg>Nghỉ qua đêm</h3>
                     <dl id="explore-night-price" class="explore-night-rates"></dl>
@@ -47,15 +112,45 @@
                     <p id="explore-extra-hour" class="explore-extra-hour" hidden></p>
                     <p id="explore-hour-rule" class="explore-rate-rule" hidden></p>
                 </section>
-                <a id="explore-book-link" class="stay-button stay-button-dark explore-book-button" href="bookings.html">Xem lịch & đặt phòng <span aria-hidden="true">↗</span></a>
-                <p class="explore-booking-note">Tiền phòng chưa gồm dịch vụ phát sinh. Chọn thời gian để kiểm tra giá và phòng trống.</p>
-            </section>
-        </article></div>
+                <p id="explore-room-policy" class="room-search-note"></p>
+            </details>
+            </article>
+        </div>
     </section>
-    <section id="explore-error" class="explore-empty" hidden role="status"><h2>Chưa thể hiển thị thông tin phòng</h2><p id="explore-error-message"></p><button id="explore-retry" class="btn btn-primary">Thử lại</button><a href="explore.html">Xem tất cả phòng</a></section>
+    <section id="guest-quote-panel" class="guest-quote-panel" hidden aria-labelledby="guest-quote-title">
+        <h2 id="guest-quote-title" tabindex="-1">Xem giá và giữ phòng</h2>
+        <p id="guest-quote-status" role="status" aria-live="polite"></p>
+        <div class="reservation-checkout">
+            <div id="guest-quote-content"></div>
+            <div id="guest-confirm-form" class="reservation-contact" hidden>
+                <fieldset id="guest-confirm-contact" class="guest-confirm-contact">
+                    <legend>Thông tin người lưu trú chính</legend>
+                    <div class="form-group"><label for="guest-confirm-name">Họ và tên</label><input id="guest-confirm-name" maxlength="100" autocomplete="name" required></div>
+                    <div class="form-group"><label for="guest-confirm-phone">Điện thoại</label><input id="guest-confirm-phone" type="tel" maxlength="15" autocomplete="tel" required placeholder="10 chữ số, bắt đầu bằng 0"></div>
+                    <div class="form-group"><label for="guest-confirm-email">Email (không bắt buộc)</label><input id="guest-confirm-email" type="email" maxlength="100" autocomplete="email"></div>
+                    <div class="form-group"><label for="guest-confirm-companions">Tên người đi cùng (không bắt buộc, mỗi người một dòng)</label><textarea id="guest-confirm-companions" maxlength="2000" rows="3"></textarea></div>
+                </fieldset>
+                <p id="guest-confirm-notice" class="room-search-note"></p>
+                <label class="guest-quote-accept"><input id="guest-quote-ack" type="checkbox"> Tôi đã đọc giá và các điều kiện trong báo giá này.</label>
+                <div class="reservation-confirm-actions">
+                    <button id="guest-confirm-submit" type="button" class="stay-button stay-button-dark" disabled>Đặt phòng</button>
+                    <button id="guest-quote-review" type="button" class="btn btn-ghost" disabled>Kiểm tra lại báo giá</button>
+                </div>
+            </div>
+        </div>
+        <a id="guest-quote-recovery" class="btn btn-secondary" href="explore.html" hidden>Quay lại tìm phòng</a>
+        <p id="guest-confirm-status" role="status" aria-live="polite"></p>
+        <div id="guest-confirm-receipt" hidden></div>
+        <button id="guest-confirm-cancel" type="button" class="btn btn-secondary" hidden>Hủy giữ chỗ chưa thanh toán</button>
+        <p class="room-search-note">Thông tin giấy tờ lưu trú được cơ sở xác minh khi nhận phòng. Không nhập CCCD vào nội dung liên hệ.</p>
+    </section>
+    <section id="explore-error" class="explore-empty" hidden role="status"><h2>Chưa thể hiển thị thông tin phòng</h2><p id="explore-error-message"></p><button id="explore-retry" class="btn btn-primary">Thử lại</button><a id="explore-error-back" href="explore.html">Xem tất cả phòng</a></section>
 </main>
 <footer data-site-footer id="cuoi-trang"></footer>
-<script src="../js/api.js"></script><script src="../js/account.js"></script><script src="../js/room-photos.js"></script><script src="../js/explore.js"></script>
+<script src="../js/api.js"></script><script src="../js/account.js"></script><script src="../js/room-photos.js"></script><script src="../js/explore.js"></script><script src="../js/guest-room-search.js"></script>
+<script src="../js/reservation-calendar.js"></script>
+<script src="../js/guest-service-picker.js"></script>
+<script src="../js/guest-quotes.js"></script><script src="../js/guest-confirmation.js"></script>
 <script src="../ai/widget.js"></script>
 <script src="../js/site-footer.js"></script></body>
 </html>

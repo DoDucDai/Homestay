@@ -15,7 +15,9 @@ document.addEventListener('DOMContentLoaded',async()=>{
  if(!user){session.textContent='Đăng nhập để trò chuyện và đặt phòng';session.href='login.html?next='+encodeURIComponent('/pages/assistant.html');}
  else{session.textContent=user.fullName||user.username;session.href='account.html';try{store=HomestayHistory.create(user.userId);store.read();}catch{store=null;historyStatus.textContent='Không đọc được bộ nhớ lịch sử. Bạn vẫn có thể chat.';}}
  const fresh=document.getElementById('ai-new-chat');
+ const booking=document.getElementById('ai-direct-booking');
  const chat=HomestayChat.mount(document.getElementById('assistant-chat'),{
+  onDatesChange(href){booking.href=href;},
   onChange(saved){if(!store)return;try{activeId=store.save(activeId,saved);render();}catch{historyStatus.textContent='Chưa lưu được lịch sử. Bộ nhớ trình duyệt có thể đã đầy hoặc bị chặn.';}},
   onBusy(value){locked=value;fresh.disabled=value;list.querySelectorAll('button').forEach(b=>b.disabled=value);}
  });

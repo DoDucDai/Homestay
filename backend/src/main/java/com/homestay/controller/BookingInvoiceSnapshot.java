@@ -35,22 +35,35 @@ final class BookingInvoiceSnapshot {
 
     // NOTE BACKEND: Đọc thời gian ở, giá phòng đã chụp và từng dòng dịch vụ; tính tiền phòng, dịch vụ, tổng và cảnh báo đối soát.
     static Map<String, Object> build(Connection conn, int bookingId) throws SQLException {
+        return build(conn,bookingId,RoomSchedule.CLOCK);
+    }
+    static Map<String,Object> build(Connection conn,int bookingId,java.time.Clock clock) throws SQLException {
         Map<String, Object> invoice = new LinkedHashMap<>();
         BigDecimal price;
         long nights;
         boolean estimated;
-        BigDecimal capturedHourlyTotal=null;
-        BigDecimal capturedNightlyTotal=null;
+        boolean occupied;
+        BigDecimal bookedTotal;
+        BigDecimal extension=BigDecimal.ZERO,overstayRate=null;
+        StayPolicy.Policy policy=null;
+        java.time.LocalDateTime scheduledEnd=null,actualEnd=null;
         String query = """
-                SELECT b.checkin_date,b.checkout_date,b.price_per_night,b.snapshot_estimated,b.billing_unit,b.checkin_at,b.checkout_at,b.price_per_hour,b.hourly_packages_snapshot,b.nightly_pricing_snapshot,
-                       c.full_name,c.cccd,c.phone,c.address,r.room_code,r.room_name
-                FROM Bookings b JOIN Customers c ON c.customer_id=b.customer_id
+                SELECT b.status,b.checkin_date,b.checkout_date,b.price_per_night,b.snapshot_estimated,b.billing_unit,b.checkin_at,b.checkout_at,b.price_per_hour,b.hourly_packages_snapshot,b.nightly_pricing_snapshot,
+                       b.scheduled_start_at,b.scheduled_end_at,b.actual_checkin_at,b.actual_checkout_at,b.room_ready_at,b.pricing_policy_snapshot,b.extension_total,b.stay_revision,
+                       COALESCE(c.full_name,JSON_VALUE(g.contact_snapshot,'$.fullName')) AS full_name,c.cccd,COALESCE(c.phone,JSON_VALUE(g.contact_snapshot,'$.phone')) AS phone,c.address,r.room_code,r.room_name
+                FROM Bookings b LEFT JOIN Customers c ON c.customer_id=b.customer_id
+                LEFT JOIN dbo.GuestBookingReservations g ON g.booking_id=b.booking_id
                 JOIN Rooms r ON r.room_id=b.room_id WHERE b.booking_id=?
                 """;
         try (PreparedStatement stmt = conn.prepareStatement(query)) {
             stmt.setInt(1, bookingId);
             try (ResultSet rs = stmt.executeQuery()) {
                 if (!rs.next()) throw ApiErrors.notFound("Không tìm thấy dữ liệu hóa đơn booking!");
+                StayTiming.describe(rs,invoice);
+                occupied="CheckedIn".equals(rs.getString("status"));
+                policy=StayPolicy.decode(rs.getString("pricing_policy_snapshot"));
+                extension=money(rs.getBigDecimal("extension_total"));
+                scheduledEnd=StayTiming.time(rs,"scheduled_end_at");actualEnd=StayTiming.time(rs,"actual_checkout_at");
                 price = money(rs.getBigDecimal("price_per_night"));
                 nights = ChronoUnit.DAYS.between(rs.getDate("checkin_date").toLocalDate(),
                         rs.getDate("checkout_date").toLocalDate());
@@ -60,16 +73,18 @@ final class BookingInvoiceSnapshot {
                     var end=rs.getTimestamp("checkout_at").toLocalDateTime();
                     nights=HourlyStay.billedHours(start,end);
                     price=money(rs.getBigDecimal("price_per_hour"));
+                    overstayRate=price;
                     invoice.put("billingUnit","Hour");invoice.put("billedHours",nights);invoice.put("pricePerHour",price);
                     var packages=HourlyPricing.decode(rs.getString("hourly_packages_snapshot"));
                     invoice.put("hourlyPackages",packages);
-                    capturedHourlyTotal=HourlyPricing.quote(price,packages,nights).total();
+                    bookedTotal=HourlyPricing.quote(price,packages,nights).total();
                     invoice.put("checkinAt",start.toString());invoice.put("checkoutAt",end.toString());
                 } else {
                     invoice.put("billingUnit","Night");
                     var nightly=NightlyPricing.decode(rs.getString("nightly_pricing_snapshot"));
                     invoice.put("nightlyPricing",nightly);
-                    capturedNightlyTotal=NightlyPricing.quote(price,nightly,rs.getDate("checkin_date").toLocalDate(),rs.getDate("checkout_date").toLocalDate()).total();
+                    bookedTotal=NightlyPricing.quote(price,nightly,rs.getDate("checkin_date").toLocalDate(),rs.getDate("checkout_date").toLocalDate()).total();
+                    overstayRate=NightlyPricing.quote(price,nightly,rs.getDate("checkout_date").toLocalDate().minusDays(1),rs.getDate("checkout_date").toLocalDate()).total();
                 }
                 estimated = rs.getBoolean("snapshot_estimated");
                 invoice.put("bookingId", bookingId);
@@ -83,12 +98,13 @@ final class BookingInvoiceSnapshot {
                 invoice.put("checkoutDate", rs.getDate("checkout_date").toString());
             }
         }
+        invoice.put("stayEvents",BookingWork.rows(conn,"SELECT kind,old_room_id AS previousRoomId,new_room_id AS roomId,created_at_utc AS createdAt FROM dbo.BookingStayEvents WHERE booking_id=? ORDER BY event_id",bookingId));
         List<Map<String, Object>> services = new ArrayList<>();
         BigDecimal serviceTotal = BigDecimal.ZERO;
         boolean reconciled = true;
         try (PreparedStatement stmt = conn.prepareStatement("""
                 SELECT id,service_name_snapshot,unit_price_snapshot,quantity,total_price,snapshot_estimated
-                FROM Booking_Services WHERE booking_id=? ORDER BY id
+                FROM Booking_Services s WHERE booking_id=? AND NOT EXISTS(SELECT 1 FROM dbo.GuestServiceRequests q WHERE q.booking_service_id=s.id AND q.status='Voided') ORDER BY id
                 """)) {
             stmt.setInt(1, bookingId);
             try (ResultSet rs = stmt.executeQuery()) {
@@ -114,7 +130,13 @@ final class BookingInvoiceSnapshot {
                 }
             }
         }
-        BigDecimal roomTotal = capturedHourlyTotal!=null ? capturedHourlyTotal : capturedNightlyTotal;
+        var charge=StayPolicy.overstay(policy,"Hour".equals(invoice.get("billingUnit")),overstayRate,scheduledEnd,
+            actualEnd==null?(occupied?HourlyStay.now(clock):scheduledEnd):actualEnd);
+        BigDecimal roomTotal=money(bookedTotal.add(extension).add(charge.total()));
+        invoice.put("bookedRoomTotal",bookedTotal);invoice.put("extensionTotal",extension);
+        invoice.put("overstayTotal",charge.total());invoice.put("overstaySeconds",charge.lateSeconds());
+        invoice.put("overstayHours",charge.extraHours());invoice.put("overstayRate",overstayRate);
+        invoice.put("previewedAt",StayPolicy.iso(HourlyStay.now(clock)));
         invoice.put("nights", "Hour".equals(invoice.get("billingUnit")) ? 0 : nights);
         invoice.put("pricePerNight", "Hour".equals(invoice.get("billingUnit")) ? BigDecimal.ZERO : price);
         invoice.put("roomTotal", roomTotal);
@@ -124,6 +146,23 @@ final class BookingInvoiceSnapshot {
         invoice.put("snapshotEstimated", estimated);
         invoice.put("reconciliationWarning", reconciled ? null
                 : "Đơn giá dịch vụ dựng lại không khớp tuyệt đối; thành tiền đã lưu được giữ nguyên.");
+        try(var statement=conn.prepareStatement("SELECT COUNT(*) FROM dbo.GuestServiceRequests WHERE booking_id=? AND status IN ('Requested','Accepted')")){
+            statement.setInt(1,bookingId);try(var rows=statement.executeQuery()){rows.next();int pending=rows.getInt(1);invoice.put("pendingServiceRequests",pending);if(pending>0)invoice.put("reconciliationWarning","Còn "+pending+" yêu cầu dịch vụ chưa xử lý. Hoàn thành, từ chối hoặc hủy có lý do trước khi trả phòng.");}
+        }
+        invoice.put("nextBookingConflict",false);
+        if(policy!=null) {
+            var candidate=(actualEnd==null?HourlyStay.now(clock):actualEnd).plusMinutes(policy.cleaning());
+            try(var statement=conn.prepareStatement("SELECT TOP (1) b.booking_id,"+StayTiming.START+" AS next_start FROM dbo.Bookings b JOIN dbo.Bookings current_booking ON current_booking.room_id=b.room_id WHERE current_booking.booking_id=? AND b.booking_id<>? AND b.status='Confirmed' AND "+StayTiming.START+">current_booking.scheduled_start_at AND "+StayTiming.START+"<? ORDER BY "+StayTiming.START)) {
+                statement.setInt(1,bookingId);statement.setInt(2,bookingId);statement.setTimestamp(3,Timestamp.valueOf(candidate));
+                try(var rows=statement.executeQuery()) {
+                    if(rows.next()) {
+                        invoice.put("nextBookingConflict",true);invoice.put("nextBookingId",rows.getInt(1));
+                        invoice.put("nextScheduledStartAt",StayPolicy.iso(rows.getTimestamp(2).toLocalDateTime()));
+                        invoice.put("reconciliationWarning","Thời gian ở thực tế và dọn phòng ảnh hưởng BK"+rows.getInt(1)+". Cần liên hệ xử lý lịch tiếp theo!");
+                    }
+                }
+            }
+        }
         return invoice;
     }
 

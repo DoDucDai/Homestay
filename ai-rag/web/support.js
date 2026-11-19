@@ -18,7 +18,41 @@ async function loadTickets(){
 }
 document.addEventListener('DOMContentLoaded',async()=>{
  const user=await checkLogin();if(!user)return;byId('support-content').hidden=false;
- byId('support-form').addEventListener('submit',event=>{event.preventDefault();const form=event.currentTarget;submitForm(form,async()=>{const result=await apiPost('/assistant/support',{subject:byId('support-subject').value,message:byId('support-message').value});form.reset();await loadTickets();report('Đã gửi yêu cầu #'+result.id+' cho admin.');});});
+ const form=byId('support-form'),subject=byId('support-subject'),message=byId('support-message');
+ const attempts=new Map();
+ let sending=false;
+ form.addEventListener('submit',event=>{
+  event.preventDefault();if(sending)return;
+  const payload={subject:subject.value.trim(),message:message.value.trim()};
+  sending=true;subject.readOnly=message.readOnly=true;
+  submitForm(form,async()=>{
+   try{
+    const body=JSON.stringify(payload);
+    let storage=null;
+    if(crypto.subtle){
+     const hash=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(body));
+     storage='homestay-support:'+user.userId+':'+Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,'0')).join('');
+    }
+    let key=attempts.get(body);
+    if(!key&&storage){try{key=sessionStorage.getItem(storage);}catch{}}
+    if(!key)key=crypto.randomUUID();
+    attempts.set(body,key);
+    if(storage){try{sessionStorage.setItem(storage,key);}catch{}}
+    const result=await apiPost('/assistant/support',payload,key);
+    attempts.delete(body);
+    if(storage){try{sessionStorage.removeItem(storage);}catch{}}
+    form.reset();
+    const confirmation='Đã gửi yêu cầu #'+result.id+' cho admin.';
+    report(confirmation);
+    try{await loadTickets();}catch{report(confirmation+' Chưa tải được lịch sử.');}
+   }finally{sending=false;subject.readOnly=message.readOnly=false;}
+  });
+ });
+ window.addEventListener('storage',event=>{
+  if(event.key!=='homestay-session-ended'||!event.newValue)return;
+  byId('support-content').hidden=true;byId('support-tickets').replaceChildren();form.reset();report('');
+  resetAuth();goToLogin();
+ });
  byId('support-refresh').onclick=()=>loadTickets().catch(e=>report(e.message));
  try{await loadTickets();}catch(e){report(e.message);}
 });

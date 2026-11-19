@@ -9,7 +9,7 @@ let currentServices = [];
 let servicesVersion = 0, serviceSaving = false;
 const serviceDeleting = new Set();
 // NOTE FRONTEND: Cho phép admin/customer hiển thị các thao tác danh mục theo mô hình quyền hiện tại.
-function canManageServices() { return ['admin','customer'].includes(currentUser?.role); }
+function canManageServices() { return currentUser?.role==='admin'; }
 
 document.addEventListener('DOMContentLoaded', async () => {
     const user=await checkLogin();if (!user) return;
@@ -26,6 +26,7 @@ async function loadServices() {
         const list = expectList(await apiGet('/services'));
         if (version !== servicesVersion) return;
         currentServices = list;
+        if(typeof updateServicePolicyChoices==='function')updateServicePolicyChoices(list);
         renderTable(currentServices);
     } catch (err) {
         if (version !== servicesVersion) return;

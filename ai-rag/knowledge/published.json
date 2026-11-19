@@ -5,12 +5,12 @@
     {
       "slug": "guide:start",
       "title": "Hướng dẫn đặt phòng lần đầu",
-      "content": "Hỏi: Tôi muốn đặt phòng lần đầu cần làm gì?\nHỏi: Các bước đặt phòng homestay là gì?\nTrả lời: Đăng nhập tài khoản được cấp, mở Đặt phòng, chọn ngày hoặc giờ nhận/trả, kiểm tra phòng trống và giá, chọn khách và phòng rồi xem lại trước khi xác nhận. Chỉ coi thành công khi hệ thống trả thông báo xác nhận. Không có bước bắt buộc đặt cọc được công bố.\nNguồn xác minh: frontend/js/bookings.js"
+      "content": "Hỏi: Tôi muốn đặt phòng lần đầu cần làm gì?\nHỏi: Các bước đặt phòng homestay là gì?\nTrả lời: Mở Khám phá phòng, chọn ngày hoặc giờ nhận và trả, rồi chọn phòng và dịch vụ. Đăng nhập để đọc và xác nhận báo giá. theo điều khoản quote-terms-v3-20261118, hệ thống giữ phòng tối đa 15 phút để thanh toán toàn bộ tổng báo giá. Theo dõi trạng thái trong Đặt phòng của tôi.\nNguồn xác minh: frontend/pages/explore.html"
     },
     {
       "slug": "guide:success",
       "title": "Xác nhận đặt phòng thành công và mã booking",
-      "content": "Hỏi: Làm sao biết đã đặt phòng thành công?\nHỏi: AI nói đã đặt xong có phải xác nhận không?\nTrả lời: Chỉ coi lượt đặt thành công khi hệ thống đặt phòng trả thông báo xác nhận và lượt đặt xuất hiện trong danh sách/lịch. Tin nhắn của Mochi không tự tạo booking, không phải bằng chứng đã giữ phòng hay thanh toán. Kiểm tra lại trạng thái thực tế trước khi gửi lại một thao tác bị lỗi mạng.\nNguồn xác minh: frontend/js/bookings.js"
+      "content": "Hỏi: Làm sao biết đã đặt phòng thành công?\nHỏi: AI nói đã đặt xong có phải xác nhận không?\nTrả lời: Mở Đặt phòng của tôi để xem mã và trạng thái đơn. Giữ chỗ Chờ thanh toán chưa phải đơn Đã xác nhận. Hệ thống xác minh giao dịch trước khi xác nhận. Nếu mất kết nối, kiểm tra phiên bản và trạng thái đơn trước khi gửi lại.\nNguồn xác minh: frontend/pages/guest-bookings.html"
     },
     {
       "slug": "guide:dates",
@@ -25,7 +25,7 @@
     {
       "slug": "guide:hourly",
       "title": "Đặt phòng theo giờ và cách làm tròn thời gian",
-      "content": "Hỏi: Nghỉ vài tiếng hoặc thuê trong ngày được không?\nHỏi: Ở 1 giờ 20 phút tính mấy giờ?\nTrả lời: Trang Đặt phòng có chế độ theo giờ với thời điểm nhận và trả theo giờ Việt Nam. Giờ trả phải sau giờ nhận; giờ nhận không được trong quá khứ. Số giờ tính tiền được làm tròn lên: 1 giờ 20 phút tính 2 giờ, đúng 2 giờ tính 2 giờ. Không suy ra một quy định check-in 14:00 hay check-out 12:00 vì hệ thống chưa công bố khung giờ cố định đó.\nNguồn xác minh: backend/src/main/java/com/homestay/controller/HourlyStay.java"
+      "content": "Hỏi: Nghỉ vài tiếng hoặc thuê trong ngày được không?\nHỏi: Ở 1 giờ 20 phút tính mấy giờ?\nTrả lời: Đặt theo giờ dùng thời điểm Việt Nam và làm tròn lên số giờ của khoảng đã đặt; 1 giờ 20 phút tính 2 giờ. Chọn Nhận ngay để máy chủ xác định giờ bắt đầu khi xác nhận. Lượt mới có 30 phút miễn quá giờ, sau đó cộng giá giờ lẻ đã chốt cho phần vượt thời gian miễn, làm tròn lên giờ. Không tự chuyển sang gói khác và trả sớm không giảm tiền. Lịch chừa thêm 30 phút dọn phòng sau thời gian miễn; phải kiểm tra khả dụng thực tế.\nNguồn xác minh: frontend/pages/policies.html"
     },
     {
       "slug": "guide:hourly-price",
@@ -69,18 +69,18 @@
     },
     {
       "slug": "guide:deposit",
-      "title": "Chưa công bố chính sách đặt cọc, tiền cọc và trả trước",
-      "content": "Hỏi: Có bắt buộc đặt cọc không?\nHỏi: Phải cọc 50 phần trăm hoặc chuyển tiền trước bao nhiêu?\nHỏi: deposit prepayment advance payment\nTrả lời: Hiện Homestay chưa công bố quy định đặt cọc. Không có căn cứ để yêu cầu cọc 50%, cọc 500.000 đồng, chuyển tiền giữ phòng hoặc thêm bước xác nhận đặt cọc vào hướng dẫn đặt phòng. Cần làm rõ khoản thu cho lượt đặt cụ thể thì gửi Support để admin xác nhận trước khi thanh toán.\nNguồn xác minh: frontend/js/support-page.js"
+      "title": "Thanh toán giữ chỗ và đặt cọc",
+      "content": "Hỏi: Có bắt buộc đặt cọc không?\nHỏi: Phải cọc 50 phần trăm hoặc chuyển tiền trước bao nhiêu?\nHỏi: deposit prepayment advance payment\nTrả lời: Theo điều khoản quote-terms-v3-20261118, hệ thống giữ phòng tối đa 15 phút để thanh toán toàn bộ tổng báo giá. Hết hạn, phòng được mở lại. Kiểm tra số tiền và phiên bản điều khoản trong báo giá hoặc chi tiết đặt phòng.\nNguồn xác minh: backend/src/main/java/com/homestay/controller/BookingTerms.java"
     },
     {
       "slug": "guide:cancel",
-      "title": "Hủy đặt phòng và điều kiện booking Confirmed",
-      "content": "Hỏi: Làm sao hủy phòng?\nHỏi: Hủy booking Confirmed có tự được hoàn tiền không?\nHỏi: cancel cancellation\nTrả lời: Hệ thống vận hành có thao tác hủy booking ở trạng thái Confirmed. Việc hủy trạng thái trong phần mềm không chứng minh được miễn phí hủy hoặc tự động hoàn tiền. Hiện chưa công bố chính sách hủy. Gửi mã đặt phòng và yêu cầu thay đổi qua Support để admin kiểm tra điều kiện thực tế; không hủy hay nói đã hủy chỉ qua lời của AI.\nNguồn xác minh: backend/src/main/java/com/homestay/controller/BookingController.java"
+      "title": "Điều kiện hủy giữ chỗ và hủy đặt phòng đã xác nhận",
+      "content": "Hỏi: Làm sao hủy phòng?\nHỏi: Hủy booking Confirmed có tự được hoàn tiền không?\nHỏi: cancel cancellation\nTrả lời: Theo điều khoản quote-terms-v3-20261118, khách có thể tự hủy giữ chỗ chưa thanh toán. Với đơn đã xác nhận, gửi yêu cầu trong Đặt phòng của tôi. Cơ sở báo phí và khoản hoàn dự kiến để bạn chấp thuận. Nếu giữ chỗ đã có tiền thu, liên hệ cơ sở.\nNguồn xác minh: backend/src/main/java/com/homestay/controller/BookingTerms.java"
     },
     {
       "slug": "guide:refund",
-      "title": "Chưa công bố hoàn tiền, phí hủy và hoàn cọc",
-      "content": "Hỏi: Hủy có hoàn 100% không?\nHỏi: Có mất cọc hoặc phí hủy không?\nHỏi: refund policy reimbursement money back\nTrả lời: Hiện chưa có chính sách hoàn tiền, phí hủy hoặc hoàn cọc được công bố. Không cam kết hoàn 100%, hoàn trong bao nhiêu ngày, giữ tiền cọc hay áp một khoản phí. Gửi mã đặt phòng và tình huống thực tế cho Support để admin đối chiếu; không yêu cầu gửi thông tin thẻ hay giấy tờ trong chat.\nNguồn xác minh: frontend/js/support-page.js"
+      "title": "Hoàn tiền và phí hủy đặt phòng",
+      "content": "Hỏi: Hủy có hoàn 100% không?\nHỏi: Có mất cọc hoặc phí hủy không?\nHỏi: refund policy reimbursement money back\nTrả lời: Theo điều khoản quote-terms-v3-20261118, cơ sở đề xuất phí và khoản hoàn để khách chấp thuận. Tiền được hoàn khi sổ thanh toán ghi nhận giao dịch hoàn. Dùng điều khoản đã chấp thuận của từng đơn và số tiền thực thu để kiểm tra.\nNguồn xác minh: backend/src/main/java/com/homestay/controller/BookingTerms.java"
     },
     {
       "slug": "guide:change-booking",
@@ -90,7 +90,7 @@
     {
       "slug": "guide:early-late",
       "title": "Nhận phòng sớm, trả phòng muộn và giờ cố định",
-      "content": "Hỏi: Có nhận sớm, trả muộn hoặc check-in lúc 14 giờ không?\nHỏi: Phí late checkout là bao nhiêu?\nTrả lời: Nhận sớm hoặc trả muộn phụ thuộc lịch thực tế và xác nhận của homestay. Hiện không có quy định chung 14:00/12:00 hoặc bảng phụ thu nhận sớm/trả muộn được xác nhận trong bộ dữ liệu. Gửi mã đặt và giờ mong muốn qua Support. Không tự hứa miễn phí hay tự tính phụ thu.\nNguồn xác minh: frontend/js/support-page.js"
+      "content": "Hỏi: Có nhận sớm, trả muộn hoặc check-in lúc 14 giờ không?\nHỏi: Phí late checkout là bao nhiêu?\nTrả lời: Chính sách lượt mới từ 15/11/2026: nhận qua đêm từ 14:00, trả trước 12:00 theo giờ Việt Nam. Miễn 30 phút quá giờ. Sau đó lượt theo giờ cộng giá giờ lẻ đã chốt, làm tròn lên giờ vượt; lượt qua đêm phụ thu 50% giá đêm cuối đã chốt đến 18:00, sau 18:00 là 100%. Mỗi 24 giờ quá hạn cộng một đêm và phần lẻ theo các mốc trên. Trả sớm không giảm tiền; đến muộn không tự dời giờ trả. Phòng cần 30 phút dọn sau trả. Gia hạn theo giờ cần còn lịch, yêu cầu trước giờ trả và khách đồng ý báo giá. Lượt cũ giữ điều kiện đã thỏa thuận; kiểm tra snapshot của booking, không tự áp điều kiện mới.\nNguồn xác minh: frontend/pages/policies.html"
     },
     {
       "slug": "guide:pets",

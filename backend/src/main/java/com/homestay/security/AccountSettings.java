@@ -2,6 +2,7 @@ package com.homestay.security;
 
 import com.homestay.api.ApiProblem;
 import org.springframework.core.env.*;
+import org.springframework.lang.NonNull;
 import org.springframework.stereotype.Component;
 import java.net.URI;
 
@@ -14,7 +15,7 @@ public class AccountSettings {
     // NOTE BACKEND: Đọc EMAIL_VERIFICATION_ENABLED; mặc định false cho chế độ demo hiện tại.
     public boolean emailVerificationEnabled() { return !"false".equalsIgnoreCase(value("EMAIL_VERIFICATION_ENABLED","false")); }
     // NOTE BACKEND: Ưu tiên biến môi trường rồi system property; ngoài prod mới lấy thêm cấu hình Spring, sau đó dùng giá trị mặc định.
-    public String value(String key,String fallback) {
+    public String value(@NonNull String key,String fallback) {
         String explicit=System.getenv(key);
         if(explicit==null)explicit=System.getProperty(key);
         if(explicit==null && !environment.acceptsProfiles(Profiles.of("prod")))explicit=environment.getProperty(key);

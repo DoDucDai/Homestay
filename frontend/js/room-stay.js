@@ -7,13 +7,14 @@ const stayEl = id => document.getElementById('stay-'+id);
 function roomStayBookings(roomId) {
     const now = vietnamNow();
     return roomBookings.filter(b => b.roomId === roomId && (b.status === 'CheckedIn'
-        || (b.status === 'Confirmed' && (b.checkoutAt || b.checkoutDate+'T00:00') > now)))
+        || (b.status === 'Confirmed' && Date.parse(b.scheduledEndAt || (b.checkoutAt || b.checkoutDate+'T00:00')+'+07:00') > Date.parse(now+'+07:00'))))
         .sort((a,b) => (a.status === 'CheckedIn' ? -1 : b.status === 'CheckedIn' ? 1
             : (a.checkinAt || a.checkinDate).localeCompare(b.checkinAt || b.checkinDate)));
 }
 // NOTE FRONTEND: Tính nhãn/kiểu hiển thị thẻ theo bảo trì và các lượt đặt/liên quan, không dùng màu để quyết định nghiệp vụ.
 function roomCardStatus(room) {
     if (room.status === 'Bảo trì') return ['Bảo trì','badge-maintenance'];
+    if(room.roomReadyAt && Date.parse(room.roomReadyAt)>Date.parse(vietnamNow()+'+07:00'))return ['Đang dọn · '+stayTimeLabel(room.roomReadyAt),'badge-maintenance'];
     const bookings = roomStayBookings(room.roomId);
     if (bookings.some(b => b.status === 'CheckedIn') || room.status === 'Đang sử dụng') return ['Có khách đang ở','badge-occupied'];
     if (bookings.length || room.status === 'Đã đặt') return ['Đã đặt · Chưa nhận phòng','badge-booked'];
@@ -39,6 +40,7 @@ function lockStay(locked) {
     stayEl('close').disabled = locked;
     stayEl('save').setAttribute('aria-busy',String(locked));
     if (!locked && stayReady && stayRoom) renderStayBookings();
+    stayEl('checkout-confirm').disabled = locked || !stayPreview || stayPreview.ledger?.balanceDue !== 0 || Number(stayPreview.pendingServiceRequests)>0;
     if (!locked) stayEl('close').focus();
 }
 // NOTE FRONTEND: Mở đúng phòng, tải lịch/khách và dựng lại các lựa chọn dựa trên trạng thái mới nhất.
@@ -71,6 +73,7 @@ async function openRoomStay(room) {
         stayEl('edit').hidden = !roomAdmin();
         const admin=stayEl('admin-extra');admin.replaceChildren();
         if(roomAdmin()) {
+            if(typeof openGuestDetails==='function')admin.appendChild(actionButton('Sức chứa & tiện nghi cho khách','btn btn-secondary',()=>{const selected=stayRoom;closeRoomStay();openGuestDetails(selected);}));
             admin.appendChild(actionButton(fresh.status==='Bảo trì'?'Kích hoạt':'Bảo trì','btn btn-secondary',async()=>{closeRoomStay();await changeRoomStatus(fresh);}));
             admin.appendChild(actionButton('Xóa phòng','btn btn-danger',async()=>{closeRoomStay();await deleteRoom(fresh.roomId,fresh.roomCode);}));
         }
@@ -91,11 +94,12 @@ function renderStayBookings() {
         const actions=textNode('div','','room-actions');
         if (b.status === 'Confirmed') {
             const check=actionButton('Nhận phòng','btn btn-primary',() => stayTransition(b,'checkin'));
-            const now=vietnamNow();check.disabled=now<(b.checkinAt || b.checkinDate+'T00:00') || now>=(b.checkoutAt || b.checkoutDate+'T00:00');
+            const now=Date.parse(vietnamNow()+'+07:00');
+            check.disabled=now<Date.parse(b.scheduledStartAt || (b.checkinAt || b.checkinDate+'T00:00')+'+07:00') || now>=Date.parse(b.scheduledEndAt || (b.checkoutAt || b.checkoutDate+'T00:00')+'+07:00');
             if(check.disabled) check.title='Chỉ nhận trong khung ngày/giờ đã đặt.';
             actions.appendChild(check);
             actions.appendChild(actionButton('Hủy đặt','btn btn-secondary',() => stayTransition(b,'cancel')));
-        } else actions.appendChild(actionButton('Trả phòng & thanh toán','btn btn-primary',() => previewStayCheckout(b)));
+        } else actions.appendChild(actionButton('Xem bảng kê / trả phòng','btn btn-primary',() => previewStayCheckout(b)));
         item.appendChild(actions);target.appendChild(item);
     });
 }
@@ -150,7 +154,7 @@ async function stayTransition(booking, action) {
     if(stayBusy || !stayReady) return;
     lockStay(true);
     try {
-        const res=await apiPut(action==='checkin'?'/checkin/'+booking.bookingId:'/bookings/'+booking.bookingId+'/cancel',{});
+        const res=await apiPut(action==='checkin'?'/checkin/'+booking.bookingId:'/bookings/'+booking.bookingId+'/cancel',action==='checkin'?{expectedRevision:booking.stayRevision}:{});
         if(res.success!==true) throw new Error(res.message || 'Chưa xác nhận kết quả.');
         showAlert(res.message,'success');stayBusy=false;await openRoomStay(stayRoom);await loadRooms();
     } catch(err) {stayReady=false;stayMessage(err.message+' Hãy đóng và mở lại để kiểm tra trạng thái.',true);lockStay(false);await loadRooms();}
@@ -166,9 +170,12 @@ async function previewStayCheckout(booking) {
         stayEl('invoice-summary').textContent='BK'+p.bookingId+' · '+p.customerName+' · Tiền phòng '+formatMoney(p.roomTotal)+' + dịch vụ '+formatMoney(p.serviceTotal)+' = '+formatMoney(p.grandTotal);
         const lines=stayEl('invoice-lines');lines.replaceChildren();
         lines.appendChild(textNode('p',p.billingUnit==='Hour' ? hourlyChargeLabel(quoteHourly(p.pricePerHour,p.hourlyPackages,p.billedHours),p.billedHours)+' (giá đã chốt).' : nightlyChargeLabel(quoteNightly(p.pricePerNight,p.nightlyPricing,p.checkinDate,p.checkoutDate),p.nightlyPricing)));
+        if(p.stayPolicy)lines.appendChild(textNode('p','Nhận thực tế '+stayTimeLabel(p.actualCheckinAt)+' · Trả dự kiến '+stayTimeLabel(p.scheduledEndAt)+' · Miễn '+p.stayPolicy.graceMinutes+' phút · Gia hạn '+formatMoney(p.extensionTotal)+' · Quá giờ '+formatMoney(p.overstayTotal)+'. Trả sớm không giảm tiền.'));
         p.services.forEach(s=>lines.appendChild(textNode('p',s.serviceName+' × '+s.quantity+' · '+formatMoney(s.totalPrice))));
         stayEl('services-link').href='checkout.html?bookingId='+p.bookingId;
-        stayMessage('Kiểm tra tiền phòng, dịch vụ và phương thức thanh toán trước khi xác nhận.');
+        stayEl('ledger-link').href='payments.html?booking='+p.bookingId;
+        lines.appendChild(textNode('p','Đã thu ròng: '+formatMoney(p.ledger?.netReceived||0)+' · Còn phải thu: '+formatMoney(p.ledger?.balanceDue||0)));
+        stayMessage(p.ledger?.balanceDue===0?'Đối chiếu bảng kê rồi xác nhận trả phòng.':'Cần thu hoặc đối soát số còn lại tại Sổ thanh toán, sau đó mở lại bảng kê.');
     } catch(err) {stayMessage(err.message,true);}
     finally {lockStay(false);}
 }
@@ -190,15 +197,15 @@ function validStayInvoice(p,id) {
 }
 // NOTE FRONTEND: Gửi thanh toán/trả phòng cho booking, sau thành công đọc trạng thái phòng và hóa đơn từ server.
 async function payRoomStay() {
-    if(stayBusy || !stayReady || !stayPreview) return;
-    const p=stayPreview,method=stayEl('payment').value;
-    if(!await askConfirmation('Xác nhận đã thu '+formatMoney(p.grandTotal)+' bằng '+method+' và trả phòng BK'+p.bookingId+'?')) return;
+    if(stayBusy || !stayReady || !stayPreview || stayPreview.ledger?.balanceDue!==0 || Number(stayPreview.pendingServiceRequests)>0) return;
+    const p=stayPreview;
+    if(!await askConfirmation('Xác nhận trả phòng BK'+p.bookingId+' và lưu bảng kê cuối? Khoản thu đã được ghi nhận riêng trong sổ thanh toán.')) return;
     if(stayBusy || stayPreview!==p) return;
     lockStay(true);
     try {
-        const result=await apiPost('/checkout/'+p.bookingId,{paymentMethod:method});
-        if(result.success!==true) throw new Error(result.message || 'Chưa xác nhận thanh toán.');
-        stayEl('invoice').hidden=true;showAlert('Đã thanh toán và trả phòng. Hóa đơn HD'+result.paymentId+' đã lưu.','success');
+        const result=await apiPost('/checkout/'+p.bookingId,{expectedGrandTotal:p.grandTotal,expectedStayRevision:p.stayRevision});
+        if(result.success!==true) throw new Error(result.message || 'Chưa xác nhận trả phòng.');
+        stayEl('invoice').hidden=true;showAlert('Đã trả phòng. Bảng kê HD'+result.paymentId+' đã lưu.','success');
         stayBusy=false;await openRoomStay(stayRoom);await loadRooms();
     } catch(err) {
         stayPreview=null;stayReady=false;stayEl('invoice').hidden=true;

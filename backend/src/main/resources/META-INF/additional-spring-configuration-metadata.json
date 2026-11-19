@@ -1,0 +1,32 @@
+{
+  "properties": [
+    {
+      "name": "auth.allowed-origins",
+      "type": "java.lang.String",
+      "description": "Comma-separated origins allowed to make cross-origin requests with credentials."
+    },
+    {
+      "name": "homestay.database.migrate-on-startup",
+      "type": "java.lang.Boolean",
+      "defaultValue": true,
+      "description": "Apply the database migrations when starting the application."
+    },
+    {
+      "name": "homestay.booking.enabled",
+      "type": "java.lang.Boolean",
+      "defaultValue": false,
+      "description": "Enable online booking confirmation for guests."
+    },
+    {
+      "name": "homestay.payment.simulator-enabled",
+      "type": "java.lang.Boolean",
+      "defaultValue": false,
+      "description": "Enable the simulated payment provider."
+    },
+    {
+      "name": "homestay.payment.simulator-secret",
+      "type": "java.lang.String",
+      "description": "Secret used to verify simulated payment callbacks."
+    }
+  ]
+}

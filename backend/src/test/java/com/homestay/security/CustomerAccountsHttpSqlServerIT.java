@@ -2,6 +2,7 @@ package com.homestay.security;
 
 import com.homestay.HomestayApplication;
 import com.homestay.db.DBConnection;
+import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.web.servlet.context.ServletWebServerApplicationContext;
@@ -38,7 +39,9 @@ public class CustomerAccountsHttpSqlServerIT {
     }
     static void sql(String text)throws Exception {try(var c=DBConnection.getConnection();var s=c.createStatement()){execute(s,text);}}
     static String value(String text)throws Exception {try(var c=DBConnection.getConnection();var s=c.createStatement();var rows=s.executeQuery(text)){require(rows.next(),"Missing SQL result");return rows.getString(1);}}
-    static Map<String,Object> data(HttpResponse<String> response)throws Exception {return JSON.readValue(response.body(),Map.class);}
+    static Map<String,Object> data(HttpResponse<String> response)throws Exception {
+        return JSON.readValue(response.body(),new TypeReference<Map<String,Object>>() {});
+    }
     static void status(HttpResponse<String> response,int expected){require(response.statusCode()==expected,"Expected HTTP "+expected+" got "+response.statusCode()+": "+response.body());}
     static class Client {
         final HttpClient http=HttpClient.newBuilder().cookieHandler(new CookieManager(null,CookiePolicy.ACCEPT_ALL)).followRedirects(HttpClient.Redirect.NEVER).build();
@@ -54,7 +57,7 @@ public class CustomerAccountsHttpSqlServerIT {
         HttpResponse<String> put(String path,Object body)throws Exception{return send("PUT",path,body,true);}
         void csrf()throws Exception {var response=get("/api/auth/csrf");status(response,200);csrf=(String)data(response).get("token");}
         void login(String username,String password)throws Exception {csrf();status(post("/api/auth/login",Map.of("username",username,"password",password)),200);csrf();}
-        Map<String,Object> me()throws Exception {var response=get("/api/auth/me");status(response,200);return (Map<String,Object>)data(response).get("user");}
+        Map<?,?> me()throws Exception {var response=get("/api/auth/me");status(response,200);return (Map<?,?>)data(response).get("user");}
     }
     static ServletWebServerApplicationContext start() {
         var application=new SpringApplication(HomestayApplication.class);
@@ -75,7 +78,7 @@ public class CustomerAccountsHttpSqlServerIT {
             try {
                 s.execute("USE ["+db+"]");String schema=Files.readString(Path.of("../database/schema.sql"));
                 for(String batch:schema.substring(schema.indexOf("CREATE TABLE Users")).split("(?im)^\\s*GO\\s*$"))if(!batch.isBlank())execute(s,batch);
-                var process=new ProcessBuilder(Path.of(System.getProperty("java.home"),"bin","java.exe").toString(),"-Dfile.encoding=UTF-8","-cp",System.getProperty("java.class.path"),CustomerAccountsHttpSqlServerIT.class.getName(),"--child");
+                var process=new ProcessBuilder(Path.of(System.getProperty("java.home"),"bin",System.getProperty("os.name").startsWith("Windows")?"java.exe":"java").toString(),"-Dfile.encoding=UTF-8","-cp",System.getProperty("java.class.path"),CustomerAccountsHttpSqlServerIT.class.getName(),"--child");
                 process.environment().put("DB_NAME",db);process.inheritIO();var child=process.start();
                 if(!child.waitFor(240,TimeUnit.SECONDS)){child.destroyForcibly().waitFor();throw new AssertionError("Member checks timeout");}
                 require(child.exitValue()==0,"Member integration failed");
@@ -117,9 +120,9 @@ public class CustomerAccountsHttpSqlServerIT {
             int aId=((Number)identity.get("userId")).intValue();
             require(PasswordHashing.validHash(value("SELECT password FROM Users WHERE user_id="+aId)),"Registration stored weak/plaintext password");
             b.csrf();status(b.post("/api/auth/register",registration("memberb","b@example.net")),200);b.csrf();
-            for(String path:List.of("/api/customers","/api/bookings","/api/payments","/pages/bookings.html","/pages/checkin.html","/pages/checkout.html"))status(a.get(path),200);
+            for(String path:List.of("/api/customers","/api/bookings","/api/payments","/pages/bookings.html","/pages/checkin.html","/pages/checkout.html"))status(a.get(path),403);
             for(String path:List.of("/api/statistics/overview","/pages/rooms.html","/pages/statistics.html","/api/me/bookings","/pages/member-bookings.html"))status(a.get(path),403);
-            status(a.get("/pages/account.html"),200);status(a.get("/pages/services.html"),200);
+            status(a.get("/pages/account.html"),200);status(a.get("/pages/services.html"),403);
             Client firstRegistration=new Client(),secondRegistration=new Client();firstRegistration.csrf();secondRegistration.csrf();
             var registrationPool=Executors.newFixedThreadPool(2);
             try {
@@ -128,7 +131,7 @@ public class CustomerAccountsHttpSqlServerIT {
                 var statuses=List.of(one.get().statusCode(),two.get().statusCode());require(statuses.contains(200) && statuses.contains(409),"Concurrent duplicate email registration accepted twice");
                 require("1".equals(value("SELECT COUNT(*) FROM Users WHERE email='race@example.org'")),"Duplicate email rows created");
             } finally {registrationPool.shutdownNow();}
-            pass("registration creates customer session, ignores forged role and uses shared operational routes; admin routes remain protected");
+            pass("registration creates customer session, ignores forged role and denies operational routes");
 
             LocalDate today=LocalDate.now(ZoneId.of("Asia/Ho_Chi_Minh"));
             status(a.post("/api/auth/email-verification/request",Map.of()),200);String code=MAIL.code("a@example.org");
@@ -144,10 +147,12 @@ public class CustomerAccountsHttpSqlServerIT {
 
             admin.login("qaadmin","Admin@123");
             var booking=Map.<String,Object>of("roomId",1,"customerId",1,"checkinDate",today.plusDays(2).toString(),"checkoutDate",today.plusDays(3).toString());
-            var created=a.post("/api/bookings",booking);status(created,200);
+            status(a.post("/api/bookings",booking),403);
+            var created=admin.post("/api/bookings",booking);status(created,200);
             int bookingId=((Number)data(created).get("bookingId")).intValue();
-            status(a.put("/api/bookings/"+bookingId+"/cancel",Map.of()),200);
-            pass("customer creates and cancels bookings through the shared workflow");
+            status(a.put("/api/bookings/"+bookingId+"/cancel",Map.of()),403);
+            status(admin.put("/api/bookings/"+bookingId+"/cancel",Map.of()),200);
+            pass("customer cannot create/cancel operational bookings; admin retains both actions");
 
             cooldown();status(a.post("/api/auth/email-verification/request",Map.of()),200);String oldCode=MAIL.code("a@example.org");
             var profile=new HashMap<String,Object>(Map.of("fullName","Updated member","phone","0901234567","email","new-a@example.org","birthDate","2000-01-01","city","Hanoi","userId",999,"emailVerified",true));
@@ -210,12 +215,12 @@ public class CustomerAccountsHttpSqlServerIT {
             var disabled=demo.post("/api/auth/email-verification/request",Map.of());status(disabled,503);require("EMAIL_VERIFICATION_DISABLED".equals(data(disabled).get("code")),"Disabled verification called mail provider");
             status(demo.post("/api/auth/email-verification/confirm",Map.of("code","123456")),503);
             require(MAIL.messages.size()==mailCount && challengeCount.equals(value("SELECT COUNT(*) FROM AccountChallenges")),"Disabled verification sent email or created OTP");
-            status(demo.get("/api/bookings"),200);status(demo.get("/api/customers"),200);
+            status(demo.get("/api/bookings"),403);status(demo.get("/api/customers"),403);
             status(demo.get("/api/statistics/overview"),403);
             require("customer".equals(demo.me().get("role")),"Demo registration did not use customer role");
             System.setProperty("EMAIL_VERIFICATION_ENABLED","true");
             require(Boolean.TRUE.equals(demo.me().get("emailVerificationEnabled")) && Boolean.FALSE.equals(demo.me().get("emailVerified")),"Re-enabling verification trusted the demo email");
-            pass("demo email registration uses shared customer access and keeps OTP disabled without mail");
+            pass("demo email registration respects customer restrictions and keeps OTP disabled without mail");
         } finally {context.close();}
     }
 }

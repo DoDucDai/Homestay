@@ -8,7 +8,7 @@ const {env,payload,root} = require('./frontend-test-env.cjs');
 let passed = 0;
 function pass(name) { passed++; console.log('PASS '+name); }
 function deferred() { let resolve,reject; const promise = new Promise((a,b) => {resolve=a;reject=b;}); return {promise,resolve,reject}; }
-function preview(id=1) { return {success:true,bookingId:id,customerName:payload,roomCode:'P1',roomName:'Phòng',checkinDate:'2026-10-26',checkoutDate:'2026-10-28',nights:2,pricePerNight:300000,roomTotal:600000,serviceTotal:120000,grandTotal:720000,
+function preview(id=1) { return {ledger:{netReceived:720000,balanceDue:0},success:true,bookingId:id,customerName:payload,roomCode:'P1',roomName:'Phòng',checkinDate:'2026-10-26',checkoutDate:'2026-10-28',nights:2,pricePerNight:300000,roomTotal:600000,serviceTotal:120000,grandTotal:720000,
     services:[{bookingServiceId:11,serviceName:payload,quantity:2,unitPrice:10000,totalPrice:20000},{bookingServiceId:12,serviceName:'Thuê xe',quantity:1,unitPrice:100000,totalPrice:100000}]}; }
 function paid() { return {...preview(),paymentId:7,paymentMethod:'Tiền mặt',paymentStatus:'Đã thanh toán',paidAt:'2026-10-28T09:00:00'}; }
 (async () => {
@@ -21,6 +21,20 @@ function paid() { return {...preview(),paymentId:7,paymentMethod:'Tiền mặt',
     assert.ok(e.el('invoice-services').textContent.includes(payload)); assert.match(e.el('invoice-title').textContent,/Tạm tính BK1/);
     assert.equal(e.el('invoice-state').textContent,'Chưa thanh toán · Bản tạm tính');assert.equal(e.el('invoice-actions-header').hidden,false);
     pass('preview gates controls, shows captured prices, two waters plus rental and safe service names');
+
+    const pendingGuestService=preview();
+    pendingGuestService.pendingServiceRequests=1;
+    pendingGuestService.ledger={netReceived:650000,balanceDue:150000,pendingServiceTotal:80000};
+    pendingGuestService.services[0].guestServiceRequestId=51;
+    e.context.apiGet=async()=>pendingGuestService;await e.context.openCheckoutModal(1);
+    assert.match(e.el('checkout-balance').textContent,/Còn phải thu theo bảng kê 70.000 VNĐ/);
+    assert.equal(e.el('checkout-pending-services').hidden,false);
+    assert.match(e.el('checkout-pending-service-total').textContent,/80.000 VNĐ/);
+    assert.equal(e.el('checkout-service-requests-link').href,'services.html?booking=1');
+    assert.equal(e.el('checkout-confirm-btn').disabled,true);
+    assert.equal(e.el('invoice-services').children[0].querySelector('a').href,'services.html?booking=1&request=51');
+    assert.equal(e.el('invoice-services').children[1].querySelector('button').textContent,'Hủy dòng');
+    pass('pending amounts stay separate from the supplied invoice and guest-request lines use the audited action');
 
     const old=deferred(); e.context.apiGet=() => old.promise; const first=e.context.openCheckoutModal(1);
     e.context.apiGet=async () => preview(2); await e.context.openCheckoutModal(2); old.resolve(preview()); await first;
@@ -134,7 +148,9 @@ function paid() { return {...preview(),paymentId:7,paymentMethod:'Tiền mặt',
         const ids=[...html.matchAll(/\bid="([^"]+)"/g)].map(m => m[1]);assert.equal(ids.length,new Set(ids).size);
         const js=fs.readFileSync(path.join(root,page+'.js'),'utf8');
         for (const [,id] of js.matchAll(/getElementById\('([^']+)'\)/g)) if (!id.endsWith('-')) assert.ok(ids.includes(id),page+' missing '+id);
-        for (const [,handler] of html.matchAll(/on(?:click|change|input)="(\w+)\(/g)) assert.equal(typeof e.context[handler]==='function' || typeof env(page).context[handler]==='function',true,handler);
+        const pageEnv=env(page);
+        if(page==='rooms')vm.runInContext(fs.readFileSync(path.join(root,'room-guest-details.js'),'utf8'),pageEnv.context);
+        for (const [,handler] of html.matchAll(/on(?:click|change|input)="(\w+)\(/g)) assert.equal(typeof e.context[handler]==='function' || typeof pageEnv.context[handler]==='function',true,handler);
         assert.ok(!html.includes('??'));
     }
     const css=fs.readFileSync(path.join(root,'../css/invoice-print.css'),'utf8');assert.match(css,/@media print/);assert.match(css,/:not\(#invoice-details\)/);

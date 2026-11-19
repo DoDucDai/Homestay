@@ -94,13 +94,15 @@ final class RoomSchedule {
     static String selectRooms() {
         return """
             SELECT r.room_id,r.room_code,r.room_name,r.room_type,r.price,r.weekend_price,r.weekend_days,r.hourly_price,r.hourly_package_2,r.hourly_package_4,r.hourly_package_8,r.description,
-                r.property_id,p.property_name,p.address AS property_address,
+                r.property_id,p.property_name,p.address AS property_address,p.grace_minutes,p.cleaning_minutes,
+                (SELECT MAX(b.room_ready_at) FROM Bookings b WHERE b.room_id=r.room_id AND b.status='CheckedOut') AS room_ready_at,
                 CASE WHEN r.status=N'Bảo trì' THEN N'Bảo trì'
                      WHEN EXISTS(SELECT 1 FROM Bookings b WHERE b.room_id=r.room_id AND b.status='CheckedIn') THEN N'Đang sử dụng'
-                     WHEN EXISTS(SELECT 1 FROM Bookings b WHERE b.room_id=r.room_id AND b.status='Confirmed'
-                          AND COALESCE(b.checkin_at,CAST(b.checkin_date AS datetime2))<=? AND COALESCE(b.checkout_at,CAST(b.checkout_date AS datetime2))>?) THEN N'Đã đặt'
+                     WHEN EXISTS(SELECT 1 FROM Bookings b WHERE b.room_id=r.room_id AND (b.status='Confirmed' OR (b.status='PendingPayment' AND b.hold_expires_at>t.observed_start))
+                          AND COALESCE(b.scheduled_start_at,b.checkin_at,CAST(b.checkin_date AS datetime2))<=t.observed_start AND COALESCE(b.scheduled_end_at,b.checkout_at,CAST(b.checkout_date AS datetime2))>t.observed_end) THEN N'Đã đặt'
                      ELSE N'Trống' END AS status
             FROM Rooms r JOIN Properties p ON p.property_id=r.property_id
+            CROSS JOIN (SELECT CAST(? AS datetime2) AS observed_start,CAST(? AS datetime2) AS observed_end) t
             """;
     }
 
@@ -126,6 +128,8 @@ final class RoomSchedule {
         row.put("propertyId",rs.getInt("property_id"));
         row.put("propertyName",rs.getString("property_name"));
         row.put("propertyAddress",rs.getString("property_address"));
+        row.put("graceMinutes",rs.getInt("grace_minutes"));
+        row.put("cleaningMinutes",rs.getInt("cleaning_minutes"));
         row.put("price", rs.getBigDecimal("price"));
         var nightly=NightlyPricing.room(rs);
         row.put("nightlyPricing",nightly);
@@ -133,6 +137,7 @@ final class RoomSchedule {
         row.put("hourlyPackages", HourlyPricing.packages(rs));
         row.put("description", rs.getString("description"));
         row.put("status", rs.getString("status"));
+        row.put("roomReadyAt",StayPolicy.iso(StayTiming.time(rs,"room_ready_at")));
         return row;
     }
 
@@ -158,6 +163,23 @@ final class RoomSchedule {
             if (stmt.executeUpdate() != 1) throw new SQLException("Room status update failed");
         }
         return status;
+    }
+
+    static String refresh(Connection conn,int roomId,Clock clock) throws SQLException {
+        String status=currentStatus(conn,roomId,clock);
+        try(var statement=conn.prepareStatement("UPDATE dbo.Rooms SET status=? WHERE room_id=?")) {
+            statement.setString(1,status);statement.setInt(2,roomId);statement.executeUpdate();
+        }
+        return status;
+    }
+
+    static String currentStatus(Connection conn,int roomId,Clock clock) throws SQLException {
+        try(var statement=conn.prepareStatement(selectRooms()+" WHERE r.room_id=?")) {
+            bindNow(statement,clock);statement.setInt(3,roomId);
+            try(var rows=statement.executeQuery()) {
+                if(!rows.next()) throw ApiErrors.notFound("Phòng không tồn tại!");return rows.getString("status");
+            }
+        }
     }
 
     // Same predicate in available-rooms and createBooking. Closed/cancelled rows do not block.
@@ -194,12 +216,13 @@ final class RoomSchedule {
     // Used by the old room edit API as well, so it cannot bypass schedule locks.
     // NOTE BACKEND: Xử lý yêu cầu Trống/Bảo trì có kiểm tra booking; không cho gán trạng thái tùy ý trái với lịch đang có.
     static String requestedStatus(Connection conn, int roomId, String storedStatus,
-                                  String requested, LocalDate today) throws SQLException {
-        if (requested == null || requested.isBlank()) return currentStatus(conn, roomId, today);
+                                  String requested, Clock clock) throws SQLException {
+        if (requested == null || requested.isBlank()) return currentStatus(conn, roomId, clock);
         if ("Bảo trì".equals(requested)) {
             try (PreparedStatement stmt = conn.prepareStatement(
-                    "SELECT booking_id FROM Bookings WHERE room_id=? AND status IN ('Confirmed','CheckedIn')")) {
+                    "SELECT booking_id FROM Bookings WHERE room_id=? AND (status IN ('Confirmed','CheckedIn') OR (status='PendingPayment' AND hold_expires_at>?))")) {
                 stmt.setInt(1, roomId);
+                stmt.setTimestamp(2,Timestamp.valueOf(HourlyStay.now(clock)));
                 try (ResultSet rs = stmt.executeQuery()) {
                     if (rs.next()) throw new Conflict("Cần xử lý các booking đang hiệu lực trước khi bật bảo trì!");
                 }
@@ -213,9 +236,9 @@ final class RoomSchedule {
                     stmt.executeUpdate();
                 }
             }
-            return currentStatus(conn, roomId, today);
+            return currentStatus(conn, roomId, clock);
         }
-        String actual = currentStatus(conn, roomId, today);
+        String actual = currentStatus(conn, roomId, clock);
         if (!actual.equals(requested)) throw new Conflict("Trạng thái phòng được xác định từ booking, không thể gán tùy ý!");
         return actual;
     }

@@ -25,6 +25,12 @@ document.addEventListener('DOMContentLoaded', async () => {
     if(new URLSearchParams(window.location.search).get('workspace')!=='admin'){
         const title=document.querySelector('.customers-heading h1');if(title)title.textContent='Khách hàng';
     }
+    const booking=Number(new URLSearchParams(location.search).get('arrival'));
+    if(Number.isSafeInteger(booking)&&booking>0){
+        const link=textNode('a','Quay lại xác nhận người ở · BK'+booking,'btn btn-secondary');
+        link.href='operations.html?arrival='+booking;
+        document.querySelector('.customers-heading').append(link);
+    }
     loadCustomers();
     
     // Su kien tim kiem

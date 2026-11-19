@@ -1,0 +1,15 @@
+package com.homestay.controller;
+import com.homestay.api.*;
+import com.homestay.booking.BookingOwnership;
+import com.homestay.security.AppUser;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.*;
+import java.util.*;
+import static com.homestay.controller.BookingWork.*;
+@RestController
+@RequestMapping("/api/documents")
+public final class BookingDocuments {
+    private static final List<String> FIELDS=List.of("bookingId","paymentId","roomCode","roomName","billingUnit","checkinDate","checkoutDate","checkinAt","checkoutAt","scheduledStartAt","scheduledEndAt","actualCheckinAt","actualCheckoutAt","roomReadyAt","pricePerHour","pricePerNight","billedHours","nights","bookedRoomTotal","extensionTotal","overstayTotal","roomTotal","serviceTotal","grandTotal","received","refunded","netReceived","balanceDue","credit","paymentMethod","paymentStatus","paidAt","simulated","overstayHours","overstaySeconds","snapshotEstimated","stayEvents");
+    @GetMapping("/entries/{id}") public Map<String,Object> entry(@AuthenticationPrincipal AppUser actor,@PathVariable int id){Input.id(id);int owner=BookingOwnership.userId(actor);return transaction(c->{var row=one(c,"SELECT p.document_snapshot FROM dbo.PaymentEntries p JOIN dbo.Bookings b ON b.booking_id=p.booking_id WHERE p.entry_id=?"+("admin".equals(actor.role())?"":" AND b.booker_user_id=?"),"admin".equals(actor.role())?new Object[]{id}:new Object[]{id,owner});if(row==null)throw BookingOwnership.missing();return Map.of("success",true,"document",GuestQuoteService.decode((String)row.get("document_snapshot")));});}
+    @GetMapping("/statements/{id}") public Map<String,Object> statement(@AuthenticationPrincipal AppUser actor,@PathVariable int id){Input.id(id);int owner=BookingOwnership.userId(actor);return transaction(c->{var row=one(c,"SELECT p.invoice_snapshot FROM dbo.Payments p JOIN dbo.Bookings b ON b.booking_id=p.booking_id WHERE p.payment_id=?"+("admin".equals(actor.role())?"":" AND b.booker_user_id=?"),"admin".equals(actor.role())?new Object[]{id}:new Object[]{id,owner});if(row==null)throw BookingOwnership.missing();if(row.get("invoice_snapshot")==null)throw new ApiProblem(409,"DOCUMENT_UNAVAILABLE","Bảng kê cũ chưa có bản lưu. Liên hệ cơ sở.");var saved=GuestQuoteService.decode((String)row.get("invoice_snapshot"));var safe=new LinkedHashMap<String,Object>();for(String field:FIELDS)if(saved.containsKey(field))safe.put(field,saved.get(field));var lines=new ArrayList<Map<String,Object>>();if(saved.get("services") instanceof List<?> services)for(Object raw:services){var line=(Map<?,?>)raw;var item=new LinkedHashMap<String,Object>();for(String field:List.of("serviceName","quantity","unitPrice","totalPrice"))item.put(field,line.get(field));lines.add(item);}safe.put("services",lines);safe.put("kind","StayStatement");safe.put("documentNumber","BK-HD"+id);safe.put("notice","Chứng từ nội bộ về lưu trú; không phải hóa đơn điện tử hoặc hóa đơn VAT.");return Map.of("success",true,"document",safe);});}
+}

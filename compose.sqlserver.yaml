@@ -1,0 +1,30 @@
+# SQL Server cục bộ; dữ liệu tồn tại trong volume khi dừng/tạo lại container.
+# Chạy: docker compose -f compose.sqlserver.yaml up -d
+services:
+  sqlserver:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    container_name: homestay-sqlserver
+    restart: unless-stopped
+    env_file: .env.sqlserver.local
+    environment:
+      ACCEPT_EULA: "Y"
+      MSSQL_PID: Developer
+      MSSQL_MEMORY_LIMIT_MB: "2048"
+    ports:
+      - "127.0.0.1:1433:1433"
+    volumes:
+      - sqlserver-data:/var/opt/mssql
+    mem_limit: 3g
+    cpus: 2
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - SQLCMDPASSWORD="$$MSSQL_SA_PASSWORD" /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -C -b -Q 'SELECT 1' > /dev/null
+      interval: 10s
+      timeout: 5s
+      start_period: 30s
+      retries: 12
+
+volumes:
+  sqlserver-data:
+    name: homestay-sqlserver-data

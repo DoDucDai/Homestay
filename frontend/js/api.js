@@ -2,6 +2,9 @@
 // NOTE API: Tiền tố URL backend; ví dụ apiGet("/rooms") sẽ gọi /api/rooms.
 // Chỉ đặt HOMESTAY_API_BASE trước file này khi cấu hình frontend/backend khác địa chỉ trong môi trường dev.
 const API_BASE = window.HOMESTAY_API_BASE || '/api';
+function roomPickerPage() { return window.location.pathname==='/pages/reserve.html' ? 'reserve.html' : 'explore.html'; }
+function guestPaymentPage(bookingId) { return 'guest-bookings.html?booking='+encodeURIComponent(bookingId)+'&view=payment'; }
+function guestDemoPaymentKey(userId,bookingId) { return 'homestay-demo-checkout:'+userId+':'+bookingId; }
 let activePropertyId=(()=>{
     const requested=new URLSearchParams(window.location.search).get('property');
     let saved='';try{saved=localStorage.getItem('homestay-property') || '';}catch(_){}
@@ -64,7 +67,7 @@ function nightlyChargeLabel(quote,pricing) {
 }
 // NOTE FRONTEND: Tính lại số học giá đêm từ dữ liệu hóa đơn để kiểm tra nội dung nhận được có khớp.
 function validNightlyInvoice(p) {
-    try{const q=quoteNightly(p.pricePerNight,p.nightlyPricing,p.checkinDate,p.checkoutDate);return q.nights===p.nights && q.total===p.roomTotal;}catch{return false;}
+    try{const q=quoteNightly(p.pricePerNight,p.nightlyPricing,p.checkinDate,p.checkoutDate);return q.nights===p.nights && validStayCharges(p,q.total);}catch{return false;}
 }
 // NOTE FRONTEND: So từng gói 2/4/8 giờ cộng giờ vượt để chọn tổng thấp nhất; khi không có gói thì dùng giá mỗi giờ.
 function quoteHourly(rate, packages, hours) {
@@ -97,8 +100,18 @@ function hourlyChargeLabel(quote,hours) {
 }
 // NOTE FRONTEND: Kiểm tra tổng tiền phòng giờ có khớp giá/gói và số giờ hóa đơn trả về.
 function validHourlyInvoice(p) {
-    try {return quoteHourly(p.pricePerHour,p.hourlyPackages,p.billedHours).total===p.roomTotal;}
+    try {return validStayCharges(p,quoteHourly(p.pricePerHour,p.hourlyPackages,p.billedHours).total);}
     catch {return false;}
+}
+function validStayCharges(p,booked) {
+    if(p.bookedRoomTotal===undefined)return booked===p.roomTotal;
+    const money=n=>Number.isSafeInteger(n)&&n>=0&&n<=999999999999;
+    return [p.bookedRoomTotal,p.extensionTotal,p.overstayTotal,p.roomTotal].every(money)
+        && booked===p.bookedRoomTotal && p.roomTotal===booked+p.extensionTotal+p.overstayTotal;
+}
+function stayTimeLabel(value) {
+    const instant=Date.parse(value);
+    return value&&Number.isFinite(instant)?new Date(instant+7*3600000).toISOString().slice(0,19).replace('T',' '):'Chưa ghi nhận';
 }
 // NOTE API: Lưu trạng thái phiên trong bộ nhớ và dùng chung yêu cầu đang chạy để tránh gọi xác thực nhiều lần.
 // Cookie do server quản lý; authVersion giúp bỏ kết quả cũ nếu người dùng vừa đăng nhập/đăng xuất.
@@ -149,6 +162,9 @@ async function responseJson(response) {
         const error = new Error(data.message || 'Không thể thực hiện yêu cầu.');
         error.status = response.status;
         error.code = data.code;
+        // Only this account's replacement quote is returned by the quote API.
+        if (data.replacementQuote) error.replacementQuote = data.replacementQuote;
+        if (data.code==='QUOTE_RESERVED' && Number.isInteger(data.bookingId)) error.bookingId=data.bookingId;
         throw error;
     }
     if (data && data.success === false) {
@@ -177,7 +193,7 @@ async function checkLogin(force = false) {
             currentUser = null;
             authPromise = null;
             if (error.status === 401) {
-                if (!['/pages/landing.html','/pages/explore.html','/pages/policies.html','/pages/support.html','/pages/assistant.html'].includes(window.location.pathname)) goToLogin();
+                if (!['/pages/landing.html','/pages/explore.html','/pages/reserve.html','/pages/policies.html','/pages/assistant.html','/pages/support.html'].includes(window.location.pathname)) goToLogin();
             }
             else showAlert(error.message || 'Không thể kiểm tra đăng nhập.', 'error');
             return null;
@@ -209,7 +225,7 @@ async function getCsrfToken() {
 // NOTE API: Hàm gửi yêu cầu chung: kiểm tra phiên, gửi cookie, gắn CSRF cho phương thức khác GET và mã hóa JSON.
 // Các API đăng nhập/đăng ký/khôi phục được phép gọi khi chưa đăng nhập nhưng yêu cầu ghi vẫn gửi CSRF.
 // Kết quả đi qua responseJson; khi đổi tài khoản/mật khẩu thì làm mới trạng thái phiên trong bộ nhớ.
-async function apiRequest(endpoint, method = 'GET', data) {
+async function apiRequest(endpoint, method = 'GET', data, idempotencyKey) {
     const isLogin = ['/auth/login','/auth/register','/auth/forgot-password','/auth/reset-password'].includes(endpoint);
     if (!isLogin && !await checkLogin()) throw new Error('Vui lòng đăng nhập để tiếp tục.');
     const version = authVersion;
@@ -219,6 +235,7 @@ async function apiRequest(endpoint, method = 'GET', data) {
         const csrf = await getCsrfToken();
         if (version !== authVersion) throw new Error('Phiên đã thay đổi. Vui lòng tải lại trang.');
         options.headers[csrf.headerName] = csrf.token;
+        if(idempotencyKey)options.headers['Idempotency-Key'] = idempotencyKey;
         if (data !== undefined) {
             options.headers['Content-Type'] = 'application/json';
             options.body = JSON.stringify(data);
@@ -226,6 +243,9 @@ async function apiRequest(endpoint, method = 'GET', data) {
     }
     try {
         const result = await responseJson(await fetch(API_BASE + endpoint, options));
+        if(result.success && ['/auth/logout','/auth/change-password'].includes(endpoint)){
+            try{localStorage.setItem('homestay-session-ended',String(Date.now())+'-'+Math.random());}catch{}
+        }
         if (version !== authVersion) throw new Error('Phiên đã thay đổi. Vui lòng tải lại trang.');
         if (result.success && ['/auth/login','/auth/register','/auth/reset-password', '/auth/logout', '/auth/change-password'].includes(endpoint)) resetAuth();
         if (result.success && endpoint === '/auth/profile' && result.user) {
@@ -245,7 +265,7 @@ async function apiRequest(endpoint, method = 'GET', data) {
 // NOTE API: GET đọc dữ liệu; tự thêm bộ lọc cơ sở vào các danh sách có hỗ trợ.
 function apiGet(endpoint) { return apiRequest(propertyScopedEndpoint(endpoint)); }
 // NOTE API: POST gửi JSON để tạo dữ liệu hoặc thực hiện hành động như đăng nhập/thanh toán.
-function apiPost(endpoint, data) { return apiRequest(endpoint, 'POST', data); }
+function apiPost(endpoint, data, idempotencyKey) { return apiRequest(endpoint, 'POST', data, idempotencyKey); }
 // NOTE API: PUT gửi JSON để cập nhật dữ liệu hoặc chuyển trạng thái như nhận/hủy phòng.
 function apiPut(endpoint, data) { return apiRequest(endpoint, 'PUT', data); }
 // NOTE API: DELETE xóa bản ghi theo endpoint; server vẫn kiểm tra quyền và ràng buộc dữ liệu.
@@ -298,6 +318,8 @@ function formatMoney(amount) { return (typeof amount === 'bigint' ? amount : Num
 function vietnamNow() { return new Date(Date.now()+7*3600000).toISOString().slice(0,19); }
 // NOTE FRONTEND: Hiện timestamp thật cho booking giờ, hoặc ngày nhận/trả cho booking đêm.
 function bookingTime(booking,which) {
+    const scheduled=booking[which==='checkin'?'scheduledStartAt':'scheduledEndAt'];
+    if(scheduled)return stayTimeLabel(scheduled)+' (giờ VN)';
     const at=booking[which+'At'];
     if(booking.billingUnit==='Hour' && at) return at.slice(0,16).replace('T',' ')+' (giờ VN)';
     return formatDate(booking[which+'Date']);

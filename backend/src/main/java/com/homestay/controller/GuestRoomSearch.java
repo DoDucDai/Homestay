@@ -1,0 +1,137 @@
+package com.homestay.controller;
+
+import com.homestay.api.*;
+import com.homestay.db.*;
+import org.springframework.stereotype.Service;
+import java.math.BigDecimal;
+import java.sql.*;
+import java.time.*;
+import java.time.temporal.ChronoUnit;
+import java.util.*;
+
+/** Read-only public availability; never returns a booking, guest identity or rooming list. */
+@Service
+public final class GuestRoomSearch {
+    private final Clock clock;
+    public GuestRoomSearch(Clock clock){this.clock=clock;}
+    private record Candidate(Map<String,Object> room,StayPolicy.Policy policy,boolean maintenance){}
+    private record Period(LocalDateTime start,LocalDateTime end){}
+    private static final class Criteria {
+        final String unit,type,query,sort;final Integer property,guests;final boolean suggestions;
+        final List<String> amenities;final Long min,max;final int limit,offset;
+        final RoomSchedule.Range nights;final HourlyStay.Range hours;
+        Criteria(Map<String,String> params,Clock clock) {
+            Map<String,Object> body=new HashMap<>(params);
+            unit=Input.oneOf(Input.text(body,"billingUnit",5,false,"Night"),Set.of("Night","Hour"),"Cách lưu trú");
+            property=optional(body,"propertyId",Integer.MAX_VALUE);guests=optional(body,"guests",20);
+            String choice=Input.text(body,"includeSuggestions",5,false,"false");
+            Input.oneOf(choice,Set.of("true","false"),"Xem gợi ý");suggestions=Boolean.parseBoolean(choice);
+            query=Input.text(body,"q",100,false,"").trim().toLowerCase(Locale.ROOT);
+            type=Input.text(body,"type",50,false,"");if(!type.isEmpty())Input.oneOf(type,Set.of("Single","Double","VIP","Family"),"Loại phòng");
+            sort=Input.oneOf(Input.text(body,"sort",12,false,"code"),Set.of("code","price-up","price-down"),"Sắp xếp");
+            String codes=Input.text(body,"amenities",250,false,"");
+            amenities=RoomGuestDetails.amenities(codes.isBlank()?List.of():Arrays.asList(codes.split(",",-1)));
+            min=money(body,"minTotal");max=money(body,"maxTotal");
+            if(min!=null && max!=null && min>max)throw ApiErrors.invalid("Ngân sách tối thiểu không được lớn hơn tối đa!");
+            limit=body.containsKey("limit")?Input.integer(body,"limit",1,100):24;
+            offset=body.containsKey("offset")?Input.integer(body,"offset",0,10000):0;
+            if("Night".equals(unit)) {
+                nights=RoomSchedule.range(Input.text(body,"checkinDate",10,true,null),Input.text(body,"checkoutDate",10,true,null),RoomSchedule.today(clock));hours=null;
+                if(ChronoUnit.DAYS.between(nights.checkin(),nights.checkout())>90)throw ApiErrors.invalid("Mỗi lượt tìm tối đa 90 đêm!");
+            } else {
+                nights=null;
+                String mode=Input.oneOf(Input.text(body,"startMode",9,false,"Scheduled"),Set.of("Now","Scheduled"),"Giờ nhận");
+                LocalDateTime now=HourlyStay.now(clock);
+                hours="Now".equals(mode)?new HourlyStay.Range(now,now.plusMinutes(Input.integer(body,"durationMinutes",1,10080))):
+                    HourlyStay.range(Input.text(body,"checkinAt",40,true,null),Input.text(body,"checkoutAt",40,true,null),clock);
+                if(Duration.between(hours.start(),hours.end()).compareTo(Duration.ofDays(7))>0)throw ApiErrors.invalid("Mỗi lượt tìm theo giờ tối đa 7 ngày!");
+            }
+        }
+        private static Integer optional(Map<String,Object> body,String key,int max){return !body.containsKey(key)||body.get(key).toString().isBlank()?null:Input.integer(body,key,1,max);}
+        private static Long money(Map<String,Object> body,String key){return !body.containsKey(key)||body.get(key).toString().isBlank()?null:Input.money(body,key,false);}
+        Period period(StayPolicy.Policy policy){return hours!=null?new Period(hours.start(),hours.end()):new Period(nights.checkin().atTime(policy.checkin()),nights.checkout().atTime(policy.checkout()));}
+    }
+    public Map<String,Object> search(Map<String,String> params){return execute(params,null);}
+    public Map<String,Object> availability(int roomId,Map<String,String> params){Input.id(roomId);return execute(params,roomId);}
+    private Map<String,Object> execute(Map<String,String> params,Integer requestedRoom) {
+        Clock observation=Clock.fixed(clock.instant(),RoomSchedule.ZONE);
+        try(var connection=DBConnection.getConnection()) {
+            return execute(connection,params,requestedRoom,observation);
+        }catch(SQLException error){throw ApiErrors.databaseFailure(error);}
+    }
+    // Quotes use the same rules and the same JDBC transaction for all captured fields.
+    Map<String,Object> execute(Connection connection,Map<String,String> params,Integer requestedRoom,Clock observation) throws SQLException {return execute(connection,params,requestedRoom,observation,0);}
+    // The pricing maps are created by the typed pricing readers in PublicRoomController.room.
+    @SuppressWarnings("unchecked")
+    Map<String,Object> execute(Connection connection,Map<String,String> params,Integer requestedRoom,Clock observation,int excludeBooking) throws SQLException {
+            Criteria criteria=new Criteria(params,observation);
+            Integer roomId=requestedRoom==null?null:RoomCatalogMigration.resolveId(connection,requestedRoom);
+            List<Candidate> candidates=new ArrayList<>();Map<Integer,StayPolicy.Policy> properties=new LinkedHashMap<>();
+            try(var statement=connection.prepareStatement(PublicRoomController.SELECT+" WHERE 1=1"+(roomId==null?"":" AND r.room_id=?")+(criteria.property==null?"":" AND r.property_id=?"))) {
+                int index=1;if(roomId!=null)statement.setInt(index++,roomId);if(criteria.property!=null)statement.setInt(index,criteria.property);
+                try(var rows=statement.executeQuery()) {while(rows.next()) {
+                    Map<String,Object> room=PublicRoomController.room(rows);
+                    var policy=new StayPolicy.Policy(StayPolicy.VERSION,rows.getTime("night_checkin_time").toLocalTime(),rows.getTime("night_checkout_time").toLocalTime(),rows.getInt("grace_minutes"),rows.getInt("cleaning_minutes"));
+                    candidates.add(new Candidate(room,policy,"Bảo trì".equals(rows.getString("status"))));properties.put(rows.getInt("property_id"),policy);
+                }}
+            }
+            if(roomId!=null && candidates.isEmpty())throw ApiErrors.notFound("Không tìm thấy phòng thuộc cơ sở đang chọn!");
+            Set<Integer> available=new HashSet<>();
+            // One availability query per property, rather than one query per room.
+            for(var entry:properties.entrySet()) {
+                Period period=criteria.period(entry.getValue());
+                try(var statement=connection.prepareStatement("SELECT r.room_id FROM dbo.Rooms r WHERE r.property_id=?"+(roomId==null?"":" AND r.room_id=?")+" AND r.status<>N'Bảo trì' AND NOT("+StayTiming.unavailable("r.room_id")+")")) {
+                    statement.setInt(1,entry.getKey());int index=2;if(roomId!=null)statement.setInt(index++,roomId);StayTiming.bind(statement,index,excludeBooking,period.start(),period.end(),entry.getValue().buffer(),observation);
+                    try(var rows=statement.executeQuery()){while(rows.next())available.add(rows.getInt(1));}
+                }
+            }
+            List<Map<String,Object>> matches=new ArrayList<>();Map<String,Integer> excluded=new LinkedHashMap<>();
+            for(Candidate candidate:candidates) {
+                Map<String,Object> room=candidate.room();Map<?,?> facts=(Map<?,?>)room.get("facts");
+                Period period=criteria.period(candidate.policy());
+                BigDecimal estimate=null;
+                if("Night".equals(criteria.unit))estimate=NightlyPricing.quote((BigDecimal)room.get("price"),(Map<String,Object>)room.get("nightlyPricing"),criteria.nights.checkin(),criteria.nights.checkout()).total();
+                else if(room.get("hourlyPrice") instanceof BigDecimal rate && rate.signum()>0)
+                    estimate=HourlyPricing.quote(rate,(Map<String,Long>)room.get("hourlyPackages"),criteria.hours.hours()).total();
+                boolean verified=Boolean.TRUE.equals(facts.get("verified"));
+                Integer capacity=(Integer)facts.get(verified?"maxGuests":"suggestedGuests");
+                String reason=null;
+                if(candidate.maintenance())reason="MAINTENANCE";
+                else if(!available.contains(((Number)room.get("roomId")).intValue()))reason="UNAVAILABLE";
+                else if(estimate==null)reason="NO_HOURLY_RATE";
+                else if(criteria.guests!=null && (capacity==null || (!verified && !criteria.suggestions)))reason="CAPACITY_UNCONFIRMED";
+                else if(criteria.guests!=null && criteria.guests>capacity)reason="CAPACITY_TOO_SMALL";
+                else if(!criteria.amenities.isEmpty() && ((!verified && !criteria.suggestions) || !((List<?>)facts.get("amenities")).containsAll(criteria.amenities)))reason="AMENITY_MISMATCH";
+                else if((criteria.min!=null && estimate.compareTo(BigDecimal.valueOf(criteria.min))<0)||(criteria.max!=null && estimate.compareTo(BigDecimal.valueOf(criteria.max))>0))reason="BUDGET_MISMATCH";
+                else if(!criteria.type.isBlank() && !criteria.type.equals(room.get("roomType")))reason="TYPE_MISMATCH";
+                else if(!criteria.query.isBlank() && !String.join(" ",String.valueOf(room.get("roomCode")),String.valueOf(room.get("roomName")),String.valueOf(room.get("propertyName")),String.valueOf(room.get("propertyAddress"))).toLowerCase(Locale.ROOT).contains(criteria.query))reason="QUERY_MISMATCH";
+                Map<String,Object> state=new LinkedHashMap<>();state.put("available",reason==null);state.put("reasonCode",reason);state.put("message",message(reason));
+                state.put("capacityConfirmed",verified);state.put("capacityBasis",verified?"confirmed":capacity==null?"unknown":"suggested");state.put("checkedAt",StayPolicy.iso(HourlyStay.now(observation)));
+                room.put("availability",state);room.put("estimatedRoomTotal",estimate);
+                room.put("selection",Map.of("billingUnit",criteria.unit,"scheduledStartAt",StayPolicy.iso(period.start()),"scheduledEndAt",StayPolicy.iso(period.end())));
+                if(criteria.hours!=null)room.put("billedHours",criteria.hours.hours());else room.put("nights",ChronoUnit.DAYS.between(criteria.nights.checkin(),criteria.nights.checkout()));
+                if(roomId!=null)return Map.of("success",true,"room",room);
+                if(reason==null)matches.add(room);else excluded.merge(reason,1,(count,increment)->count+increment);
+            }
+            Comparator<Map<String,Object>> order=Comparator.comparing(room->String.valueOf(room.get("roomCode")));
+            if(!"code".equals(criteria.sort)){order=Comparator.comparing(room->(BigDecimal)room.get("estimatedRoomTotal"));if("price-down".equals(criteria.sort))order=order.reversed();}
+            matches.sort(order.thenComparingInt(room->((Number)room.get("roomId")).intValue()));
+            int start=Math.min(criteria.offset,matches.size()),end=Math.min(start+criteria.limit,matches.size());
+            return Map.of("success",true,"rooms",new ArrayList<>(matches.subList(start,end)),"totalMatches",matches.size(),"offset",criteria.offset,
+                "hasMore",end<matches.size(),"excluded",excluded,"checkedAt",StayPolicy.iso(HourlyStay.now(observation)),
+                "notice","Khả dụng và giá tạm tính tại lúc tra cứu, chưa giữ chỗ. Thông tin gợi ý từ ảnh cần cơ sở xác nhận.");
+    }
+    private static String message(String code) {
+        if(code==null)return "Còn phòng theo lịch đang tìm; giá tạm tính chưa gồm dịch vụ.";
+        return switch(code) {
+            case "MAINTENANCE" -> "Phòng đang tạm ngừng nhận khách.";
+            case "UNAVAILABLE" -> "Phòng không còn phù hợp khung ở hoặc cần thời gian dọn. Thử thời gian/phòng khác.";
+            case "NO_HOURLY_RATE" -> "Phòng chưa khai báo giá theo giờ.";
+            case "CAPACITY_UNCONFIRMED" -> "Chưa có sức chứa đã xác nhận. Có thể xem gợi ý hoặc liên hệ cơ sở.";
+            case "CAPACITY_TOO_SMALL" -> "Số khách vượt thông tin sức chứa/gợi ý của phòng.";
+            case "AMENITY_MISMATCH" -> "Chưa có đủ tiện nghi phù hợp và nguồn xác nhận bạn chọn.";
+            case "BUDGET_MISMATCH" -> "Giá tạm tính cả kỳ nằm ngoài ngân sách đang chọn.";
+            default -> "Phòng không khớp bộ lọc đang chọn.";
+        };
+    }
+}
