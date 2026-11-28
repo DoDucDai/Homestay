@@ -18,6 +18,7 @@ function renderEmailVerification(user) {
     document.getElementById('verification-email').textContent=user.email || 'Chưa có email';
     document.getElementById('verification-description').textContent=enabled?'Xác thực email đã lưu để bảo vệ tài khoản và khôi phục mật khẩu. Nếu đổi email, bạn cần xác thực lại địa chỉ mới.':'Xác thực email đang tạm tắt. Bạn vẫn có thể sử dụng các chức năng của tài khoản.';
     document.getElementById('verification-state').textContent=user.emailVerified?'Đã xác thực':'Chưa xác thực';
+    document.getElementById('verification-state').setAttribute('data-verified',String(Boolean(user.emailVerified)));
     document.getElementById('verification-form').hidden=!enabled || !!user.emailVerified;
     document.getElementById('verification-send').hidden=!enabled || !!user.emailVerified;
     const back=document.getElementById('verification-return');back.hidden=user.role!=='customer';back.href=emailReturnTarget();
