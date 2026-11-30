@@ -1,6 +1,6 @@
 # Theo dõi triển khai Homestay dùng chung dữ liệu
 
-Cập nhật ngày 30/11/2026. Mục tiêu: Vercel và demo local dùng cùng backend
+Cập nhật ngày 01/12/2026 cho lượt triển khai bắt đầu 30/11. Mục tiêu: Vercel và demo local dùng cùng backend
 Render và database Somee; dev và kiểm thử giữ database riêng.
 
 ## Kết quả thực hiện
@@ -10,7 +10,7 @@ Render và database Somee; dev và kiểm thử giữ database riêng.
 | Mã local mới nhất | Đã đọc đầy đủ working tree, gồm migration 025–026 và supervisor dev chưa commit | Đã kiểm tra |
 | Render | Commit đang live `2f0660b7bd6a8fe1a9b7cea464639a9e86c801fd`, deploy `dep-dc55uom1egvs73an57ug` | Đã xác nhận qua Chrome |
 | Health online | `/api/health` trả `{"success":true,"status":"ready"}` sau khi Render thức dậy | Đạt trong lần kiểm tra này |
-| Backup online | Somee báo thành công, file `homestay_pre_shared_20261130_1796057616433.bak`, 5.855.744 byte | Đã tạo trên Somee; chưa tải và khôi phục thử |
+| Backup online | Somee báo thành công, file `homestay_pre_shared_20261130_1796057616433.bak`, 5.855.744 byte | Đã tải về máy, kiểm tra kích thước và lưu SHA-256; chưa khôi phục thử |
 | Schema online | Đã đọc 14 bảng, 115 cột, 25 chỉ mục, 74 ràng buộc và 43 định nghĩa CHECK/DEFAULT | Đã lưu hiện trạng |
 | Tài khoản | Có 3 tài khoản, 1 email đã xác thực; lưu SHA-256 đối chiếu mật khẩu và trạng thái email ngay trong SQL | Đã có mốc trước nâng cấp |
 | Demo local | Đã thêm `python3 scripts/ubuntu.py demo`, chuyển tiếp toàn bộ UI/API/tài nguyên qua Vercel | Mã đã có trên máy; chờ nghiệm thu trình duyệt |
@@ -42,6 +42,9 @@ kiểm tra SQL trực tiếp theo yêu cầu nghiệm thu.
 - `backend/target/shared-demo-20261130/online-schema-before.json`: schema và metadata backup.
 - `backend/target/shared-demo-20261130/auth-before.json`: digest và số lượng tài khoản trước nâng cấp.
 - `backend/target/shared-demo-20261130/schema-audit.sql`: truy vấn chỉ đọc đã dùng.
+- `backend/target/shared-demo-20261130/backups/`: bản backup mới đã tải, có header TAPE và kích thước khớp Somee.
+- `backend/target/shared-demo-20261130/shared-demo-release.bundle`: gói Git của nhánh phát hành chuẩn bị.
+- `backend/target/shared-demo-20261130/release-manifest.json`: commit, nhánh và trạng thái chưa push/deploy.
 - `backend/target/shared-demo-20261130/source-audit.json`: dấu mã nguồn và đối chiếu migration/API tĩnh.
 
 File trong `backend/target` là bằng chứng vận hành riêng, không đưa vào bản phát hành.
@@ -55,15 +58,16 @@ Không lưu thông tin đăng nhập, URL quản trị có token hoặc backup S
    máy trả `ERR_CONNECTION_REFUSED` khi truy cập cổng 8082. Đã dừng tiến trình
    thử này; chưa coi URL demo local là đã nghiệm thu. Cần chạy proxy trong
    terminal trên máy hoặc cấp quyền thực thi truy cập mạng local phù hợp.
-3. File backup đã có trên Somee. Chưa tải được bằng thao tác tự động do Chrome
-   timeout khi bấm chuột; ảnh bằng chứng cũng bị timeout. Đã xác nhận thông báo
-   backup thành công và thấy đúng tên/kích thước file trong Backup file manager.
+3. Đã tải backup từ Somee về máy và lưu dưới thư mục bằng chứng ở trên. Kích thước
+   5.855.744 byte khớp Somee; đã lưu SHA-256. Điều này chưa xác nhận backup khôi
+   phục được. Ảnh bằng chứng chưa chụp được do Chrome timeout; thông báo thành
+   công và đúng file đã được kiểm tra trực tiếp trong Backup file manager.
 4. GitHub và Render đã đăng nhập qua Chrome. Việc hợp nhất/push và deploy chỉ
    thực hiện với bản mã đã chốt; chưa đổi deployment hoặc cấu hình online.
 
 ## Thứ tự tiếp tục
 
-1. Tải đúng backup mới từ Somee và khôi phục sang SQL thử riêng. Kiểm tra
+1. Khôi phục bản backup mới đã tải sang SQL thử riêng. Kiểm tra
    khả năng khôi phục trước khi thay đổi database online.
 2. Đối chiếu schema thực tế với migration. Số 010 và 011 có nội dung khác
    giữa nhánh đang deploy và nhánh phát triển; không suy ra đã chạy theo số.
@@ -78,3 +82,11 @@ Không lưu thông tin đăng nhập, URL quản trị có token hoặc backup S
 
 Chưa có giai đoạn nào được nghiệm thu toàn bộ. Backup mới và các test đạt
 ở trên không thay cho việc khôi phục thử hoặc nghiệm thu online.
+
+## Quyền thực thi đang chờ áp dụng
+
+Sau khi người dùng báo đã cập nhật quyền, kiểm tra lại vẫn nhận lỗi truy cập
+Docker socket và không kết nối được SQL local từ tiến trình chạy lệnh. Yêu cầu
+đọc trạng thái Docker bằng quyền cao hơn bị chính sách phê duyệt tự động từ chối
+vì phiên không cho nâng quyền thực thi. Chưa khôi phục thử, chạy SQL integration,
+push hoặc deploy bản chuẩn bị. Chrome và phiên đăng nhập các dịch vụ vẫn sử dụng được.
