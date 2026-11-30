@@ -26,6 +26,15 @@ class RehearsalTests(unittest.TestCase):
             rehearsal.sql("SELECT 1", "homestaymochi")
         command.assert_not_called()
 
+    def test_filelist_sqlcmd_avoids_mutually_exclusive_options_and_wrapping(self):
+        with patch.object(rehearsal, "run", return_value="") as command:
+            rehearsal.sql("RESTORE FILELISTONLY FROM DISK=N'fixture.bak'", tabular=True)
+        args=command.call_args.args[0]
+        self.assertIn("-h",args)
+        self.assertNotIn("-y",args)
+        self.assertIn("-W",args)
+        self.assertEqual(args[args.index("-w")+1],"65535")
+
     def valid_container(self):
         return {"image": "mcr.microsoft.com/mssql/server:2022-latest", "running": True,
                 "bindings": {"1433/tcp": [{"HostIp": "127.0.0.1", "HostPort": "1433"}]}}
@@ -61,7 +70,7 @@ class RehearsalTests(unittest.TestCase):
                 rehearsal.backup_file(self.backup_manifest(path, path.read_bytes()))
 
     def test_filelist_handles_spaces_and_quotes_without_reusing_old_file_paths(self):
-        text = "Homestay data|D:\\old path\\x.mdf|D|PRIMARY\nHomestay'log|D:\\old path\\x.ldf|L|NULL\n"
+        text = "Homestay data|D:\\old path\\x.mdf|D|PRIMARY\nHomestay'log|D:\\old path\\x.ldf|L|NULL\n(2 rows affected)\n"
         moves = rehearsal.moves_from_filelist(text, TEST_NAME)
         self.assertIn("MOVE N'Homestay data'", moves)
         self.assertIn("MOVE N'Homestay''log'", moves)
@@ -92,6 +101,19 @@ class RehearsalTests(unittest.TestCase):
                 self.assertEqual(rehearsal.main(), 0)
             command.assert_not_called();credentials.assert_not_called()
             self.assertFalse(json.loads(output.getvalue())["sql_executed"])
+
+    def test_production_preflight_preview_never_runs_migrations(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root=Path(directory);path=root/"test.bak";data=b"TAPEproduction-preview";path.write_bytes(data)
+            (root/"online-schema-before.json").write_text(json.dumps(self.backup_manifest(path,data)))
+            with patch.object(rehearsal,"EVIDENCE",root), \
+                 patch("sys.argv",["rehearse","--prepare-only","--production-check-only"]), \
+                 patch.object(rehearsal,"run") as command, redirect_stdout(io.StringIO()) as output:
+                self.assertEqual(rehearsal.main(),0)
+            command.assert_not_called()
+            result=json.loads(output.getvalue())
+            self.assertEqual(result["migration_repetitions"],0)
+            self.assertEqual(result["operation"],"production-account-preflight")
 
 
 if __name__ == "__main__":

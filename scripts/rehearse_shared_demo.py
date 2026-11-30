@@ -71,9 +71,12 @@ def sql(query, database="master", *, tabular=False):
         test_database(database)
     command = ["docker", "exec", CONTAINER, "bash", "-c",
         'SQLCMDPASSWORD="$MSSQL_SA_PASSWORD" exec /opt/mssql-tools18/bin/sqlcmd "$@"', "bash",
-        "-S", "localhost", "-U", "sa", "-C", "-b", "-I", "-y", "0", "-d", database]
+        "-S", "localhost", "-U", "sa", "-C", "-b", "-I", "-d", database]
     if tabular:
-        command += ["-s", "|", "-h", "-1"]
+        # sqlcmd rejects -h with -y 0. Wide, trimmed rows keep FILELISTONLY parseable.
+        command += ["-s", "|", "-h", "-1", "-W", "-w", "65535"]
+    else:
+        command += ["-y", "0"]
     return run(command + ["-Q", "SET NOCOUNT ON; " + query])
 
 
@@ -82,6 +85,8 @@ def moves_from_filelist(text, database):
     files = []
     for line in text.splitlines():
         if not line.strip():
+            continue
+        if re.fullmatch(r"\(\d+ rows? affected\)",line.strip()):
             continue
         fields = [part.strip() for part in line.split("|")]
         if len(fields) < 3 or fields[2] not in ("D", "L") or not fields[0]:
@@ -129,13 +134,15 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--prepare-only", action="store_true", help="Validate the backup and print the scope; no Docker or SQL commands.")
     parser.add_argument("--keep-test-database", action="store_true", help="Keep the generated restore after the run for investigation.")
+    parser.add_argument("--production-check-only", action="store_true", help="Restore a test copy and check the production account rule without rerunning migrations.")
     args = parser.parse_args()
     manifest = json.loads((EVIDENCE / "online-schema-before.json").read_text())
     backup = backup_file(manifest)
     name = test_database("HomestaySharedDemoTest_" + uuid4().hex[:12])
     if args.prepare_only:
         print(json.dumps({"backup": str(backup), "backup_sha256": manifest["backup"]["sha256"],
-            "container": CONTAINER, "test_database": name, "migration_repetitions": 2,
+            "container": CONTAINER, "test_database": name, "migration_repetitions": 0 if args.production_check_only else 2,
+            "operation": "production-account-preflight" if args.production_check_only else "migration-rehearsal",
             "production_connections": False, "sql_executed": False}, indent=2))
         return 0
     info = json.loads(run(["docker", "inspect", "--format",
@@ -160,6 +167,11 @@ def main():
     report = {"test_database": name, "backup_sha256": manifest["backup"]["sha256"],
               "backup_verified": False, "restore_completed": False, "preservation_checks": [],
               "checkdb": False, "test_database_dropped": False, "status": "failed"}
+    report["operation"] = "production-account-preflight" if args.production_check_only else "migration-rehearsal"
+    report["production_accounts_checked"] = False
+    report["artifact_sha256"] = hashlib.sha256((build / "homestay-backend-1.0.0.jar").read_bytes()).hexdigest()
+    report["migration_check_class_sha256"] = hashlib.sha256(
+        (build / "test-classes/com/homestay/db/SharedDemoMigrationChecks.class").read_bytes()).hexdigest()
     try:
         with backup.open("rb") as source:
             run(["docker", "exec", "-i", "-u", "mssql", CONTAINER, "sh", "-c",
@@ -175,13 +187,18 @@ def main():
         before_path = work / "before.json"
         run(["java", "-cp", cp, CLASS, "snapshot", str(before_path)], env=runtime)
         before = json.loads(before_path.read_text())
-        for number in (1, 2):
+        for number in (() if args.production_check_only else (1, 2)):
             migration_log = run(["java", "-cp", cp, CLASS, "migrate"], env=runtime)
             (work / f"migration-{number}.log").write_text(migration_log.replace(password, "[redacted]"))
             after_path = work / f"after-{number}.json"
             run(["java", "-cp", cp, CLASS, "snapshot", str(after_path), str(before_path)], env=runtime)
             preservation(before, json.loads(after_path.read_text()))
             report["preservation_checks"].append({"pass": number, "original_tables_unchanged": True})
+        run(["java", "-cp", cp, CLASS, "production-accounts"], env=runtime)
+        report["production_accounts_checked"] = True
+        after_accounts = work / "after-account-check.json"
+        run(["java", "-cp", cp, CLASS, "snapshot", str(after_accounts), str(before_path)], env=runtime)
+        preservation(before, json.loads(after_accounts.read_text()))
         sql(f"DBCC CHECKDB([{name}]) WITH NO_INFOMSGS;", name)
         report["checkdb"] = True;report["status"] = "passed"
     except Exception as error:
@@ -206,7 +223,8 @@ def main():
         (work / "result.json").write_text(json.dumps(report, indent=2) + "\n")
         print("Evidence:", work / "result.json")
     if report["status"] == "passed":
-        print("PASS backup verification, restore, two migration runs, original data fingerprints and CHECKDB.")
+        print("PASS production account check and preserved restored data." if args.production_check_only else
+              "PASS backup verification, restore, two migration runs, production accounts, data fingerprints and CHECKDB.")
         return 0
     return 1
 

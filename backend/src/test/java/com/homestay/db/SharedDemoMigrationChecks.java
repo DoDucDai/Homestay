@@ -2,6 +2,7 @@ package com.homestay.db;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.homestay.HourlyPricingStartup;
+import com.homestay.security.SecurityConfig;
 import java.nio.file.*;
 import java.sql.*;
 import java.util.*;
@@ -100,7 +101,16 @@ public final class SharedDemoMigrationChecks {
 
     public static void main(String[] args) throws Exception {
         String database = testDatabase(); // Guard before reading files or opening any connection.
-        if (args.length == 1 && args[0].equals("migrate")) {
+        if (args.length == 1 && args[0].equals("production-accounts")) {
+            try (var c = DBConnection.getConnection()) {
+                if (!database.equals(c.getCatalog())) throw new IllegalStateException("Unexpected database catalog.");
+            }
+            // Check real restored credentials using the production rule, without a production SQL connection.
+            var environment = new org.springframework.core.env.StandardEnvironment();
+            environment.setActiveProfiles("prod");
+            new SecurityConfig().checkAccountMigration(environment).run(null);
+            System.out.println("Restored accounts pass the production credential rule; no account was changed.");
+        } else if (args.length == 1 && args[0].equals("migrate")) {
             try (var c = DBConnection.getConnection()) {
                 if (!database.equals(c.getCatalog())) throw new IllegalStateException("Unexpected database catalog.");
             }
@@ -116,6 +126,6 @@ public final class SharedDemoMigrationChecks {
                 JSON.writerWithDefaultPrettyPrinter().writeValue(Path.of(args[1]).toFile(), state);
                 System.out.println("Snapshot saved: " + state.tables().size() + " tables; no row values exported.");
             }
-        } else throw new IllegalArgumentException("Use migrate or snapshot OUTPUT [BASELINE].");
+        } else throw new IllegalArgumentException("Use migrate, production-accounts or snapshot OUTPUT [BASELINE].");
     }
 }
