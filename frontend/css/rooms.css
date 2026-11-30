@@ -10,7 +10,7 @@
 .rooms-page section.card[aria-label="Tìm kiếm và lọc phòng"] { padding: 16px; margin-bottom: 20px; }
 .rooms-page .rooms-note { margin-top: 10px; padding: 0; background: transparent; line-height: 1.5; }
 .rooms-eyebrow { color: var(--color-primary); font-size: var(--font-xs); font-weight: 700; letter-spacing: .08em; }
-.rooms-toolbar { display: grid; grid-template-columns: minmax(180px, 2fr) minmax(140px, 1fr) minmax(180px, 1fr) auto; gap: var(--space-4); align-items: end; }
+.rooms-toolbar { display: grid; grid-template-columns: minmax(150px, 1.4fr) repeat(4,minmax(0,1fr)) auto; gap: var(--space-4); align-items: end; }
 .rooms-toolbar .form-field { margin: 0; }
 .rooms-note { margin-top: var(--space-4); color: var(--color-text-muted); font-size: var(--font-xs); padding: var(--space-3) var(--space-4); background: var(--color-bg); border-radius: var(--radius-sm); }
 .rooms-list h2 { font-size: var(--font-lg); margin-bottom: var(--space-1); }
@@ -29,6 +29,7 @@
 .room-tile-name { font-size: 15px; font-weight: 600; line-height: 1.35; margin-bottom: 3px; }
 .room-property-address { color:var(--color-text-muted); font-size:11px; line-height:1.6; }
 .room-tile .badge { padding: 2px 7px; font-size: 11px; line-height: 1.5; font-weight: 600; border-radius: 5px; }
+.room-tile-housekeeping { color:var(--color-text-muted); font-size:11px; line-height:1.5; }
 .room-tile-booked .badge { background: var(--color-warning-soft); color: var(--color-warning); }
 .room-tile-occupied .badge { background: var(--color-primary-soft); color: var(--color-primary-hover); }
 .room-tile-maintenance .badge { background: var(--color-neutral-soft); color: var(--color-neutral); }

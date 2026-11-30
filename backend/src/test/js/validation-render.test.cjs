@@ -20,7 +20,10 @@ function noHtml(element) {
     ]) {
         const current = env(module); let captured;
         if (method) current.context[method] = (...args) => { captured = args; };
-        current.context.renderTable([record]);
+        if (module === 'bookings') {
+            current.context.apiGet = async () => [record];
+            await current.context.loadBookingList();
+        } else current.context.renderTable([record]);
         const body = current.el(id);
         assert.ok(body.textContent.includes(payload)); noHtml(body); assert.equal(current.context.pwned, undefined);
         if (method) {

@@ -42,7 +42,8 @@
             <div class="rooms-toolbar">
                 <div class="form-field"><label for="search-input">Tìm phòng</label><input type="search" maxlength="100" id="search-input" placeholder="Nhập mã hoặc tên phòng…"></div>
                 <div class="form-field"><label for="filter-type">Loại phòng</label><select id="filter-type"><option value="">Tất cả loại</option><option>Single</option><option>Double</option><option>VIP</option><option>Family</option></select></div>
-                <div class="form-field"><label for="filter-status">Trạng thái phòng</label><select id="filter-status"><option value="">Tất cả trạng thái</option><option value="Trống">Còn trống</option><option value="Đã đặt">Đã đặt · Chưa nhận</option><option value="Đang sử dụng">Có khách đang ở</option><option>Bảo trì</option></select></div>
+                <div class="form-field"><label for="filter-status">Lịch lưu trú</label><select id="filter-status"><option value="">Tất cả</option><option value="Trống">Trống theo lịch</option><option value="Đã đặt">Đã đặt · Chưa nhận</option><option value="Đang sử dụng">Có khách đang ở</option><option>Bảo trì</option></select></div>
+                <div class="form-field"><label for="filter-housekeeping">Vệ sinh</label><select id="filter-housekeeping"><option value="">Tất cả</option></select></div>
                 <div class="form-field"><label for="filter-pricing">Giá theo giờ</label><select id="filter-pricing"><option value="">Tất cả phòng</option><option value="ready">Đã có giá giờ</option><option value="missing">Chưa có giá giờ</option></select></div>
                 <button class="btn btn-secondary" onclick="loadRooms()">Tải lại</button>
             </div>
@@ -169,6 +170,7 @@
     </form>
 </div></div>
 <!-- JS tien ich chung -->
+<script src="../js/private-workspace.js"></script>
 <script src="../js/api.js"></script>
 <script src="../js/shell.js"></script>
 <script src="../js/account.js"></script>

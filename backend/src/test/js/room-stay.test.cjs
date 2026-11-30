@@ -3,18 +3,20 @@
 const assert=require('node:assert/strict');
 const vm=require('node:vm');
 const {env,payload}=require('./frontend-test-env.cjs');
-const room={roomId:1,roomCode:'R1',roomName:payload,roomType:'Single',price:500000,hourlyPrice:70000,status:'Trống'};
+const room={roomId:1,roomCode:'R1',roomName:payload,roomType:'Single',price:500000,hourlyPrice:70000,status:'Trống',housekeepingStatus:'Dirty'};
 const customer={customerId:1,fullName:payload,phone:'0901234567'};
 const booking={bookingId:1,roomId:1,customerName:payload,billingUnit:'Hour',checkinAt:'2031-01-15T10:00',checkoutAt:'2031-01-15T11:01',status:'Confirmed'};
 let passed=0;const pass=s=>{passed++;console.log('PASS '+s);};
 function setup(rate=70000){
  const e=env('rooms');e.context.vietnamNow=()=> '2031-01-15T10:00:00';
- e.context.apiGet=async url=>url==='/rooms/1'?{...room,hourlyPrice:rate}:url==='/customers'?[customer]:url==='/bookings'?[]:[room];
+ e.context.apiGet=async url=>url==='/rooms/1'?{...room,hourlyPrice:rate}:url==='/customers'?[customer]:url.startsWith('/bookings?')?[]:[room];
  return e;
 }
 (async()=>{
  let e=setup();e.context.renderTable([room]);const tile=e.el('rooms-tbody').children[0];
- assert.equal(tile.tagName,'BUTTON');assert.ok(tile.textContent.includes(payload));assert.ok(tile.textContent.includes('Còn trống'));
+ assert.equal(tile.tagName,'BUTTON');assert.ok(tile.textContent.includes(payload));
+ assert.equal(tile.querySelector('.badge-available').textContent,'Trống theo lịch');
+ assert.equal(tile.querySelector('.room-tile-housekeeping').textContent,'Cần dọn');
  let opened;e.context.openRoomStay=r=>{opened=r;};tile.events.click();assert.equal(opened,room);
  pass('room cards are keyboard buttons, preserve hostile text and open the selected room');
  e=setup(null);await e.context.openRoomStay(room);assert.equal(e.el('stay-save').disabled,true);assert.match(e.el('stay-message').textContent,/Chưa khai báo/);
@@ -31,11 +33,11 @@ function setup(rate=70000){
  pass('uncertain booking result requires a fresh read and is never automatically repeated');
  e=setup();vm.runInContext('roomBookings='+JSON.stringify([booking]),e.context);assert.equal(e.context.roomCardStatus(room)[0],'Đã đặt · Chưa nhận phòng');
  vm.runInContext('roomBookings[0].status="CheckedIn"',e.context);assert.equal(e.context.roomCardStatus(room)[0],'Có khách đang ở');
- vm.runInContext('roomBookings[0].status="CheckedOut"',e.context);assert.equal(e.context.roomCardStatus(room)[0],'Còn trống');
+ vm.runInContext('roomBookings[0].status="CheckedOut"',e.context);assert.equal(e.context.roomCardStatus(room)[0],'Trống theo lịch');
  const p={bookingId:1,billingUnit:'Hour',checkinAt:'2031-01-15T10:00',checkoutAt:'2031-01-15T11:01',billedHours:2,pricePerHour:70000,roomTotal:140000,serviceTotal:0,grandTotal:140000,services:[]};
  assert.equal(e.context.validStayInvoice(p,1),true);assert.equal(e.context.validStayInvoice({...p,billedHours:1},1),false);assert.equal(e.context.validStayInvoice({...p,grandTotal:1},1),false);
  pass('cards distinguish booked/occupied/empty and checkout refuses inconsistent hourly amounts');
- e=setup();e.el('filter-status').value='Đã đặt';e.context.apiGet=async url=>url==='/bookings'?[{...booking,checkinAt:'2031-01-16T10:00',checkoutAt:'2031-01-16T11:00'}]:[room];
+ e=setup();e.el('filter-status').value='Đã đặt';e.context.apiGet=async url=>url.startsWith('/bookings?')?[{...booking,checkinAt:'2031-01-16T10:00',checkoutAt:'2031-01-16T11:00'}]:[room];
  await e.context.loadRooms();assert.ok(e.el('rooms-tbody').textContent.includes('Đã đặt · Chưa nhận phòng'));
  e.el('filter-status').value='Trống';await e.context.loadRooms();assert.ok(!e.el('rooms-tbody').textContent.includes('R1'));
  pass('status filtering matches future booking badges even when physical room is currently empty');

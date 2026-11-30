@@ -10,60 +10,57 @@
     <link rel="stylesheet" href="../css/landing.css">
     <link rel="stylesheet" href="../css/public-header.css">
     <link rel="stylesheet" href="../css/booking-workspace.css">
+    <link rel="stylesheet" href="../css/guest-bookings.css">
     <link rel="stylesheet" href="../css/guest-payment.css">
 </head>
 <body class="public-header-page">
 <a class="skip-link" href="#main-content">Bỏ qua điều hướng</a>
-<header class="stay-header public-header guest-bookings-header">
-    <a class="stay-brand" href="landing.html" aria-label="Homestay, trang chủ">
-        <span class="stay-brand-mark"><img src="../css/images/homestay-logo.svg" alt="" width="32" height="32"></span>
-        <span>Homestay<span class="stay-brand-tag">A LITTLE TIME FOR YOURSELF</span></span>
-    </a>
-    <nav class="stay-top-nav" aria-label="Khám phá Homestay">
-        <a href="landing.html">Trang chủ</a>
-        <a href="explore.html">Khám phá phòng</a>
-        <a class="stay-booking-entry" href="reserve.html" data-booking-entry>Đặt phòng</a>
-        <a href="guest-bookings.html" aria-current="page">Đặt phòng của tôi</a>
-        <a href="policies.html">Bảo mật &amp; điều khoản</a>
-        <a href="assistant.html">Trợ lý AI</a>
-    </nav>
-    <div id="public-account" aria-busy="true" aria-label="Tài khoản"></div>
-</header>
+<header class="stay-header public-header" data-site-header></header>
 <main id="main-content" class="booking-workspace guest-bookings-workspace public-page-main" tabindex="-1">
     <div id="guest-bookings-content">
-        <h1>Đặt phòng của tôi</h1>
-        <p>Lịch ở, yêu cầu dịch vụ và lịch sử tiền của bạn, trong cùng một nơi.</p>
-        <details class="work-section">
-            <summary>Thông báo đặt phòng</summary>
-            <div id="guest-notices"></div>
+        <header class="guest-bookings-heading">
+            <div>
+                <h1>Đặt phòng của tôi</h1>
+                <p>Xem lịch lưu trú, thanh toán và dịch vụ của từng đặt phòng.</p>
+            </div>
+            <a href="reserve.html" class="btn btn-primary">Tìm phòng</a>
+        </header>
+        <details class="guest-notices-panel">
+            <summary>Thông báo đặt phòng <span id="guest-notices-count" hidden></span></summary>
+            <div id="guest-notices" aria-live="polite">Đang tải thông báo…</div>
         </details>
-        <div class="work-columns">
-            <section>
+        <div class="guest-booking-columns">
+            <section class="guest-booking-list-panel" aria-labelledby="guest-booking-list-title">
+                <h2 id="guest-booking-list-title">Danh sách đặt phòng</h2>
                 <form id="guest-booking-filter" class="work-form">
-                    <label for="guest-booking-status">Lọc đặt phòng
+                    <label for="guest-booking-status">Trạng thái
                         <select id="guest-booking-status">
                             <option value="all">Tất cả</option>
                             <option value="PendingPayment">Chờ thanh toán</option>
-                            <option value="Confirmed">Sắp tới</option>
-                            <option value="CheckedIn">Đang ở</option>
+                            <option value="Confirmed">Đã xác nhận</option>
+                            <option value="CheckedIn">Đang lưu trú</option>
                             <option value="CheckedOut">Đã hoàn tất</option>
                             <option value="Cancelled">Đã hủy</option>
                             <option value="Expired">Hết hạn giữ chỗ</option>
                             <option value="NoShow">Khách không đến</option>
                         </select>
                     </label>
-                    <button type="submit" class="btn btn-secondary">Tải danh sách</button>
+                    <button type="submit" class="btn btn-secondary">Lọc</button>
                 </form>
                 <div id="guest-booking-list" aria-live="polite"></div>
                 <button id="guest-booking-more" class="btn btn-secondary" type="button" hidden>Xem tiếp</button>
             </section>
-            <section id="guest-booking-detail" aria-live="polite">
-                <p>Chọn một đặt phòng để xem lịch ở và thanh toán.</p>
+            <section id="guest-booking-detail" aria-label="Chi tiết đặt phòng" aria-live="polite">
+                <div class="guest-booking-placeholder">
+                    <svg aria-hidden="true" width="28" height="28"><use href="../css/icons.svg#calendar"></use></svg>
+                    <h2>Chi tiết đặt phòng</h2>
+                    <p>Chọn một đặt phòng trong danh sách để xem thông tin lưu trú.</p>
+                </div>
             </section>
         </div>
     </div>
     <section id="guest-payment-view" aria-labelledby="guest-payment-title" hidden>
-        <a class="guest-payment-back" href="guest-bookings.html">← Đặt phòng của tôi</a>
+        <a id="guest-payment-back" class="guest-payment-back" href="guest-bookings.html">← Đặt phòng của tôi</a>
         <header class="guest-payment-heading">
             <h1 id="guest-payment-title">Thanh toán đặt phòng</h1>
             <p id="guest-payment-status" role="status" aria-live="polite">Đang kiểm tra đặt phòng…</p>
@@ -102,6 +99,7 @@
 </main>
 <script src="../js/private-workspace.js"></script>
 <script src="../js/api.js"></script>
+<script src="../js/public-header.js"></script>
 <script src="../js/account.js"></script>
 <script src="../js/public-page.js"></script>
 <script src="../js/payment-ledger.js"></script>

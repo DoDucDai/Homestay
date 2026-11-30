@@ -28,6 +28,7 @@ async function showFrontDesk(booking,{openCancellation=false}={}) {
                 +(data.prepaid?' (trả trước)':' (đơn tại quầy)')),
             textNode('p','Lịch nhận: '+stayTimeLabel(data.scheduledStart)+' · Lịch trả: '+stayTimeLabel(data.scheduledEnd)),
             deskLink('Kiểm tra sổ tiền','payments.html?booking='+booking.bookingId));
+        if(verification?.birthDate)panel.append(textNode('p','Ngày sinh đã đối chiếu '+formatDate(verification.birthDate)));
         if (data.status!=='Confirmed') return;
         if (data.housekeeping!=='Ready') panel.append(deskLink('Kiểm tra tình trạng dọn phòng','#operations-rooms'));
         const now=Date.parse(data.observedAt),early=now<Date.parse(data.scheduledStart),late=now>=Date.parse(data.scheduledEnd);
@@ -74,6 +75,20 @@ async function showFrontDesk(booking,{openCancellation=false}={}) {
         search.addEventListener('input',()=>lookup());
         more.addEventListener('click',()=>lookup(true));
         form.append(deskLink('Tạo hồ sơ khách mới','customers.html?arrival='+booking.bookingId));
+        const birth=workField(form,'Ngày sinh người ở','birthDate','date',data.customerBirthDate||'');
+        birth.min='1900-01-01';birth.max=vietnamToday();
+        let birthRequest=0;
+        birth.addEventListener('input',()=>birthRequest++);
+        select.addEventListener('change',async()=>{
+            const request=++birthRequest;
+            const id=Number(select.value);
+            birth.value='';
+            if(!id)return;
+            try {
+                const customer=await apiGet('/customers/'+id);
+                if(request===birthRequest && panel.isConnected)birth.value=customer.birthDate||'';
+            } catch(error) { if(request===birthRequest && panel.isConnected)lookupStatus.textContent=error.message; }
+        });
         const guests=workField(form,'Số người ở','guests','number',data.guests||1);
         guests.min=1; guests.max=20; guests.required=true;
         guests.readOnly=!!data.bookerId && data.guests!=null;
@@ -91,7 +106,7 @@ async function showFrontDesk(booking,{openCancellation=false}={}) {
         form.addEventListener('submit',async e=>{
             e.preventDefault(); save.disabled=true;
             try {
-                await apiPost(path+'/arrival',{customerId:Number(select.value),guests:Number(guests.value),expectedRevision:data.revision,verified:verified.checked,...(reason.required?{guestCountReason:reason.value}:{})});
+                await apiPost(path+'/arrival',{customerId:Number(select.value),guests:Number(guests.value),expectedRevision:data.revision,verified:verified.checked,birthDate:birth.value,...(reason.required?{guestCountReason:reason.value}:{})});
                 await loadOperations(); await showFrontDesk(booking);
             } catch(error){message.textContent=error.message; save.disabled=false;}
         });

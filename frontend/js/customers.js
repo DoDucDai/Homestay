@@ -22,9 +22,6 @@ let customersExportReady = false;
 
 document.addEventListener('DOMContentLoaded', async () => {
     if (!await checkLogin()) return;
-    if(new URLSearchParams(window.location.search).get('workspace')!=='admin'){
-        const title=document.querySelector('.customers-heading h1');if(title)title.textContent='Khách hàng';
-    }
     const booking=Number(new URLSearchParams(location.search).get('arrival'));
     if(Number.isSafeInteger(booking)&&booking>0){
         const link=textNode('a','Quay lại xác nhận người ở · BK'+booking,'btn btn-secondary');
@@ -118,7 +115,7 @@ function customerDetailLink(value,customer,className='') {
 function openCustomerDetails(customer) {
     document.getElementById('customer-details-title').textContent='Hồ sơ KH'+customer.customerId;
     const fields=document.getElementById('customer-details-fields');fields.replaceChildren();
-    for(const [label,value] of [['Họ và tên',customer.fullName],['Loại giấy tờ',customer.documentType],['Số giấy tờ',customer.cccd],['Số điện thoại',customer.phone],['Email',customer.email],['Địa chỉ',customer.address]]) {
+    for(const [label,value] of [['Họ và tên',customer.fullName],['Ngày sinh',customer.birthDate?formatDate(customer.birthDate):''],['Loại giấy tờ',customer.documentType],['Số giấy tờ',customer.cccd],['Số điện thoại',customer.phone],['Email',customer.email],['Địa chỉ',customer.address]]) {
         const field=textNode('div','');field.append(textNode('dt',label),textNode('dd',value||'Chưa cập nhật'));fields.append(field);
     }
     document.getElementById('customer-details-warning').textContent=(customer.validationWarnings||[]).join(' ');
@@ -139,6 +136,8 @@ function openAddModal() {
     document.getElementById('customer-phone').value = '';
     document.getElementById('customer-email').value = '';
     document.getElementById('customer-address').value = '';
+    document.getElementById('customer-birth-date').value = '';
+    document.getElementById('customer-birth-date').max = vietnamToday();
     
     openModal('customer-modal');
 }
@@ -159,6 +158,8 @@ function openEditModal(customer) {
     document.getElementById('customer-phone').value = customer.phone;
     document.getElementById('customer-email').value = customer.email || '';
     document.getElementById('customer-address').value = customer.address || '';
+    document.getElementById('customer-birth-date').value = customer.birthDate || '';
+    document.getElementById('customer-birth-date').max = vietnamToday();
     
     openModal('customer-modal');
 }
@@ -166,7 +167,7 @@ function openEditModal(customer) {
 // NOTE FRONTEND: Xóa lỗi và đánh dấu aria-invalid cũ trước một lần kiểm tra form mới.
 function clearCustomerErrors() {
     document.getElementById('customer-form-error').hidden = true;
-    ['name','document-type','cccd','phone','email','address'].forEach(key => {
+    ['name','document-type','cccd','phone','email','address','birth-date'].forEach(key => {
         document.getElementById('customer-'+key).setAttribute('aria-invalid','false');
         document.getElementById('customer-'+key+'-error').hidden = true;
     });
@@ -186,6 +187,7 @@ async function saveCustomer() {
     const emailValue = document.getElementById('customer-email').value;
     const email = editingCustomer && emailValue === editingCustomer.email ? emailValue : emailValue.trim();
     const address = document.getElementById('customer-address').value.trim();
+    const birthDate = document.getElementById('customer-birth-date').value;
     
     // Retain the existing exceptions for unchanged legacy document/contact data.
     const unchangedDocument = editingCustomer && editingCustomer.documentType === documentType && editingCustomer.cccd === cccd;
@@ -217,6 +219,9 @@ async function saveCustomer() {
         if ((!editingCustomer || (editingCustomer.email || '') !== email) && email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error('Email không hợp lệ.');
     });
     field('address',() => validText(address,'Địa chỉ',200,false));
+    field('birth-date',() => {
+        if(birthDate && (birthDate<'1900-01-01' || birthDate>vietnamToday()))throw new Error('Ngày sinh phải từ năm 1900 đến hôm nay.');
+    });
     if (firstInvalid) {
         firstInvalid.focus(); return;
     }
@@ -227,7 +232,8 @@ async function saveCustomer() {
         documentType,
         phone, 
         email, 
-        address
+        address,
+        birthDate
     };
     
     try {

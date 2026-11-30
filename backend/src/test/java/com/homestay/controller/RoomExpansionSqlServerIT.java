@@ -20,7 +20,7 @@ public final class RoomExpansionSqlServerIT {
                 s.execute("CREATE DATABASE ["+db+"]");s.execute("USE ["+db+"]");
                 String schema=Files.readString(Path.of("../database/schema.sql"));
                 for(String batch:schema.substring(schema.indexOf("CREATE TABLE Users")).split("(?im)^\\s*GO\\s*$"))if(!batch.isBlank())s.execute(batch);
-                var child=new ProcessBuilder(Path.of(System.getProperty("java.home"),"bin","java.exe").toString(),"-cp",System.getProperty("java.class.path"),RoomExpansionSqlServerIT.class.getName(),"--child");
+                var child=new ProcessBuilder(Path.of(System.getProperty("java.home"),"bin",System.getProperty("os.name").startsWith("Windows")?"java.exe":"java").toString(),"-cp",System.getProperty("java.class.path"),RoomExpansionSqlServerIT.class.getName(),"--child");
                 child.environment().put("DB_NAME",db);child.inheritIO();var process=child.start();
                 if(!process.waitFor(120,TimeUnit.SECONDS)){process.destroyForcibly();throw new AssertionError("Expansion tests timed out");}
                 require(process.exitValue()==0,"Expansion integration failed");

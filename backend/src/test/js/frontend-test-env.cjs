@@ -20,6 +20,9 @@ class Element {
     replaceChildren(...children) { this._text = ''; this.children = []; this.append(...children); }
     addEventListener(type, fn) { this.events[type] = fn; }
     querySelector(selector) {
+        if (selector === 'input[type="radio"]:checked') {
+            return this.querySelectorAll('input').find(input => input.type === 'radio' && input.checked) || null;
+        }
         const matches=node=>selector.startsWith('.') ? node.className.split(/\s+/).includes(selector.slice(1)) : node.tagName===selector.toUpperCase();
         for(const child of this.children) { if(matches(child))return child;const nested=child.querySelector(selector);if(nested)return nested; }
         return null;

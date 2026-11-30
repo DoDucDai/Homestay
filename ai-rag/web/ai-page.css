@@ -65,6 +65,9 @@
  .ai-page .ai-side>* { display:none; }
  .ai-page .ai-side #ai-new-chat { display:block; width:auto; margin-right:auto; padding:8px 12px; font-size:11px; }
  .ai-page #ai-session { display:block; max-width:140px; font-size:10px; text-align:right; }
+ .ai-page .ai-side .ai-side-links { display:flex; flex-basis:100%; align-items:center; flex-wrap:wrap; gap:4px 12px; padding:0; }
+ .ai-page .ai-side-links a { display:inline-flex; align-items:center; min-height:36px; }
+ .ai-page #ai-direct-booking { color:#293e32; font-weight:600; }
  .ai-page .ai-side { position:relative; }
  .ai-page .ai-main { flex:1; padding:0 14px max(8px,env(safe-area-inset-bottom)); }
  .ai-page .ai-chat-heading { padding:8px 0; font-size:12px; }

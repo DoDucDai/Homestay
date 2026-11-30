@@ -3,6 +3,7 @@ const {env,payload,root}=require('./frontend-test-env.cjs');
 function setup(search=''){
     const e=env('explore');e.el('room-search-mode').value='Night';e.context.window.location.search=search;e.context.window.history={replaceState:(_a,_b,url)=>e.url=url};
     vm.runInContext(fs.readFileSync(path.join(root,'guest-room-search.js'),'utf8'),e.context);
+    e.context.initReservationCalendar=(calendar, fields)=>{e.calendar={calendar,fields};};
     e.context.vietnamToday=offset=>offset?'2031-01-16':'2031-01-15';
     e.context.roomPublicRead=async url=>url.endsWith('/options')?{amenities:{wifi:'Wi-Fi',kitchen:'Khu bếp'}}:[];
     return e;
@@ -14,6 +15,7 @@ const room={roomId:1,roomCode:'Room 104',roomName:payload,roomType:'Double',pric
     const e=setup('?amenities=wifi&propertyId=2');
     e.context.window.location.pathname='/pages/reserve.html';
     await e.context.initRoomSearch(null);
+    assert.equal(e.calendar.calendar,e.el('room-search-calendar'));
     assert.equal(e.el('room-search-amenity').value,'wifi');
     assert.equal(e.el('room-search-guests').value,'2');
     e.el('explore-property').value='';e.el('explore-sort').value='code';
@@ -28,6 +30,9 @@ const room={roomId:1,roomCode:'Room 104',roomName:payload,roomType:'Double',pric
     e.el('explore-search').value=room.roomCode+' '+room.roomName;
     const first=e.context.submitRoomSearch(),second=e.context.submitRoomSearch();
     assert.equal(requests.length,2);assert.ok(requests.every(r=>r.url.startsWith('/api/public/rooms/search?')));
+    assert.match(e.el('room-search-status').textContent,/Đang kiểm tra/);
+    assert.equal(e.el('explore-grid').textContent,'');
+    assert.equal(e.el('room-search-submit').disabled,true);
     assert.equal(new URLSearchParams(requests[1].url.split('?')[1]).get('q'),room.roomCode+' '+room.roomName);
     requests[1].resolve({success:true,rooms:[room],offset:0,hasMore:true,totalMatches:25,checkedAt:'2031-01-15T10:00:00+07:00'});await second;
     requests[0].resolve({success:true,rooms:[],offset:0,hasMore:false,totalMatches:0,checkedAt:'2031-01-15T10:00:00+07:00'});await first;

@@ -54,7 +54,7 @@ async function loadPendingBookings() {
     tableState('checkin-tbody', 6, 'Đang tải booking chờ nhận phòng...');
     document.getElementById('checkin-result').textContent = 'Đang tải danh sách…';
     try {
-        const bookings = expectList(await apiGet('/bookings?status=Confirmed'));
+        const bookings = await apiGetBookingPages({status: 'Confirmed'});
         if (version !== checkinListVersion) return;
         renderTable(bookings);
     } catch (err) {

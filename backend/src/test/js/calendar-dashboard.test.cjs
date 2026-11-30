@@ -59,6 +59,36 @@ async function run(){
     assert.match(e.el('calendar-error').textContent,/lần đồng bộ trước/);
     console.log('PASS sync failure retains last known data with explicit warning and disables stale CSV export');
 
+    e=setup();c=e.context;
+    c.renderCalendarTypes=c.renderCalendarSummary=c.renderBookingCalendar=()=>{};
+    const requests=[];
+    c.apiGet=async endpoint=>{
+        if(endpoint==='/rooms')return [];
+        const params=new URLSearchParams(endpoint.split('?')[1]);requests.push(params);
+        return params.has('beforeId')?[{bookingId:1}]:Array.from({length:200},(_,i)=>({bookingId:201-i}));
+    };
+    await c.loadCalendarData();
+    assert.equal(requests[0].get('from'),'2026-10-31');assert.equal(requests[0].get('to'),'2026-11-10');
+    assert.equal(requests[0].get('includeActive'),'true');assert.equal(requests[1].get('beforeId'),'2');
+    assert.equal(vm.runInContext('bookingRows.length',c),201);
+    console.log('PASS calendar requests the visible date range and reads all pages within its scope');
+
+    e=env('bookings');c=e.context;
+    c.checkLogin=async()=>({role:'customer'});
+    vm.runInContext(fs.readFileSync(path.join(root,'operations-page.js'),'utf8'),c);
+    const boardBooking=e.el('operations-bookings'),boardRooms=e.el('operations-rooms');
+    let editing=false;
+    boardBooking.contains=()=>false;boardRooms.contains=()=>false;
+    boardBooking.querySelector=()=>editing?{}:null;boardRooms.querySelector=()=>null;
+    let end='2031-01-15T12:00:00+07:00';
+    c.apiGet=async()=>({bookings:[{bookingId:1,status:'CheckedIn',scheduledEndAt:end,scheduledStartAt:'2031-01-15T09:00:00+07:00'}],rooms:[]});
+    await c.loadOperations();const before=boardBooking.textContent;
+    end='2031-01-15T15:00:00+07:00';editing=true;await c.loadOperations('',undefined,true);
+    assert.equal(boardBooking.textContent,before);
+    editing=false;await c.loadOperations('',undefined,true);
+    assert.match(boardBooking.textContent,/15:00/);assert.equal(e.el('operations-status').textContent,'Đã tải công việc.');
+    console.log('PASS operations refresh shows a new end time and preserves an open edit form');
+
     e=env('statistics');c=e.context;
     vm.runInContext(fs.readFileSync(path.join(root,'dashboard.js'),'utf8'),c);
     const data={rooms:[{roomId:1},{roomId:2}],bookings:[
@@ -72,6 +102,6 @@ async function run(){
     assert.equal(result.count,4);assert.equal(result.cancelRate,25);
     console.log('PASS reporting uses actual paid dates, excludes cancelled/hourly occupancy and deduplicates room nights');
 
-    console.log('Calendar/dashboard: 5 groups passed.');
+    console.log('Calendar/dashboard: 7 groups passed.');
 }
 run().catch(err=>{console.error(err);process.exitCode=1});

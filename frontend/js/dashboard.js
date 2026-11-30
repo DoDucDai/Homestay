@@ -43,7 +43,7 @@ async function loadDashboard(){
     try {
         const today=vietnamToday(),end=dashboardAdd(today,1),start=dashboardAdd(end,-dashboardDays),previous=dashboardAdd(start,-dashboardDays);
         const months=new Set();for(let day=previous;day<end;day=dashboardAdd(day,1))months.add(day.slice(0,7));
-        const [rooms,bookings,...reports]=await Promise.all([apiGet('/rooms'),apiGet('/bookings'),...[...months].map(month=>apiGet('/statistics/revenue?month='+Number(month.slice(5,7))+'&year='+month.slice(0,4)))]);
+        const [rooms,bookings,...reports]=await Promise.all([apiGet('/rooms'),apiGetBookingPages({from:previous,to:end,includeActive:true}),...[...months].map(month=>apiGet('/statistics/revenue?month='+Number(month.slice(5,7))+'&year='+month.slice(0,4)))]);
         if(version!==dashboardVersion)return;
         const invoices=reports.flatMap(report=>expectList(report));
         for(const p of invoices)for(const key of ['roomTotal','serviceTotal','grandTotal'])if(!Number.isSafeInteger(p[key]) || p[key]<0)throw new Error('Số liệu thanh toán không hợp lệ.');

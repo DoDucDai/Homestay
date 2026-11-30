@@ -6,6 +6,7 @@ const e=env('explore');
 const rows=[{roomId:1,roomCode:'P2',roomName:payload,roomType:'Single',price:400000,hourlyPrice:80000,description:payload},
     {roomId:2,roomCode:'P1',roomName:'Family room',roomType:'Family',price:600000,hourlyPrice:null,description:null}];
 assert.equal(e.context.filterExploreRooms(rows,'p2','','code')[0].roomId,1);
+assert.equal(e.context.filterExploreRooms(rows,'p1 family','','code')[0].roomId,2);
 assert.equal(e.context.filterExploreRooms(rows,'','Family','code')[0].roomId,2);
 assert.deepEqual(Array.from(e.context.filterExploreRooms(rows,'','','price-up'),r=>r.roomId),[1,2]);
 assert.deepEqual(rows.map(r=>r.roomId),[1,2]);

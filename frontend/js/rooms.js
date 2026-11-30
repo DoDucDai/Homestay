@@ -28,7 +28,9 @@ document.addEventListener('DOMContentLoaded', async () => {
         // Invalidate the older request immediately, before the debounce expires.
         roomsVersion++; roomSearchTimer = setTimeout(loadRooms,250);
     });
-    ['filter-type','filter-status','filter-pricing'].forEach(id => document.getElementById(id).addEventListener('change',loadRooms));
+    const housekeeping = document.getElementById('filter-housekeeping');
+    for (const [status,label] of Object.entries(housekeepingLabels)) housekeeping.append(selectOption(status,label));
+    ['filter-type','filter-status','filter-housekeeping','filter-pricing'].forEach(id => document.getElementById(id).addEventListener('change',loadRooms));
     window.addEventListener('focus',loadRooms);
     document.addEventListener('visibilitychange',() => { if (!document.hidden) loadRooms(); });
     setInterval(() => { if (!document.hidden && !stayBusy && !document.getElementById('room-stay-modal').classList.contains('show')) loadRooms(); },60000);
@@ -44,13 +46,14 @@ async function loadRooms() {
     roomGridState('Đang tải phòng...');
     document.getElementById('rooms-result').textContent = 'Đang tải phòng…';
     try {
-        const [raw,bookings] = await Promise.all([apiGet('/rooms'+(params.size ? '?'+params : '')),apiGet('/bookings')]);
+        const [raw,bookings] = await Promise.all([apiGet('/rooms'+(params.size ? '?'+params : '')),apiGetBookingPages({includeActive:true})]);
         const list = expectList(raw);
         if (version !== roomsVersion) return;
         roomBookings = expectList(bookings);
         const selected=document.getElementById('filter-status').value;
-        const statusMap={'Còn trống':'Trống','Đã đặt · Chưa nhận phòng':'Đã đặt','Có khách đang ở':'Đang sử dụng','Bảo trì':'Bảo trì'};
-        currentRooms = selected ? list.filter(r=>statusMap[roomCardStatus(r)[0]]===selected) : list;
+        const housekeeping=document.getElementById('filter-housekeeping').value;
+        currentRooms = list.filter(room => (!selected || roomCardStatus(room)[2] === selected) &&
+            (!housekeeping || roomHousekeepingStatus(room) === housekeeping));
         const pricing=document.getElementById('filter-pricing').value;
         if(pricing==='ready')currentRooms=currentRooms.filter(room=>Number(room.hourlyPrice)>0);
         if(pricing==='missing')currentRooms=currentRooms.filter(room=>!(Number(room.hourlyPrice)>0));
@@ -77,7 +80,8 @@ function exportRooms() {
     return downloadCsv('phong-'+vietnamToday()+'.csv',[
         {label:'Mã phòng',value:r=>r.roomCode,text:true},{label:'Tên phòng',value:r=>r.roomName,text:true},
         {label:'Cơ sở',value:r=>r.propertyName || '',text:true},{label:'Địa chỉ cơ sở',value:r=>r.propertyAddress || '',text:true},
-        {label:'Loại',value:r=>r.roomType},{label:'Giá đêm ngày thường (VND)',value:r=>r.price},{label:'Giá đêm cuối tuần (VND)',value:r=>r.nightlyPricing?.weekendPrice ?? ''},{label:'Đêm cuối tuần',value:r=>r.nightlyPricing?weekendDaysLabel(r.nightlyPricing.weekendDays):''},{label:'Giá giờ/giờ lẻ (VND)',value:r=>r.hourlyPrice ?? ''},{label:'Gói 2 giờ (VND)',value:r=>r.hourlyPackages?.twoHours ?? ''},{label:'Gói 4 giờ (VND)',value:r=>r.hourlyPackages?.fourHours ?? ''},{label:'Gói 8 giờ (VND)',value:r=>r.hourlyPackages?.eightHours ?? ''},{label:'Trạng thái',value:r=>roomCardStatus(r)[0]}
+        {label:'Loại',value:r=>r.roomType},{label:'Giá đêm ngày thường (VND)',value:r=>r.price},{label:'Giá đêm cuối tuần (VND)',value:r=>r.nightlyPricing?.weekendPrice ?? ''},{label:'Đêm cuối tuần',value:r=>r.nightlyPricing?weekendDaysLabel(r.nightlyPricing.weekendDays):''},{label:'Giá giờ/giờ lẻ (VND)',value:r=>r.hourlyPrice ?? ''},{label:'Gói 2 giờ (VND)',value:r=>r.hourlyPackages?.twoHours ?? ''},{label:'Gói 4 giờ (VND)',value:r=>r.hourlyPackages?.fourHours ?? ''},{label:'Gói 8 giờ (VND)',value:r=>r.hourlyPackages?.eightHours ?? ''},
+        {label:'Lịch lưu trú',value:r=>roomCardStatus(r)[0]},{label:'Vệ sinh',value:roomHousekeepingLabel}
     ],currentRooms,roomsExportReady && !roomsLoadFailed);
 }
 // NOTE FRONTEND: Đặt trạng thái đang tải/trống/lỗi cho vùng thẻ phòng.
@@ -103,13 +107,14 @@ function renderTable(rooms) {
         const [status,style]=roomCardStatus(room);
         card.className+=' room-tile-'+({'badge-available':'available','badge-booked':'booked','badge-occupied':'occupied','badge-maintenance':'maintenance'}[style] || 'available');
         card.appendChild(textNode('span',status,'badge '+style));
+        if(room.status!=='Bảo trì')card.appendChild(textNode('span',roomHousekeepingLabel(room),'room-tile-housekeeping'));
         const price=textNode('span','','room-tile-price');
         price.appendChild(textNode('strong',room.hourlyPackages ? formatMoney(room.hourlyPackages.twoHours) : room.hourlyPrice ? formatMoney(room.hourlyPrice) : 'Chưa có giá giờ',room.hourlyPrice?'':'price-unset'));
         price.appendChild(textNode('span',room.hourlyPackages ? ' / 2 giờ' : room.hourlyPrice ? ' / giờ' : ''));
         card.appendChild(price);
         card.appendChild(textNode('span',room.hourlyPackages ? hourlyPriceLabel(room) : room.hourlyPrice ? 'Nhận đặt theo khung giờ' : 'Cần nhập giá để mở đặt theo giờ','room-night-price'));
         const next=roomStayBookings(room.roomId)[0];
-        card.appendChild(textNode('span',room.status==='Bảo trì' ? 'Tạm ngừng nhận đặt phòng' : next ? next.customerName+' · '+bookingTime(next,next.status==='CheckedIn'?'checkout':'checkin') : 'Sẵn sàng cho lượt đặt mới','room-tile-guest'));
+        card.appendChild(textNode('span',room.status==='Bảo trì' ? 'Tạm ngừng nhận đặt phòng' : next ? next.customerName+' · '+bookingTime(next,next.status==='CheckedIn'?'checkout':'checkin') : 'Chưa có lượt đặt sắp tới','room-tile-guest'));
         body.appendChild(card);
     });
 }

@@ -63,6 +63,7 @@ CREATE TABLE Customers (
     phone       NVARCHAR(15)  NOT NULL,
     email       NVARCHAR(100),
     address     NVARCHAR(200),
+    birth_date  DATE NULL,
     created_at  DATETIME      DEFAULT GETDATE()
 );
 
@@ -567,6 +568,8 @@ IF COL_LENGTH('dbo.BookingCancellationTerms','posted_property_id') IS NULL
     ALTER TABLE dbo.BookingCancellationTerms ADD posted_property_id INT NULL REFERENCES dbo.Properties(property_id);
 IF COL_LENGTH('dbo.BookingArrivalProfiles','guest_count_reason') IS NULL
     ALTER TABLE dbo.BookingArrivalProfiles ADD guest_count_reason NVARCHAR(500) NULL;
+IF COL_LENGTH('dbo.BookingArrivalProfiles','birth_date') IS NULL
+    ALTER TABLE dbo.BookingArrivalProfiles ADD birth_date DATE NULL;
 IF OBJECT_ID('dbo.DeskServiceOrders','U') IS NULL
     CREATE TABLE dbo.DeskServiceOrders(
         booking_id INT NOT NULL REFERENCES dbo.Bookings(booking_id),

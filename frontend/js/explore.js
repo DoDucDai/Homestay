@@ -63,8 +63,8 @@ function exploreCardPricing(room) {
 }
 // NOTE FRONTEND: Kết hợp tìm kiếm, cơ sở, loại và thứ tự giá/mã phòng trên danh sách đã tải.
 function filterExploreRooms(rows,search,type,sort,property='') {
-    const query=search.trim().toLocaleLowerCase('vi');
-    return rows.filter(room=>(!property || room.propertyId===Number(property)) && (!type || room.roomType===type) && (!query || [room.roomCode,room.roomName,room.propertyName,room.propertyAddress].filter(Boolean).some(value=>value.toLocaleLowerCase('vi').includes(query))))
+    const query=search.trim().toLowerCase();
+    return rows.filter(room=>(!property || room.propertyId===Number(property)) && (!type || room.roomType===type) && (!query || [room.roomCode,room.roomName,room.propertyName,room.propertyAddress].join(' ').toLowerCase().includes(query)))
         .sort((a,b)=>sort==='price-up'?Number(a.estimatedRoomTotal??a.price)-Number(b.estimatedRoomTotal??b.price):sort==='price-down'?Number(b.estimatedRoomTotal??b.price)-Number(a.estimatedRoomTotal??a.price):a.roomCode.localeCompare(b.roomCode,'vi',{numeric:true}));
 }
 // NOTE FRONTEND: Dựng thẻ danh sách theo bộ lọc hiện tại, hiển thị trạng thái không có kết quả rõ ràng.
@@ -72,6 +72,7 @@ function renderExploreRooms() {
     const rows=typeof roomSearchState!=='undefined'&&roomSearchState.active?exploreRooms:filterExploreRooms(exploreRooms,document.getElementById('explore-search').value,document.getElementById('explore-type').value,document.getElementById('explore-sort').value,document.getElementById('explore-property').value);
     const grid=document.getElementById('explore-grid');grid.replaceChildren();
     document.getElementById('explore-count').textContent=typeof roomSearchCount==='function'?roomSearchCount(rows.length):rows.length+' phòng phù hợp · Xem chi tiết trước khi chọn thời gian lưu trú';
+    if(typeof roomSearchState!=='undefined'&&roomSearchState.busy)return;
     if(!rows.length) {grid.append(textNode('p',typeof roomSearchEmpty==='function'?roomSearchEmpty():'Không tìm thấy phòng phù hợp. Hãy thử từ khóa hoặc loại phòng khác.','explore-empty'));return;}
     for(const room of rows) {
         const card=textNode('article','','explore-room-card'),copy=textNode('div','','explore-room-copy');
@@ -158,19 +159,21 @@ document.addEventListener('DOMContentLoaded',async()=>{
         document.body.classList.add('reservation-page');
         document.title='Đặt phòng — Homestay';
         document.getElementById('explore-title').textContent='Đặt phòng';
-        document.querySelector('[data-booking-entry]')?.setAttribute('aria-current','page');
     }
     for(const id of ['explore-back-link','explore-error-back','guest-quote-recovery'])document.getElementById(id).href=picker;
     for(const id of ['explore-search','explore-property','explore-type','explore-sort'])document.getElementById(id).addEventListener('input',()=>{
-        if(typeof roomSearchChanged==='function')roomSearchChanged();else renderExploreRooms();
         if(id==='explore-property'){
             const selected=document.getElementById(id).value;setSelectedProperty(selected?Number(selected):null);
-            const url=new URL(window.location.href);selected?url.searchParams.set('property',selected):url.searchParams.delete('property');window.history.replaceState(null,'',url.href);
+            const url=new URL(window.location.href);
+            for(const key of ['property','propertyId','search','offset'])url.searchParams.delete(key);
+            if(selected)url.searchParams.set('propertyId',selected);
+            window.history.replaceState(null,'',url);
         }
+        if(typeof roomSearchChanged==='function')roomSearchChanged();else renderExploreRooms();
     });
     document.getElementById('explore-retry').addEventListener('click',loadExplore);
     loadExplore();
     const user=await checkLogin();
-    renderPublicAccount(document.getElementById('explore-account'),user);
+    renderPublicAccount(document.getElementById('public-account'),user);
     window.addEventListener('pageshow',event=>{if(event.persisted)window.location.reload();});
 });

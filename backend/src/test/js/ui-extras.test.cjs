@@ -65,19 +65,28 @@ const defer=()=>{let resolve;const promise=new Promise(r=>{resolve=r;});return {
  pass('DOM confirmation renders untrusted text safely, prevents overlapping prompts and supports accept/Escape cancel');
  e=env('bookings');
  const bookings=Array.from({length:45},(_,i)=>({bookingId:i+1,customerName:i===44?payload:'Nguyễn An',roomCode:'P101',status:i===44?'CheckedIn':'Confirmed'}));
- e.context.renderTable(bookings);
- e.el('pager-bookings').children[2].events.click();assert.equal(e.el('bookings-tbody').children.length,20);assert.ok(e.el('bookings-tbody').textContent.includes('BK21'));
- e.el('booking-search').value='  NGUYỄN  ';e.el('booking-status-filter').value='Confirmed';e.context.filterBookings();
- assert.ok(e.el('bookings-tbody').textContent.includes('BK1'));assert.equal(e.el('bookings-tbody').children.length,20);
- e.el('pager-bookings').children[2].events.click();assert.ok(e.el('bookings-tbody').textContent.includes('BK21'));
- e.el('booking-search').value='bk44';e.context.filterBookings();assert.equal(e.el('bookings-tbody').children.length,1);assert.ok(e.el('bookings-tbody').textContent.includes('BK44'));assert.equal(e.el('pager-bookings').hidden,true);
+ e.context.apiGet=async endpoint=>{
+     const params=new URLSearchParams(endpoint.split('?')[1]);
+     const query=params.get('q')?.toLocaleLowerCase('vi'),status=params.get('status'),before=params.get('beforeId');
+     return bookings.filter(row=>(!status || row.status===status) && (!before || row.bookingId<Number(before)) &&
+         (!query || [row.customerName,row.roomCode,'BK'+row.bookingId].some(value=>value.toLocaleLowerCase('vi').includes(query))))
+         .sort((a,b)=>b.bookingId-a.bookingId).slice(0,Number(params.get('limit')));
+ };
+ await e.context.loadBookingList();
+ await e.el('pager-bookings').children[2].events.click();assert.equal(e.el('bookings-tbody').children.length,20);assert.ok(e.el('bookings-tbody').textContent.includes('BK21'));
+ const filter=()=>{e.context.filterBookings();return e.context.loadBookingList();};
+ e.el('booking-search').value='  NGUYỄN  ';e.el('booking-status-filter').value='Confirmed';await filter();
+ assert.ok(e.el('bookings-tbody').textContent.includes('BK44'));assert.equal(e.el('bookings-tbody').children.length,20);
+ await e.el('pager-bookings').children[2].events.click();assert.ok(e.el('bookings-tbody').textContent.includes('BK21'));
+ e.el('booking-search').value='bk44';await filter();assert.equal(e.el('bookings-tbody').children.length,1);assert.ok(e.el('bookings-tbody').textContent.includes('BK44'));assert.equal(e.el('pager-bookings').hidden,true);
  pass('booking search combines case-insensitive Vietnamese name/ID/room with status and preserves pagination navigation');
- e.el('booking-search').value='<img';e.el('booking-status-filter').value='CheckedIn';e.context.filterBookings();
+ e.el('booking-search').value='<img';e.el('booking-status-filter').value='CheckedIn';await filter();
  assert.ok(e.el('bookings-tbody').textContent.includes(payload));assert.equal(e.el('bookings-tbody').children[0].children[7].children.length,0);assert.equal(e.context.pwned,undefined);
- e.el('booking-status-filter').value='Cancelled';e.context.filterBookings();assert.equal(e.el('pager-bookings').hidden,true);assert.equal(e.el('bookings-tbody').children.length,1);
+ e.el('booking-status-filter').value='Cancelled';await filter();assert.equal(e.el('pager-bookings').hidden,true);assert.equal(e.el('bookings-tbody').children.length,1);
  pass('booking filters render hostile text safely, hide cancellation for checked-in guests and handle no matches');
  const waiting=defer();e.context.apiGet=()=>waiting.promise;const loading=e.context.loadBookings();e.el('booking-search').value='BK1';e.context.filterBookings();assert.ok(e.el('bookings-tbody').textContent.includes('Đang tải'));
- waiting.resolve([]);await loading;e.context.apiGet=async()=>{throw Error('Unavailable');};await e.context.loadBookings();e.context.filterBookings();assert.ok(e.el('bookings-tbody').textContent.includes('Unavailable'));
+ waiting.resolve([]);await loading;assert.ok(e.el('bookings-tbody').textContent.includes('Đang tải'));
+ e.context.apiGet=async()=>{throw Error('Unavailable');};await filter();assert.ok(e.el('bookings-tbody').textContent.includes('Unavailable'));
  pass('booking filtering cannot restore stale rows while loading or after an API failure');
  console.log('REPORT/UX frontend: '+passed+' groups passed.');
 })().catch(error=>{console.error(error);process.exitCode=1;});

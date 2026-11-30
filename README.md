@@ -5,7 +5,7 @@ nhận/trả phòng, dịch vụ, hóa đơn, báo cáo và trợ lý Mochi.
 
 ## Cấu trúc
 
-- `backend/src/main`: Java 17, Spring Boot, JDBC và bảo mật.
+- `backend/src/main`: Java 25 LTS, Spring Boot, JDBC và bảo mật.
 - `frontend`: giao diện HTML/CSS/JavaScript, font và ảnh phòng.
 - `database`: schema, migration và truy vấn SQL Server.
 - `ai-rag`: dịch vụ Python, dữ liệu kiến thức và giao diện Mochi.
@@ -16,7 +16,11 @@ nhận/trả phòng, dịch vụ, hóa đơn, báo cáo và trợ lý Mochi.
 
 ## Chạy local
 
-Cần JDK 17, SQL Server và Python 3.10 trở lên. Node.js dùng cho kiểm thử JavaScript.
+**Ubuntu/Linux:** xem [UBUNTU.md](UBUNTU.md). Máy hiện dùng SQL Server local trong Docker,
+database `HomestayDB` được khôi phục từ backup Somee. Chạy Java và Mochi bằng
+`python3 scripts/ubuntu.py start`.
+
+Cần JDK 25, SQL Server và Python 3.10 trở lên. Node.js dùng cho kiểm thử JavaScript.
 
 1. Tạo `.env` theo `.env.example` và điền cấu hình SQL Server.
 2. Khởi tạo database mới bằng `database/schema.sql`; với database hiện có,
@@ -50,4 +54,22 @@ Thông tin chạy Mochi: [ai-rag/README.md](ai-rag/README.md).
 
 Không commit `.env`, khóa API, mật khẩu, SQLite hoặc bản sao dữ liệu cá nhân.
 
-Website chỉ có hai quyền: `admin` và `customer` (khách hàng). Khách hàng dùng chung các chức năng trước đây của nhân viên: đặt phòng, hồ sơ khách lưu trú, nhận/trả phòng, dịch vụ và thanh toán. Quản lý phòng, thống kê, xóa hồ sơ khách và quản trị AI dành cho admin. Khi backend khởi động, migration 009 chuyển tài khoản `staff`/`member` cũ sang `customer`, giữ nguyên mật khẩu và dữ liệu, đồng thời yêu cầu đăng nhập lại cho tài khoản đã đổi quyền. Không còn trang đặt phòng riêng cho member.
+## Chức năng và tài liệu
+
+Website có hai quyền `admin`, `customer`; quyền và sở hữu đơn được kiểm ở backend.
+Đã có tìm phòng giờ/đêm, báo giá, giữ chỗ, thanh toán giả lập, dịch vụ, đổi/hủy/hoàn,
+gia hạn, nhận/trả phòng, dọn phòng và chứng từ in PDF.
+
+- Bắt đầu đọc từ [bộ tài liệu chính](docs/README.md).
+- [Tổng quan hệ thống](docs/TONG_QUAN_HE_THONG.md): kiến trúc, nghiệp vụ và dữ liệu.
+- [Kiểm thử và hiện trạng](docs/KIEM_THU_VA_HIEN_TRANG.md): cách chạy, kết quả và phần còn thiếu.
+- [Demo và bảo vệ](docs/BAO_VE_THUC_TAP.md): hai kịch bản với dữ liệu mẫu.
+- [Tài liệu tham khảo](docs/TAI_LIEU_THAM_KHAO.md): danh mục nguồn cho báo cáo.
+
+Giữ chỗ và simulator mặc định tắt trong mã nguồn. Môi trường dev local bật riêng
+`HOMESTAY_GUEST_BOOKING_ENABLED=true`, `HOMESTAY_PAYMENT_SIMULATOR_ENABLED=true` và
+secret ngẫu nhiên tối thiểu 32 ký tự ở `HOMESTAY_PAYMENT_SIMULATOR_SECRET`, dùng profile
+`dev`. Chứng từ và màn hình phải ghi rõ giả lập.
+
+Tài liệu từng đợt, danh sách lỗi cũ và ảnh báo cáo đã được gom vào
+[lưu trữ](docs/luu-tru/README.md). Kết quả của một đợt cũ không thay thế kiểm thử bản hiện tại.

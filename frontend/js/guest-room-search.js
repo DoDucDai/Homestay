@@ -89,6 +89,7 @@ function roomSearchLink(room){
     return roomPickerPage()+'?'+query.toString();
 }
 function roomSearchCount(count){
+    if(roomSearchState.busy)return '';
     if(roomSearchState.dirty)return 'Cần kiểm tra lại theo lựa chọn mới';
     return roomSearchState.active&&roomSearchState.result?count+' / '+roomSearchState.result.totalMatches+' phòng phù hợp lịch':count+' phòng trong danh mục';
 }
@@ -113,6 +114,7 @@ async function submitRoomSearch(offset=0, moveFocus=false){
     try{
         const result=await roomPublicRead(path+'?'+params.toString());if(version!==roomSearchState.version)return;
         if(result.success!==true)throw Error(result.message||'Chưa kiểm tra được phòng.');
+        roomSearchState.busy=false;
         roomSearchState.dirty=false;
         if(roomSearchState.detail){
             const room=result.room;if(!room||room.roomId!==roomSearchState.detail.roomId||!room.availability)throw Error('Kết quả phòng không hợp lệ.');
@@ -143,6 +145,7 @@ async function submitRoomSearch(offset=0, moveFocus=false){
         }
     }catch(error){
         if(version!==roomSearchState.version)return;
+        roomSearchState.busy=false;
         roomSearchState.dirty=true;
         if(!roomSearchState.detail){exploreRooms=[];renderExploreRooms();}
         else document.getElementById('explore-detail-availability').textContent='Chưa kiểm tra được khả dụng. Hãy thử lại.';
@@ -171,7 +174,13 @@ async function initRoomSearch(detail){
     for(const [key,id] of [['propertyId','explore-property'],['type','explore-type'],['q','explore-search'],['sort','explore-sort']])if(saved.has(key))document.getElementById(id).value=saved.get(key);
     roomSearchState.preparing=Boolean(detail);
     const initialVersion=roomSearchState.version;bindRoomSearch(detail);searchMode();showRoomSearchChoice();searchControls();
-    if(typeof initReservationCalendar==='function')initReservationCalendar();
+    if(roomPickerPage()==='reserve.html'){
+        initReservationCalendar(searchEl('calendar'),{
+            checkin:searchEl('checkin-date'),checkout:searchEl('checkout-date'),mode:searchEl('mode'),now:searchEl('now'),
+            startTime:searchEl('start'),endTime:searchEl('end'),
+            onChange(){updateCheckoutMinimum();roomSearchChanged();}
+        });
+    }
     try{
         const [options,properties]=await Promise.all([roomPublicRead('/api/public/rooms/options'),roomPublicRead('/api/public/properties')]);
         if(options.amenities){roomSearchAmenities=options.amenities;const select=searchEl('amenity'),chosen=roomSearchState.version!==initialVersion?select.value:saved.get('amenities')||select.value;select.replaceChildren(selectOption('','Chưa chọn'));for(const [code,label]of Object.entries(options.amenities))select.append(selectOption(code,label));select.value=chosen;}
@@ -186,6 +195,7 @@ async function initRoomSearch(detail){
     }
     const autoSearch=saved.get('search')==='1'&&roomSearchState.version===initialVersion;
     if(autoSearch)await submitRoomSearch(Number(saved.get('offset')||0));
+    else if(!detail&&!roomSearchState.active)renderExploreRooms();
     roomSearchState.preparing=false;searchControls();
     const restoredVersion=initialVersion+(autoSearch?1:0);
     if(detail&&saved.get('quote')&&roomSearchState.version===restoredVersion&&typeof restoreGuestQuote==='function')await restoreGuestQuote(saved.get('quote'));

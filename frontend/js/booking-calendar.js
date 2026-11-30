@@ -3,6 +3,7 @@
 // The calendar uses server-owned bookings; no business state is stored in the browser.
 let calendarRooms = [], calendarMode = 'hours', calendarStart = vietnamToday();
 let calendarType = '', calendarAttention = '', calendarReady = false, calendarLoading = null;
+let calendarLoadingRange = '', calendarLoadedRange = '';
 let calendarFingerprint = '', calendarDetailId = null, calendarDetailBusy = false;
 let calendarTimer = null, calendarWantedRoom = null, calendarWantedDate = null;
 let calendarPreferredHour=null;
@@ -42,6 +43,7 @@ function setCalendarAttention(value) {
     calendarAttention=calendarAttention===value?'':value;
     if(value) {calendarStart=vietnamToday();document.getElementById('calendar-date').value=calendarStart;}
     renderCalendarSummary();renderBookingCalendar();
+    loadCalendarData();
 }
 // NOTE FRONTEND: Tổng hợp các chỉ số và nhóm công việc nhanh từ tập phòng/lượt đặt hiện có.
 function renderCalendarSummary() {
@@ -119,13 +121,13 @@ function setCalendarMode(mode) {
     for(const [id,value] of [['view-days','days'],['view-hours','hours']]) {
         const button=document.getElementById(id);button.classList.toggle('active',value===mode);button.setAttribute('aria-pressed',String(value===mode));
     }
-    renderBookingCalendar();scrollCalendarToNow();
+    renderBookingCalendar();loadCalendarData().then(scrollCalendarToNow);
 }
 // NOTE FRONTEND: Dịch khoảng thời gian đang xem về trước/sau hoặc trở lại hiện tại.
 function moveCalendar(direction) {
     calendarPreferredHour=null;
     calendarStart=direction?calendarDateAdd(calendarStart,direction*(calendarMode==='days'?7:1)):vietnamToday();
-    document.getElementById('calendar-date').value=calendarStart;renderBookingCalendar();scrollCalendarToNow();
+    document.getElementById('calendar-date').value=calendarStart;renderBookingCalendar();loadCalendarData().then(scrollCalendarToNow);
 }
 // NOTE FRONTEND: Bật/tắt vùng lịch mở rộng để có thêm không gian xem, không đổi dữ liệu booking.
 function toggleCalendarExpand(){
@@ -218,23 +220,34 @@ function renderBookingCalendar() {
 }
 // NOTE FRONTEND: Tải phòng/booking, chống dùng phản hồi cũ và cập nhật đồng bộ lịch, bảng cùng trạng thái đang tải.
 async function loadCalendarData(force=false) {
-    if(calendarLoading) {await calendarLoading;if(force)return loadCalendarData();return;}
+    const from=calendarStart,to=calendarDateAdd(from,calendarMode==='days'?10:1);
+    const range=from+'|'+to;
+    if(calendarLoadedRange!==range)document.getElementById('calendar-export').disabled=true;
+    if(calendarLoading) {
+        const startedRange=calendarLoadingRange;
+        await calendarLoading;
+        if(force || range!==startedRange)return loadCalendarData();
+        return;
+    }
+    calendarLoadingRange=range;
     const task=(async()=>{
         const sync=document.getElementById('calendar-sync');
         try {
-            const [rooms,bookings]=await Promise.all([apiGet('/rooms'),apiGet('/bookings')]);
-            const nextRooms=expectList(rooms),nextBookings=expectList(bookings);
-            const fingerprint=JSON.stringify([vietnamToday(),nextRooms,nextBookings]);
-            calendarRooms=nextRooms;bookingRows=nextBookings;calendarReady=true;bookingTableReady=true;
+            const [rooms,bookings]=await Promise.all([apiGet('/rooms'),apiGetBookingPages({from,to,includeActive:true})]);
+            if(calendarStart!==from || calendarDateAdd(from,calendarMode==='days'?10:1)!==to)return;
+            const nextRooms=expectList(rooms);
+            const fingerprint=JSON.stringify([range,vietnamToday(),nextRooms,bookings]);
+            calendarRooms=nextRooms;bookingRows=bookings;calendarReady=true;calendarLoadedRange=range;
             const error=document.getElementById('calendar-error');error.hidden=true;
             sync.className='sync-status';sync.textContent='Đã đồng bộ · '+vietnamNow().slice(11,19);
             document.getElementById('calendar-export').disabled=false;
             if(fingerprint!==calendarFingerprint) {
-                calendarFingerprint=fingerprint;renderCalendarTypes();renderCalendarSummary();filterBookings();
+                calendarFingerprint=fingerprint;renderCalendarTypes();renderCalendarSummary();renderBookingCalendar();
                 if(calendarDetailId && !calendarDetailBusy)renderBookingDetail();
                 if(calendarRoomId)renderCalendarRoom();
             }
         } catch(err) {
+            if(calendarStart!==from || calendarDateAdd(from,calendarMode==='days'?10:1)!==to)return;
             sync.className='sync-status offline';sync.textContent='Chưa đồng bộ · Thử lại';
             const error=document.getElementById('calendar-error');error.hidden=false;
             error.textContent=(calendarReady?'Đang hiển thị dữ liệu lần đồng bộ trước. ':'')+(err.message || 'Không kết nối được máy chủ.')+' Lịch sẽ tự thử lại.';
@@ -254,7 +267,7 @@ function initializeBookingCalendar() {
     if(['Single','Double','VIP','Family'].includes(type))calendarType=type;
     document.getElementById('calendar-date').value=calendarStart;
     document.getElementById('calendar-date').addEventListener('change',event=>{
-        if(/^\d{4}-\d{2}-\d{2}$/.test(event.target.value)){calendarPreferredHour=null;calendarStart=event.target.value;renderBookingCalendar();scrollCalendarToNow();}
+        if(/^\d{4}-\d{2}-\d{2}$/.test(event.target.value)){calendarPreferredHour=null;calendarStart=event.target.value;renderBookingCalendar();loadCalendarData().then(scrollCalendarToNow);}
     });
     renderCalendarSummary();renderBookingCalendar();
     loadCalendarData().then(()=>scrollCalendarToNow());
@@ -276,7 +289,12 @@ function scrollCalendarToNow(){
 // NOTE FRONTEND: Lên lịch tải lại dữ liệu khi trang có thể cập nhật để lịch theo kịp thay đổi từ người khác.
 function startCalendarPolling(){
     clearInterval(calendarTimer);
-    calendarTimer=setInterval(()=>{if(!document.hidden && !bookingSubmitting && !calendarDetailBusy)loadCalendarData();},5000);
+    calendarTimer=setInterval(()=>{
+        if(!document.hidden && !bookingSubmitting && !calendarDetailBusy) {
+            loadCalendarData();
+            loadBookingList(true);
+        }
+    },5000);
 }
 // NOTE FRONTEND: Đi từ hàng lịch sang phòng tương ứng để xem hoặc thao tác lưu trú.
 function openCalendarRoom(room) {
@@ -343,15 +361,9 @@ async function startCalendarBooking(room,date,hour=null) {
     if(date<vietnamToday()){showAlert('Chọn ngày hiện tại hoặc tương lai để đặt phòng.','error');return;}
     if(calendarMode==='hours') {await openHourlyBooking(room,date,hour);return;}
     calendarWantedRoom=room.roomId;calendarWantedDate=date;
-    await openAddModal();
+    await openAddModal({checkinDate:date,checkoutDate:calendarDateAdd(date,1),roomId:String(room.roomId)});
     if(!bookingModalOpen)return;
-    if(date!==vietnamToday()) {
-        document.getElementById('booking-checkin-date').value=date;
-        document.getElementById('booking-checkout-date').value=calendarDateAdd(date,1);
-        await refreshAvailableRooms(true);
-    }
-    if(bookingRooms.has(room.roomId)){document.getElementById('booking-room').value=String(room.roomId);calculateEstimate();updateBookingControls();}
-    else document.getElementById('booking-room-status').textContent='Phòng '+room.roomCode+' không còn trống cho toàn bộ khoảng ngày này. Chọn khoảng khác hoặc phòng khác.';
+    if(!bookingRooms.has(room.roomId))document.getElementById('booking-room-status').textContent='Phòng '+room.roomCode+' không còn trống cho toàn bộ khoảng ngày này. Chọn khoảng khác hoặc phòng khác.';
 }
 // NOTE FRONTEND: Đóng chi tiết và xóa ID đang xem để dữ liệu cũ không giữ trạng thái chọn.
 function closeBookingDetail() {
@@ -435,6 +447,7 @@ function renderBookingDetail() {
         actions.append(calendarCancellationAction(b,'Hủy giữ chỗ'));
     }
     if(b.status==='CheckedIn') {
+        content.append(textNode('p','Khách đã nhận phòng. Dùng luồng trả phòng để xử lý trả sớm và đối soát tiền.','detail-notice'));
         const link=textNode('a','Dịch vụ & thanh toán trả phòng','btn btn-primary');link.href='checkout.html?bookingId='+b.bookingId;actions.append(link);
     }
     if(b.status==='CheckedOut')actions.append(actionButton('Xem hóa đơn đã thu','btn btn-primary',async()=>{
@@ -480,18 +493,28 @@ let hourlyCustomers=[],hourlyRooms=[];
 function closeHourlyBooking(){
     if(hourlyBookingBusy)return;
     hourlyBookingOpen=false;hourlyBookingVersion++;document.getElementById('hourly-booking-modal').classList.remove('show');
+    clearBookingDraft();
+}
+function syncHourlyTimeFields(){
+    const immediate=document.getElementById('hourly-now').checked;
+    document.getElementById('hourly-start').disabled=immediate;
+    document.getElementById('hourly-end').disabled=immediate;
+    document.getElementById('hourly-duration-group').hidden=!immediate;
 }
 // NOTE FRONTEND: Tải khách/phòng cho form giờ và điền thời gian từ lựa chọn trên lịch.
-async function openHourlyBooking(room=null,date=vietnamToday(),hour=null){
+async function openHourlyBooking(room=null,date=vietnamToday(),hour=null,draft={}){
     hourlyBookingOpen=true;hourlyBookingReady=false;const version=++hourlyBookingVersion;
     const now=vietnamNow().slice(0,16);
-    document.getElementById('hourly-now').checked=false;document.getElementById('hourly-duration').value='120';
-    document.getElementById('hourly-start').disabled=false;document.getElementById('hourly-end').disabled=false;
-    document.getElementById('hourly-duration-group').hidden=true;
+    document.getElementById('hourly-now').checked=Boolean(draft.immediate);
+    document.getElementById('hourly-duration').value=draft.duration??'120';
+    syncHourlyTimeFields();
     const start=hour!==null?date+'T'+String(hour).padStart(2,'0')+':00':date===vietnamToday()?now:date+'T14:00';
-    document.getElementById('hourly-start').value=start;document.getElementById('hourly-start').min=now;
-    document.getElementById('hourly-end').value=new Date(calendarTime(start)+9*3600000).toISOString().slice(0,16); // +2 hours in Vietnam.
-    document.getElementById('hourly-note').value='';
+    document.getElementById('hourly-start').value=draft.start??start;document.getElementById('hourly-start').min=now;
+    document.getElementById('hourly-end').value=draft.end??new Date(calendarTime(start)+9*3600000).toISOString().slice(0,16); // +2 hours in Vietnam.
+    document.getElementById('hourly-note').value=draft.note??'';
+    document.getElementById('hourly-customer-search').value='';
+    document.getElementById('hourly-add-customer').disabled=true;
+    document.getElementById('hourly-customer-search').disabled=true;
     document.getElementById('hourly-customer').replaceChildren(selectOption('','Đang tải khách hàng…'));
     document.getElementById('hourly-room').replaceChildren(selectOption('','Đang tải phòng…'));
     document.getElementById('hourly-status').textContent='Đang tải dữ liệu…';document.getElementById('hourly-save').disabled=true;
@@ -503,11 +526,14 @@ async function openHourlyBooking(room=null,date=vietnamToday(),hour=null){
         hourlyCustomers=expectList(customers);
         const select=document.getElementById('hourly-room');select.replaceChildren(selectOption('','Chọn phòng có giá giờ'));
         hourlyRooms.forEach(r=>select.append(selectOption(r.roomId,r.roomCode+' · '+r.roomName+' · '+hourlyPriceLabel(r))));
-        const customer=document.getElementById('hourly-customer');customer.replaceChildren(selectOption('','Chọn khách hàng'));
-        hourlyCustomers.forEach(c=>customer.append(selectOption(c.customerId,c.fullName+' · '+c.phone)));
-        if(room && hourlyRooms.some(r=>r.roomId===room.roomId))select.value=String(room.roomId);
+        renderBookingCustomerOptions('hourly',hourlyCustomers,draft.customerId);
+        const wantedRoom=Number(draft.roomId??room?.roomId);
+        if(hourlyRooms.some(r=>r.roomId===wantedRoom))select.value=String(wantedRoom);
+        document.getElementById('hourly-add-customer').disabled=false;
+        document.getElementById('hourly-customer-search').disabled=false;
         hourlyBookingReady=true;document.getElementById('hourly-status').textContent=hourlyRooms.length?'Giờ Việt Nam · Làm tròn lên mỗi giờ. Phòng có giá gói: tối thiểu 2 giờ, tự chọn gói có tổng tiền thấp nhất. Máy chủ kiểm tra trùng lịch khi xác nhận.':'Chưa có phòng đang hoạt động được khai báo giá giờ. Quản trị viên có thể nhập giá tại Quản lý phòng.';
         updateHourlyEstimate();
+        rememberBookingDraft('hourly');
     }catch(err){if(version===hourlyBookingVersion)document.getElementById('hourly-status').textContent=err.message+' Đóng và mở lại để thử.';}
 }
 // NOTE FRONTEND: Kiểm tra giờ Việt Nam, phòng, thời lượng, lịch chồng và lấy báo giá gói giờ để chuẩn bị dữ liệu gửi.
@@ -555,26 +581,32 @@ async function saveHourlyBooking(){
     try{
         const value=hourlyBookingInput();
         if(!hourlyCustomers.some(c=>c.customerId===value.customerId))throw new Error('Chọn khách hàng.');
-        payload={billingUnit:'Hour',roomId:value.room.roomId,customerId:value.customerId,checkinAt:value.start,checkoutAt:value.end,note:validText(document.getElementById('hourly-note').value,'Ghi chú',500,false)};
+        payload={billingUnit:'Hour',roomId:value.room.roomId,customerId:value.customerId,checkinAt:value.start,checkoutAt:value.end,note:validText(document.getElementById('hourly-note').value,'Ghi chú',500,false),expectedRoomTotal:value.total};
         if(value.immediate){delete payload.checkinAt;delete payload.checkoutAt;payload.startMode='Now';payload.durationMinutes=value.duration;}
     }catch(err){document.getElementById('hourly-status').textContent=err.message;return;}
     hourlyBookingBusy=true;document.querySelectorAll('#hourly-booking-modal input,#hourly-booking-modal select,#hourly-booking-modal button,#hourly-booking-modal textarea').forEach(el=>el.disabled=true);
     document.getElementById('hourly-status').textContent='Đang xác nhận đặt phòng…';
     try{
         const result=await apiPost('/bookings',payload);if(result.success!==true)throw new Error(result.message || 'Chưa xác nhận được kết quả.');
-        hourlyBookingBusy=false;closeHourlyBooking();await loadCalendarData(true);showAlert('Đã đặt phòng theo giờ BK'+result.bookingId+'.');
+        hourlyBookingBusy=false;closeHourlyBooking();await loadBookings();showAlert('Đã đặt phòng theo giờ BK'+result.bookingId+'.');
     }catch(err){
-        hourlyBookingReady=false;document.getElementById('hourly-status').textContent=err.message+' Đóng và kiểm tra lịch trước khi đặt lại.';await loadCalendarData();
+        hourlyBookingReady=false;
+        if(err.code==='QUOTE_CHANGED'){
+            await openHourlyBooking(null,vietnamToday(),null,bookingDraftFields('hourly'));
+            if(hourlyBookingReady)document.getElementById('hourly-status').textContent=err.message;
+        }
+        if(!hourlyBookingReady)document.getElementById('hourly-status').textContent=err.message+' Đóng và kiểm tra lịch trước khi đặt lại.';
+        await loadCalendarData();
     }finally{
-        hourlyBookingBusy=false;document.querySelectorAll('#hourly-booking-modal input,#hourly-booking-modal select,#hourly-booking-modal button,#hourly-booking-modal textarea').forEach(el=>el.disabled=false);updateHourlyEstimate();
+        hourlyBookingBusy=false;document.querySelectorAll('#hourly-booking-modal input,#hourly-booking-modal select,#hourly-booking-modal button,#hourly-booking-modal textarea').forEach(el=>el.disabled=false);syncHourlyTimeFields();updateHourlyEstimate();
     }
 }
 document.addEventListener('DOMContentLoaded',()=>{
     for(const id of ['hourly-now','hourly-duration'])document.getElementById(id).addEventListener('input',()=>{
-        const immediate=document.getElementById('hourly-now').checked;
-        document.getElementById('hourly-start').disabled=immediate;document.getElementById('hourly-end').disabled=immediate;
-        document.getElementById('hourly-duration-group').hidden=!immediate;updateHourlyEstimate();
+        syncHourlyTimeFields();updateHourlyEstimate();
     });
+    document.getElementById('hourly-add-customer').addEventListener('click',()=>openWalkInCustomer('hourly'));
+    document.getElementById('hourly-customer-search').addEventListener('input',()=>renderBookingCustomerOptions('hourly',hourlyCustomers));
     for(const id of ['hourly-start','hourly-end','hourly-room','hourly-customer'])document.getElementById(id).addEventListener('input',updateHourlyEstimate);
     document.addEventListener('keydown',event=>{if(event.key==='Escape' && document.body.classList.contains('calendar-expanded') && !document.querySelector('.modal-overlay.show'))toggleCalendarExpand();});
 });

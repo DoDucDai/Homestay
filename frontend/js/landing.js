@@ -3,7 +3,7 @@
 let landingLoading=false,landingReady=false,landingRefreshTimer=null;
 // NOTE FRONTEND: Đặt tài khoản đã xác thực hoặc nút đăng nhập lên header, dùng bộ dựng menu chung.
 function renderLandingAccount(user) {
-    renderPublicAccount(document.getElementById('landing-account'),user);
+    renderPublicAccount(document.getElementById('public-account'),user);
 }
 // NOTE FRONTEND: Làm mới số liệu định kỳ và tránh gửi khi trang đang ẩn.
 function startLandingRefresh(){clearInterval(landingRefreshTimer);landingRefreshTimer=setInterval(()=>{if(!document.hidden)loadLandingRooms();},30000);}
@@ -34,25 +34,23 @@ document.addEventListener('DOMContentLoaded',async()=>{
         ['Single','Double','VIP','Family'].forEach(type=>roomType.append(selectOption(type,type)));
         document.querySelectorAll('a[href]').forEach(link=>{
             const target=new URL(link.href,window.location.href);
-            if(target.origin===window.location.origin && target.pathname.startsWith('/pages/') && !['/pages/landing.html','/pages/explore.html','/pages/reserve.html','/pages/login.html','/pages/policies.html','/pages/assistant.html'].includes(target.pathname))
+            if(target.origin===window.location.origin && target.pathname.startsWith('/pages/') && !['/pages/landing.html','/pages/explore.html','/pages/reserve.html','/pages/login.html','/pages/policies.html','/pages/assistant.html','/pages/support.html'].includes(target.pathname))
                 link.href='login.html?next='+encodeURIComponent(target.pathname+target.search+target.hash);
         });
     } else {
         document.getElementById('landing-greeting').textContent='Chào '+(user.fullName || user.username)+' · Chúc bạn một ngày thật dễ chịu';
     }
     document.getElementById('landing-year').textContent=new Date().getFullYear();
-    const now=vietnamNow(),nextSlot=new Date(Math.ceil((Date.now()+7*3600000)/900000)*900000).toISOString();
-    document.getElementById('landing-date').value=nextSlot.slice(0,10);document.getElementById('landing-date').min=now.slice(0,10);document.getElementById('landing-time').value=nextSlot.slice(11,16);
-    document.getElementById('landing-search').addEventListener('submit',event=>{
-        event.preventDefault();const date=document.getElementById('landing-date').value,time=document.getElementById('landing-time').value,error=document.getElementById('landing-search-error');
-        if(!/^\d{4}-\d{2}-\d{2}$/.test(date) || !/^\d{2}:\d{2}$/.test(time) || date+'T'+time<vietnamNow().slice(0,16)){error.textContent='Chọn ngày và giờ hiện tại hoặc tương lai để xem lịch.';error.hidden=false;return;}
-        error.hidden=true;const params=new URLSearchParams({date,hour:time.slice(0,2),mode:'hours'});const type=document.getElementById('landing-room-type').value;if(type)params.set('type',type);
-        if(user?.role==='admin'){window.location.href='bookings.html?'+params;return;}
-        const start=date+'T'+time+'+07:00';
-        const booking=new URLSearchParams({billingUnit:'Hour',checkinAt:start,checkoutAt:new Date(Date.parse(start)+120*60000).toISOString(),guests:'2',search:'1'});
-        if(type)booking.set('type',type);
-        window.location.href='reserve.html?'+booking;
-    });
+    if(user?.role==='admin'){
+        const now=vietnamNow(),nextSlot=new Date(Math.ceil((Date.now()+7*3600000)/900000)*900000).toISOString();
+        document.getElementById('landing-date').value=nextSlot.slice(0,10);document.getElementById('landing-date').min=now.slice(0,10);document.getElementById('landing-time').value=nextSlot.slice(11,16);
+        document.getElementById('landing-search').addEventListener('submit',event=>{
+            event.preventDefault();const date=document.getElementById('landing-date').value,time=document.getElementById('landing-time').value,error=document.getElementById('landing-search-error');
+            if(!/^\d{4}-\d{2}-\d{2}$/.test(date) || !/^\d{2}:\d{2}$/.test(time) || date+'T'+time<vietnamNow().slice(0,16)){error.textContent='Chọn ngày và giờ hiện tại hoặc tương lai để xem lịch.';error.hidden=false;return;}
+            const params=new URLSearchParams({date,hour:time.slice(0,2),mode:'hours'});const type=document.getElementById('landing-room-type').value;if(type)params.set('type',type);
+            window.location.href='bookings.html?'+params;
+        });
+    }
     loadLandingRooms(); startLandingRefresh();
     window.addEventListener('pagehide',()=>clearInterval(landingRefreshTimer));
     window.addEventListener('pageshow',event=>{if(event.persisted)window.location.reload();});

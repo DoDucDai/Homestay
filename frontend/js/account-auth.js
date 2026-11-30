@@ -3,14 +3,15 @@
 'use strict';
 const customerViews={register:'register-view','forgot-password':'forgot-password-view','reset-password':'reset-password-view'};
 const requestedCustomerView=new URLSearchParams(window.location.search).get('view');
-const selectedCustomerView=customerViews[requestedCustomerView] || 'login-view';
+const selectedCustomerView=Object.hasOwn(customerViews,requestedCustomerView)?customerViews[requestedCustomerView]:'login-view';
 for(const id of ['login-view',...Object.values(customerViews)])document.getElementById(id).hidden=id!==selectedCustomerView;
 const customerTitles={register:'Đăng ký khách hàng', 'forgot-password':'Quên mật khẩu', 'reset-password':'Đặt lại mật khẩu'};
-document.title=(customerTitles[requestedCustomerView] || 'Đăng nhập')+' - Homestay';
+document.title=(Object.hasOwn(customerTitles,requestedCustomerView)?customerTitles[requestedCustomerView]:'Đăng nhập')+' - Homestay';
 document.querySelector('.login-form-panel').setAttribute('aria-labelledby',requestedCustomerView==='register'?'register-title':requestedCustomerView==='forgot-password'?'forgot-password-title':requestedCustomerView==='reset-password'?'reset-password-title':'login-title');
 document.body.classList.toggle('customer-register-page',selectedCustomerView==='register-view');
 let resetToken=new URLSearchParams((window.location.hash || '').slice(1)).get('token') || '';
 if(requestedCustomerView==='reset-password' && window.history)window.history.replaceState(null,'',window.location.pathname+window.location.search);
+for(const link of document.querySelectorAll('[data-auth-view-link]'))link.href=authPageUrl(link.getAttribute('href'));
 
 // NOTE FRONTEND: Cập nhật aria-invalid và lỗi ngay dưới trường đăng ký/khôi phục.
 function customerFieldError(id,message='') {
@@ -48,8 +49,8 @@ document.getElementById('register-form').addEventListener('submit',async event=>
         await apiPost('/auth/register',{fullName:name,phone,email,username,password});
         for(const id of ['customer-password','customer-confirm'])document.getElementById(id).value='';
         const user=await checkLogin(true);
-        customerPreviewResult('register-status','Tài khoản đã được tạo. Đang mở trang chủ...');
-        window.location.replace(user?loginDestination(user):'login.html?registered=1');
+        customerPreviewResult('register-status','Tài khoản đã được tạo. Đang chuyển trang...');
+        window.location.replace(user?loginDestination(user):authPageUrl('login.html?registered=1'));
     } catch(error) { customerPreviewResult('register-status',error.message || 'Chưa xác nhận được đăng ký. Hãy thử đăng nhập trước khi gửi lại.');registering=false;lockCustomerForm(document.getElementById('register-form'),false); }
 });
 // NOTE FRONTEND: Gửi email đến /auth/forgot-password và hiện thông báo chung của server, không suy email có tài khoản từ thông báo.
@@ -69,7 +70,7 @@ document.getElementById('reset-password-form').addEventListener('submit',async e
     if(!resetToken){customerPreviewResult('reset-status','Liên kết không hợp lệ. Vui lòng yêu cầu đặt lại mật khẩu lần nữa.');return;}
     if(!validAccountPassword(password) || password!==confirmation){customerPreviewResult('reset-status','Mật khẩu cần 6–128 ký tự, đủ chữ hoa, thường, số, ký tự đặc biệt; hai lần nhập phải khớp.');return;}
     resetting=true;lockCustomerForm(event.currentTarget,true);
-    try { await apiPost('/auth/reset-password',{token:resetToken,password});resetToken='';window.location.replace('login.html?changed=1'); }
+    try { await apiPost('/auth/reset-password',{token:resetToken,password});resetToken='';window.location.replace(authPageUrl('login.html?changed=1')); }
     catch(error) { customerPreviewResult('reset-status',error.message || 'Không thể đặt lại mật khẩu.');resetting=false;lockCustomerForm(document.getElementById('reset-password-form'),false); }
 });
 for(const id of ['customer-name','customer-phone','customer-email','customer-username','customer-password','customer-confirm','recovery-email'])document.getElementById(id).addEventListener('input',()=>{

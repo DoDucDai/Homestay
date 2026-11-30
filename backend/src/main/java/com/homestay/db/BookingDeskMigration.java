@@ -1,0 +1,21 @@
+package com.homestay.db;
+
+import java.sql.Connection;
+
+/** Additive schema changes needed by the current booking and front-desk screens. */
+public final class BookingDeskMigration {
+    private BookingDeskMigration() { }
+
+    static void migrate(Connection connection) throws Exception {
+        BookingNoShowMigration.migrate(connection);
+        AccountRegistrationMigration.runScript(connection,"/db/025_operations_read_indexes.sql");
+        AccountRegistrationMigration.runScript(connection,"/db/026_customer_birth_dates.sql");
+    }
+
+    public static void main(String[] args) throws Exception {
+        try (var connection = DBConnection.getConnection()) {
+            migrate(connection);
+        }
+        System.out.println("Booking desk schema ready.");
+    }
+}

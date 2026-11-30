@@ -112,12 +112,15 @@
         <p id="booking-date-help" class="form-help booking-date-help">Ngày trả phải sau ngày nhận. Ngày tính theo giờ Việt Nam; phòng trống được tìm theo toàn bộ khoảng lưu trú.</p>
         <h4>Khách hàng và phòng</h4>
         <div class="form-group">
+            <label for="booking-customer-search">Tìm khách theo tên hoặc số điện thoại</label>
+            <input id="booking-customer-search" type="search" maxlength="100" autocomplete="off" aria-controls="booking-customer">
             <label for="booking-customer">Khách hàng *</label>
             <select id="booking-customer" required aria-describedby="booking-customer-status">
                 <option value="">-- Chọn khách hàng --</option>
                 <!-- JS se dien vao -->
             </select>
             <p id="booking-customer-status" role="status" aria-live="polite"></p>
+            <button id="booking-add-customer" type="button" class="btn btn-secondary">Tạo hồ sơ khách mới</button>
         </div>
         <div class="form-group">
             <label for="booking-room">Phòng *</label>
@@ -159,11 +162,34 @@
         <div id="hourly-duration-group" class="form-group" hidden><label for="hourly-duration">Thời lượng (phút)</label><input id="hourly-duration" type="number" min="1" max="10080" value="120"></div>
         <div class="form-grid"><div class="form-group"><label for="hourly-start">Nhận phòng *</label><input type="datetime-local" id="hourly-start" required></div><div class="form-group"><label for="hourly-end">Trả phòng *</label><input type="datetime-local" id="hourly-end" required></div></div>
         <div class="form-group"><label for="hourly-room">Phòng *</label><select id="hourly-room" required></select></div>
-        <div class="form-group"><label for="hourly-customer">Khách hàng *</label><select id="hourly-customer" required></select><p class="form-help">Chưa có hồ sơ? Thêm khách hàng tại mục Khách hàng trước khi đặt.</p></div>
+        <div class="form-group">
+            <label for="hourly-customer-search">Tìm khách theo tên hoặc số điện thoại</label>
+            <input id="hourly-customer-search" type="search" maxlength="100" autocomplete="off" aria-controls="hourly-customer">
+            <label for="hourly-customer">Khách hàng *</label><select id="hourly-customer" required aria-describedby="hourly-customer-status"></select>
+            <p id="hourly-customer-status" role="status"></p>
+            <button id="hourly-add-customer" type="button" class="btn btn-secondary">Tạo hồ sơ khách mới</button>
+        </div>
         <div class="form-group"><label for="hourly-note">Ghi chú</label><textarea id="hourly-note" rows="2" maxlength="500"></textarea></div>
         <p id="hourly-policy" class="form-help"></p>
         <p id="hourly-estimate" class="booking-estimate"></p><p id="hourly-status" class="form-help" role="status" aria-live="polite"></p>
         <div class="modal-footer"><button type="button" data-modal-close class="btn btn-secondary" onclick="closeHourlyBooking()">Đóng</button><button id="hourly-save" type="submit" class="btn btn-primary" disabled>Xác nhận đặt theo giờ</button></div>
+    </form>
+</div></div>
+<div class="modal-overlay" id="booking-customer-modal"><div class="modal-box booking-editor">
+    <h3>Tạo hồ sơ khách mới</h3>
+    <form id="booking-customer-form">
+        <div class="form-group"><label for="walk-in-name">Họ và tên *</label><input id="walk-in-name" required maxlength="100" autocomplete="name"></div>
+        <div class="form-grid">
+            <div class="form-group"><label for="walk-in-document-type">Loại giấy tờ</label><select id="walk-in-document-type"><option value="CCCD">CCCD</option><option value="PASSPORT">Hộ chiếu</option></select></div>
+            <div class="form-group"><label for="walk-in-document">Số giấy tờ *</label><input id="walk-in-document" required maxlength="20"></div>
+            <div class="form-group"><label for="walk-in-phone">Điện thoại *</label><input id="walk-in-phone" type="tel" required pattern="0[0-9]{9}" autocomplete="tel"></div>
+            <div class="form-group"><label for="walk-in-birth-date">Ngày sinh</label><input id="walk-in-birth-date" type="date" min="1900-01-01" autocomplete="bday"></div>
+        </div>
+        <p id="walk-in-status" role="status"></p>
+        <div class="modal-footer">
+            <button type="button" id="walk-in-close" data-modal-close class="btn btn-secondary">Quay lại đặt phòng</button>
+            <button type="submit" id="walk-in-save" class="btn btn-primary">Lưu và chọn khách</button>
+        </div>
     </form>
 </div></div>
 <div class="modal-overlay booking-detail-overlay" id="booking-detail-modal"><div class="modal-box booking-detail-box">
@@ -176,6 +202,7 @@
     <div id="calendar-room-actions" class="detail-actions"></div>
 </div></div>
 <!-- JS tien ich chung -->
+<script src="../js/private-workspace.js"></script>
 <script src="../js/api.js"></script>
 <script src="../js/shell.js"></script>
 <script src="../js/account.js"></script>

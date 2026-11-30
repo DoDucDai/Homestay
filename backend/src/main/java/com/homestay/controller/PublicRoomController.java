@@ -48,6 +48,11 @@ public class PublicRoomController {
         } catch(SQLException error) { throw new ApiProblem(503,"CATALOG_UNAVAILABLE","Chưa tải được thông tin phòng. Vui lòng thử lại."); }
     }
     static Map<String,Object> room(ResultSet rs) throws SQLException {
+        Map<String,Object> row=roomFields(rs);
+        describe(row,policy(rs));
+        return row;
+    }
+    static Map<String,Object> roomFields(ResultSet rs) throws SQLException {
         Map<String,Object> row=new LinkedHashMap<>();
         row.put("roomId",rs.getInt("room_id"));row.put("roomCode",rs.getString("room_code"));
         row.put("roomName",rs.getString("room_name"));row.put("roomType",rs.getString("room_type"));
@@ -56,8 +61,14 @@ public class PublicRoomController {
         row.put("hourlyPackages",HourlyPricing.packages(rs));row.put("nightlyPricing",NightlyPricing.room(rs));
         row.put("description",rs.getString("description"));row.put("facts",RoomGuestDetails.readFacts(rs));
         row.put("acceptingGuests",!"Bảo trì".equals(rs.getString("status")));
-        row.put("photos",RoomGuestDetails.photoLibrary(rs.getString("room_code")));
-        row.put("stayPolicy",new StayPolicy.Policy(StayPolicy.VERSION,rs.getTime("night_checkin_time").toLocalTime(),rs.getTime("night_checkout_time").toLocalTime(),rs.getInt("grace_minutes"),rs.getInt("cleaning_minutes")).fields());
         return row;
+    }
+    static StayPolicy.Policy policy(ResultSet rs) throws SQLException {
+        return new StayPolicy.Policy(StayPolicy.VERSION,rs.getTime("night_checkin_time").toLocalTime(),
+            rs.getTime("night_checkout_time").toLocalTime(),rs.getInt("grace_minutes"),rs.getInt("cleaning_minutes"));
+    }
+    static void describe(Map<String,Object> room,StayPolicy.Policy policy) {
+        room.put("photos",RoomGuestDetails.photoLibrary((String)room.get("roomCode")));
+        room.put("stayPolicy",policy.fields());
     }
 }

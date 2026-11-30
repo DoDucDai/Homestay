@@ -72,6 +72,8 @@ FROM (
 
 ## 4. Kiểm tra email thật sau cấu hình
 
+Để thử trên Ubuntu local, điền `MAIL_API_KEY` và `MAIL_FROM` vào `.env` tại thư mục dự án. Đặt `MAIL_PROVIDER=brevo`, `EMAIL_VERIFICATION_ENABLED=true` và `APP_PUBLIC_URL` theo URL local đang mở, ví dụ `http://localhost:8080`. Khởi động lại bằng `python3 scripts/ubuntu.py start` để ứng dụng nạp cấu hình.
+
 1. Tạo tài khoản thử bằng email do bạn quản lý.
 2. Vào Thông tin cá nhân → Gửi mã → kiểm tra inbox/spam → nhập mã đúng.
 3. Thử đặt phòng và xác nhận booking xuất hiện trong danh sách đặt phòng chung. Hủy booking thử khi phù hợp.
@@ -82,7 +84,7 @@ Thông báo “đã gửi mã” nghĩa là nhà cung cấp đã nhận yêu c�
 
 ## 5. Khi chưa có Brevo
 
-Đăng ký/đăng nhập và đặt phòng vẫn hoạt động. Nếu `EMAIL_VERIFICATION_ENABLED=false`, không có thao tác gửi mã. Nếu bật `true` khi chưa cấu hình Brevo, gửi mã báo email tạm chưa sẵn sàng. Quên mật khẩu cần email đã xác thực và dịch vụ gửi email thật. Không có mã mặc định hoặc mã hiện trên màn hình.
+Đăng ký/đăng nhập và đặt phòng vẫn hoạt động. Nếu `EMAIL_VERIFICATION_ENABLED=false`, không có thao tác gửi mã. Khi bật `true` mà thiếu cấu hình gửi thư, trang tài khoản hiển thị trạng thái dịch vụ gửi mã chưa sẵn sàng. Quên mật khẩu cần email đã xác thực và dịch vụ gửi email thật. Không có mã mặc định hoặc mã hiện trên màn hình.
 
 Không sử dụng khóa giả để trình diễn gửi thư thành công. Kiểm thử tự động dùng `MailGateway` giả chỉ trong mã test; ứng dụng đóng gói không có API đọc mã hoặc bật xác thực giả.
 

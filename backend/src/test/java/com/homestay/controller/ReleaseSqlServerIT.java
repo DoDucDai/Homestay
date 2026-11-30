@@ -112,7 +112,7 @@ public class ReleaseSqlServerIT {
         return config;
     }
     private static ProcessBuilder process(Path jar,Path directory,int port) {
-        return new ProcessBuilder(Path.of(System.getProperty("java.home"),"bin","java.exe").toString(),"-jar",jar.toString(),"--server.port="+port)
+        return new ProcessBuilder(Path.of(System.getProperty("java.home"),"bin",System.getProperty("os.name").startsWith("Windows")?"java.exe":"java").toString(),"-jar",jar.toString(),"--server.port="+port)
                 .directory(directory.toFile()).redirectErrorStream(true).redirectOutput(directory.resolve("app.log").toFile());
     }
     @SuppressWarnings("unchecked")

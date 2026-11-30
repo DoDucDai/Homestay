@@ -39,15 +39,23 @@ function env(module,handlers={}) {
     const nodes=new Map(),events=[],calls=[],redirects=[];
     const server={customers:[guest],rooms:[room],bookings:[]};
     const el=id=>{if(!nodes.has(id)) nodes.set(id,new Element(['booking-customer','booking-room'].includes(id)?'select':id.includes('tbody')?'tbody':'div'));return nodes.get(id);};
-    const context=vm.createContext({Node:Element,console,URLSearchParams,setTimeout:()=>0,
-        sessionStorage:{removeItem(){}},window:{location:{pathname:'/pages/'+module+'.html',replace:value=>redirects.push(value)},addEventListener(){}},
+    const storage=new Map();
+    const context=vm.createContext({Node:Element,console,URLSearchParams,setTimeout:()=>0,clearTimeout(){},
+        sessionStorage:{getItem:key=>storage.get(key)??null,setItem:(key,value)=>storage.set(key,value),removeItem:key=>storage.delete(key)},window:{location:{pathname:'/pages/'+module+'.html',replace:value=>redirects.push(value)},addEventListener(){}},
         document:{getElementById:el,createElement:tag=>new Element(tag),querySelectorAll:()=>[],querySelector:()=>null,addEventListener:(name,fn)=>events.push({name,fn})},
         fetch:async()=>({ok:true,status:200,json:async()=>({success:true,user:{role:'admin'}})}),confirm:()=>true});
     vm.runInContext(fs.readFileSync(path.join(root,'js/api.js'),'utf8'),context);
     vm.runInContext(fs.readFileSync(path.join(root,'js/'+module+'.js'),'utf8'),context);
     context.askConfirmation = async message => context.confirm(message);
-    const defaultGet=endpoint=>endpoint==='/customers'?clone(server.customers):endpoint.startsWith('/bookings/available-rooms?')?clone(server.rooms)
-        :endpoint==='/bookings?status=Confirmed'?clone(server.bookings.filter(b=>b.status==='Confirmed')):clone(server.bookings);
+    const defaultGet=endpoint=>{
+        if(endpoint==='/customers')return clone(server.customers);
+        if(endpoint.startsWith('/bookings/available-rooms?'))return clone(server.rooms);
+        const params=new URLSearchParams(endpoint.split('?')[1]);
+        const status=params.get('status'),beforeId=params.get('beforeId'),search=params.get('q')?.toLowerCase();
+        return clone(server.bookings.filter(b=>(!status || b.status===status) && (!beforeId || b.bookingId<Number(beforeId)) &&
+            (!search || ['BK'+b.bookingId,b.customerName,b.roomCode].some(value=>value.toLowerCase().includes(search))))
+            .sort((a,b)=>b.bookingId-a.bookingId).slice(0,Number(params.get('limit') || 200)));
+    };
     context.apiGet=async endpoint=>{calls.push({method:'GET',endpoint});return handlers.get?handlers.get(endpoint,server,defaultGet):defaultGet(endpoint);};
     context.apiPost=async(endpoint,body)=>{calls.push({method:'POST',endpoint,body});if(handlers.post)return handlers.post(endpoint,body,server);
         server.bookings.push({...booking(10),...body});return {success:true,bookingId:10};};
@@ -126,6 +134,30 @@ const availableCalls=e=>e.calls.filter(call=>call.endpoint.startsWith('/bookings
     assert.equal(e.el('booking-save-btn').getAttribute('aria-busy'),'false');
     pass('double submission is blocked and a successful create closes/reset form and reloads bookings');
 
+    e=env('bookings');await flush();vm.runInContext("currentUser={userId:9,role:'admin'}",e.context);
+    e.server.customers=[{...guest,fullName:'Nguyễn Ánh',phone:'0901234567'},{...guest,customerId:2,fullName:'Hoàng Bình',phone:'0974321987'}];
+    await e.context.openAddModal({checkinDate:day(2),checkoutDate:day(4),roomId:'1',customerId:'2'});
+    e.el('booking-note').value='Giữ ghi chú trong tab';e.context.rememberBookingDraft('booking');
+    const draft=e.context.readBookingDraft();assert.equal(draft.roomId,'1');assert.equal(draft.customerId,'2');
+    e.context.closeBookingModal();assert.equal(e.context.readBookingDraft(),null);
+    await e.context.openAddModal(draft);
+    assert.equal(e.el('booking-note').value,'Giữ ghi chú trong tab');assert.equal(e.el('booking-room').value,'1');assert.equal(e.el('booking-customer').value,'2');
+    assert.equal(e.calls.filter(c=>c.method==='POST').length,0);
+    e.el('booking-customer-search').value='0901234';e.context.renderBookingCustomerOptions('booking',e.server.customers,'');
+    assert.ok(e.el('booking-customer').textContent.includes('Nguyễn Ánh'));assert.ok(!e.el('booking-customer').textContent.includes('Hoàng Bình'));
+    e.el('booking-customer-search').value='hoàng';e.context.renderBookingCustomerOptions('booking',e.server.customers,'');
+    assert.ok(e.el('booking-customer').textContent.includes('Hoàng Bình'));assert.ok(!e.el('booking-customer').textContent.includes('Nguyễn Ánh'));
+    pass('desk booking restores dates, room, customer and notes without posting, and customer search matches name and phone');
+
+    e=env('bookings',{post:(endpoint,body)=>{assert.equal(endpoint,'/customers');assert.equal(body.birthDate,'1988-02-29');return {success:true,customerId:7};}});
+    await e.context.openAddModal();e.el('booking-customer-form').reset=()=>{};
+    e.context.openWalkInCustomer('booking');e.el('walk-in-name').value='Khách tại quầy';e.el('walk-in-document-type').value='PASSPORT';
+    e.el('walk-in-document').value='P1234907';e.el('walk-in-phone').value='0901397521';e.el('walk-in-birth-date').value='1988-02-29';
+    await e.context.saveWalkInCustomer();
+    assert.equal(e.el('booking-customer').value,'7');assert.equal(e.el('booking-customer-modal').classes.has('show'),false);
+    assert.equal(e.el('booking-modal').classes.has('show'),true);assert.equal(e.calls.filter(c=>c.method==='POST').length,1);
+    pass('creating a walk-in profile selects it without leaving or submitting the booking');
+
     e=env('bookings',{post:async(endpoint,body,server)=>{server.rooms=[];server.bookings=[booking(20)];const error=new Error('Room just booked');error.status=409;throw error;}});
     await e.context.openAddModal();e.select();await e.context.saveBooking();
     assert.equal(e.calls.filter(c=>c.method==='POST').length,1);assert.equal(e.el('booking-room').value,'');assert.equal(e.el('booking-save-btn').disabled,true);
@@ -143,17 +175,17 @@ const availableCalls=e=>e.calls.filter(call=>call.endpoint.startsWith('/bookings
     pass('oversized notes and unrepresentable estimated totals are rejected before posting');
 
     const cancelling=defer();e=env('bookings',{put:async(endpoint,body,server)=>{const result=await cancelling.promise;server.bookings=server.bookings.map(row=>({...row,status:'Cancelled'}));return result;}});
-    e.server.bookings=['Confirmed','CheckedIn','CheckedOut','Cancelled'].map((state,i)=>booking(i+1,state));e.context.renderTable(clone(e.server.bookings));
+    e.server.bookings=['Confirmed','CheckedIn','CheckedOut','Cancelled'].map((state,i)=>booking(4-i,state));await e.context.loadBookingList();
     assert.deepEqual(e.el('bookings-tbody').children.map(row=>row.children[5].textContent),['Đã xác nhận','Đã nhận phòng','Đã trả phòng','Đã hủy']);
     assert.deepEqual(e.server.bookings.map(row=>row.status),['Confirmed','CheckedIn','CheckedOut','Cancelled']);
     assert.equal(e.el('bookings-tbody').children[0].children.at(-1).children.length,1);
     assert.ok(e.el('bookings-tbody').children.slice(1).every(row=>row.children.at(-1).children.length===0));
-    const cancel=e.context.cancelBooking(1);await e.context.cancelBooking(1);assert.equal(e.calls.filter(c=>c.method==='PUT').length,1);
+    const cancel=e.context.cancelBooking(4);await e.context.cancelBooking(4);assert.equal(e.calls.filter(c=>c.method==='PUT').length,1);
     cancelling.resolve({success:true});await cancel;assert.equal(e.el('bookings-tbody').children[0].children.at(-1).children.length,0);
     pass('only Confirmed shows cancel, double cancel sends once, and completion refreshes current status');
 
     e=env('bookings',{put:async(endpoint,body,server)=>{server.bookings=[booking(1,'CheckedIn')];const error=new Error('Already checked in');error.status=409;throw error;}});
-    e.server.bookings=[booking()];e.context.renderTable(clone(e.server.bookings));await e.context.cancelBooking(1);
+    e.server.bookings=[booking()];await e.context.loadBookingList();await e.context.cancelBooking(1);
     assert.equal(e.el('bookings-tbody').children[0].children.at(-1).children.length,0);assert.equal(e.el('alert-message').textContent,'Already checked in');
     pass('cancel conflicts preserve the server message and replace stale cancellable rows');
 
@@ -161,6 +193,18 @@ const availableCalls=e=>e.calls.filter(call=>call.endpoint.startsWith('/bookings
     const older=e.context.loadBookings(),newer=e.context.loadBookings();newList.resolve([booking(1,'Cancelled')]);await newer;oldList.resolve([booking(1)]);await older;
     assert.equal(e.el('bookings-tbody').children[0].children.at(-1).children.length,0);
     pass('out-of-order list reloads cannot restore stale cancel actions');
+
+    e=env('bookings');e.server.bookings=Array.from({length:41},(_,i)=>booking(i+1));
+    await e.context.loadBookingList();
+    const bookIds=()=>e.el('bookings-tbody').children.map(row=>row.children[0].textContent);
+    const firstPage=bookIds();assert.equal(firstPage.length,20);assert.equal(firstPage[0],'BK41');
+    await e.el('pager-bookings').children[2].click();await flush();
+    assert.equal(bookIds()[0],'BK21');assert.match(e.calls.at(-1).endpoint,/beforeId=22/);
+    await e.el('pager-bookings').children[0].click();await flush();
+    assert.deepEqual(bookIds(),firstPage);
+    e.el('booking-search').value='BK1';e.context.filterBookings();await e.context.loadBookingList();
+    assert.ok(bookIds().includes('BK1'));assert.match(e.calls.at(-1).endpoint,/q=BK1/);
+    pass('booking table pages and searches beyond the first response');
 
     e=env('checkin');e.context.renderTable([booking(1),booking(2,'Confirmed',1,3),booking(3,'Confirmed',-2,0)]);
     const table=e.el('checkin-tbody');assert.equal(table.children[0].children.length,6);

@@ -30,7 +30,7 @@ public class HourlyBookingSqlServerIT {
                 for(String batch:schema.substring(schema.indexOf("CREATE TABLE Users")).split("(?im)^\\s*GO\\s*$"))if(!batch.isBlank())s.execute(batch);
                 // Re-running migration must be harmless.
                 for(String batch:Files.readString(Path.of("../database/migrations/006_hourly_bookings.sql")).split("(?im)^\\s*GO\\s*$"))if(!batch.isBlank())s.execute(batch);
-                var child=new ProcessBuilder(Path.of(System.getProperty("java.home"),"bin","java.exe").toString(),"-cp",System.getProperty("java.class.path"),HourlyBookingSqlServerIT.class.getName(),"--child");
+                var child=new ProcessBuilder(Path.of(System.getProperty("java.home"),"bin",System.getProperty("os.name").startsWith("Windows")?"java.exe":"java").toString(),"-cp",System.getProperty("java.class.path"),HourlyBookingSqlServerIT.class.getName(),"--child");
                 child.environment().put("DB_NAME",db);child.inheritIO();var process=child.start();
                 if(!process.waitFor(120,TimeUnit.SECONDS)){process.destroyForcibly();throw new AssertionError("Hourly tests timed out");}
                 require(process.exitValue()==0,"Hourly integration failed");

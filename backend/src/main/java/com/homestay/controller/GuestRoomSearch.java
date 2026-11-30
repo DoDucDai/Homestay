@@ -14,7 +14,6 @@ import java.util.*;
 public final class GuestRoomSearch {
     private final Clock clock;
     public GuestRoomSearch(Clock clock){this.clock=clock;}
-    private record Candidate(Map<String,Object> room,StayPolicy.Policy policy,boolean maintenance){}
     private record Period(LocalDateTime start,LocalDateTime end){}
     private static final class Criteria {
         final String unit,type,query,sort;final Integer property,guests;final boolean suggestions;
@@ -66,13 +65,14 @@ public final class GuestRoomSearch {
     Map<String,Object> execute(Connection connection,Map<String,String> params,Integer requestedRoom,Clock observation,int excludeBooking) throws SQLException {
             Criteria criteria=new Criteria(params,observation);
             Integer roomId=requestedRoom==null?null:RoomCatalogMigration.resolveId(connection,requestedRoom);
-            List<Candidate> candidates=new ArrayList<>();Map<Integer,StayPolicy.Policy> properties=new LinkedHashMap<>();
+            List<Map<String,Object>> candidates=new ArrayList<>();Map<Integer,StayPolicy.Policy> properties=new LinkedHashMap<>();
             try(var statement=connection.prepareStatement(PublicRoomController.SELECT+" WHERE 1=1"+(roomId==null?"":" AND r.room_id=?")+(criteria.property==null?"":" AND r.property_id=?"))) {
                 int index=1;if(roomId!=null)statement.setInt(index++,roomId);if(criteria.property!=null)statement.setInt(index,criteria.property);
                 try(var rows=statement.executeQuery()) {while(rows.next()) {
-                    Map<String,Object> room=PublicRoomController.room(rows);
-                    var policy=new StayPolicy.Policy(StayPolicy.VERSION,rows.getTime("night_checkin_time").toLocalTime(),rows.getTime("night_checkout_time").toLocalTime(),rows.getInt("grace_minutes"),rows.getInt("cleaning_minutes"));
-                    candidates.add(new Candidate(room,policy,"Bảo trì".equals(rows.getString("status"))));properties.put(rows.getInt("property_id"),policy);
+                    Map<String,Object> room=PublicRoomController.roomFields(rows);
+                    int propertyId=(Integer)room.get("propertyId");
+                    if(!properties.containsKey(propertyId))properties.put(propertyId,PublicRoomController.policy(rows));
+                    candidates.add(room);
                 }}
             }
             if(roomId!=null && candidates.isEmpty())throw ApiErrors.notFound("Không tìm thấy phòng thuộc cơ sở đang chọn!");
@@ -86,40 +86,61 @@ public final class GuestRoomSearch {
                 }
             }
             List<Map<String,Object>> matches=new ArrayList<>();Map<String,Integer> excluded=new LinkedHashMap<>();
-            for(Candidate candidate:candidates) {
-                Map<String,Object> room=candidate.room();Map<?,?> facts=(Map<?,?>)room.get("facts");
-                Period period=criteria.period(candidate.policy());
+            String checkedAt=StayPolicy.iso(HourlyStay.now(observation));
+            long duration=criteria.hours==null?ChronoUnit.DAYS.between(criteria.nights.checkin(),criteria.nights.checkout()):criteria.hours.hours();
+            for(var room:candidates) {
+                int id=((Number)room.get("roomId")).intValue();
+                String reason=null;
+                if(!Boolean.TRUE.equals(room.get("acceptingGuests")))reason="MAINTENANCE";
+                else if(!available.contains(id))reason="UNAVAILABLE";
+                if(roomId==null && reason!=null) {
+                    excluded.merge(reason,1,Integer::sum);
+                    continue;
+                }
                 BigDecimal estimate=null;
                 if("Night".equals(criteria.unit))estimate=NightlyPricing.quote((BigDecimal)room.get("price"),(Map<String,Object>)room.get("nightlyPricing"),criteria.nights.checkin(),criteria.nights.checkout()).total();
                 else if(room.get("hourlyPrice") instanceof BigDecimal rate && rate.signum()>0)
-                    estimate=HourlyPricing.quote(rate,(Map<String,Long>)room.get("hourlyPackages"),criteria.hours.hours()).total();
-                boolean verified=Boolean.TRUE.equals(facts.get("verified"));
-                Integer capacity=(Integer)facts.get(verified?"maxGuests":"suggestedGuests");
-                String reason=null;
-                if(candidate.maintenance())reason="MAINTENANCE";
-                else if(!available.contains(((Number)room.get("roomId")).intValue()))reason="UNAVAILABLE";
-                else if(estimate==null)reason="NO_HOURLY_RATE";
-                else if(criteria.guests!=null && (capacity==null || (!verified && !criteria.suggestions)))reason="CAPACITY_UNCONFIRMED";
-                else if(criteria.guests!=null && criteria.guests>capacity)reason="CAPACITY_TOO_SMALL";
-                else if(!criteria.amenities.isEmpty() && ((!verified && !criteria.suggestions) || !((List<?>)facts.get("amenities")).containsAll(criteria.amenities)))reason="AMENITY_MISMATCH";
-                else if((criteria.min!=null && estimate.compareTo(BigDecimal.valueOf(criteria.min))<0)||(criteria.max!=null && estimate.compareTo(BigDecimal.valueOf(criteria.max))>0))reason="BUDGET_MISMATCH";
-                else if(!criteria.type.isBlank() && !criteria.type.equals(room.get("roomType")))reason="TYPE_MISMATCH";
-                else if(!criteria.query.isBlank() && !String.join(" ",String.valueOf(room.get("roomCode")),String.valueOf(room.get("roomName")),String.valueOf(room.get("propertyName")),String.valueOf(room.get("propertyAddress"))).toLowerCase(Locale.ROOT).contains(criteria.query))reason="QUERY_MISMATCH";
-                Map<String,Object> state=new LinkedHashMap<>();state.put("available",reason==null);state.put("reasonCode",reason);state.put("message",message(reason));
-                state.put("capacityConfirmed",verified);state.put("capacityBasis",verified?"confirmed":capacity==null?"unknown":"suggested");state.put("checkedAt",StayPolicy.iso(HourlyStay.now(observation)));
-                room.put("availability",state);room.put("estimatedRoomTotal",estimate);
-                room.put("selection",Map.of("billingUnit",criteria.unit,"scheduledStartAt",StayPolicy.iso(period.start()),"scheduledEndAt",StayPolicy.iso(period.end())));
-                if(criteria.hours!=null)room.put("billedHours",criteria.hours.hours());else room.put("nights",ChronoUnit.DAYS.between(criteria.nights.checkin(),criteria.nights.checkout()));
-                if(roomId!=null)return Map.of("success",true,"room",room);
-                if(reason==null)matches.add(room);else excluded.merge(reason,1,(count,increment)->count+increment);
+                    estimate=HourlyPricing.quote(rate,(Map<String,Long>)room.get("hourlyPackages"),duration).total();
+                if(reason==null) {
+                    Map<?,?> facts=(Map<?,?>)room.get("facts");
+                    boolean verified=Boolean.TRUE.equals(facts.get("verified"));
+                    Integer capacity=(Integer)facts.get(verified?"maxGuests":"suggestedGuests");
+                    if(estimate==null)reason="NO_HOURLY_RATE";
+                    else if(criteria.guests!=null && (capacity==null || (!verified && !criteria.suggestions)))reason="CAPACITY_UNCONFIRMED";
+                    else if(criteria.guests!=null && criteria.guests>capacity)reason="CAPACITY_TOO_SMALL";
+                    else if(!criteria.amenities.isEmpty() && ((!verified && !criteria.suggestions) || !((List<?>)facts.get("amenities")).containsAll(criteria.amenities)))reason="AMENITY_MISMATCH";
+                    else if((criteria.min!=null && estimate.compareTo(BigDecimal.valueOf(criteria.min))<0)||(criteria.max!=null && estimate.compareTo(BigDecimal.valueOf(criteria.max))>0))reason="BUDGET_MISMATCH";
+                    else if(!criteria.type.isBlank() && !criteria.type.equals(room.get("roomType")))reason="TYPE_MISMATCH";
+                    else if(!criteria.query.isBlank() && !String.join(" ",String.valueOf(room.get("roomCode")),String.valueOf(room.get("roomName")),String.valueOf(room.get("propertyName")),String.valueOf(room.get("propertyAddress"))).toLowerCase(Locale.ROOT).contains(criteria.query))reason="QUERY_MISMATCH";
+                }
+                room.put("estimatedRoomTotal",estimate);
+                if(roomId!=null) {
+                    describe(room,criteria,properties.get(room.get("propertyId")),checkedAt,duration,reason);
+                    return Map.of("success",true,"room",room);
+                }
+                if(reason==null)matches.add(room);else excluded.merge(reason,1,Integer::sum);
             }
             Comparator<Map<String,Object>> order=Comparator.comparing(room->String.valueOf(room.get("roomCode")));
             if(!"code".equals(criteria.sort)){order=Comparator.comparing(room->(BigDecimal)room.get("estimatedRoomTotal"));if("price-down".equals(criteria.sort))order=order.reversed();}
             matches.sort(order.thenComparingInt(room->((Number)room.get("roomId")).intValue()));
             int start=Math.min(criteria.offset,matches.size()),end=Math.min(start+criteria.limit,matches.size());
-            return Map.of("success",true,"rooms",new ArrayList<>(matches.subList(start,end)),"totalMatches",matches.size(),"offset",criteria.offset,
-                "hasMore",end<matches.size(),"excluded",excluded,"checkedAt",StayPolicy.iso(HourlyStay.now(observation)),
+            var page=new ArrayList<>(matches.subList(start,end));
+            for(var room:page)describe(room,criteria,properties.get(room.get("propertyId")),checkedAt,duration,null);
+            return Map.of("success",true,"rooms",page,"totalMatches",matches.size(),"offset",criteria.offset,
+                "hasMore",end<matches.size(),"excluded",excluded,"checkedAt",checkedAt,
                 "notice","Khả dụng và giá tạm tính tại lúc tra cứu, chưa giữ chỗ. Thông tin gợi ý từ ảnh cần cơ sở xác nhận.");
+    }
+    private static void describe(Map<String,Object> room,Criteria criteria,StayPolicy.Policy policy,String checkedAt,long duration,String reason) {
+        PublicRoomController.describe(room,policy);
+        Map<?,?> facts=(Map<?,?>)room.get("facts");
+        boolean verified=Boolean.TRUE.equals(facts.get("verified"));
+        Map<String,Object> state=new LinkedHashMap<>();
+        state.put("available",reason==null);state.put("reasonCode",reason);state.put("message",message(reason));
+        state.put("capacityConfirmed",verified);state.put("capacityBasis",verified?"confirmed":facts.get("suggestedGuests")==null?"unknown":"suggested");
+        state.put("checkedAt",checkedAt);room.put("availability",state);
+        Period period=criteria.period(policy);
+        room.put("selection",Map.of("billingUnit",criteria.unit,"scheduledStartAt",StayPolicy.iso(period.start()),"scheduledEndAt",StayPolicy.iso(period.end())));
+        room.put(criteria.hours==null?"nights":"billedHours",duration);
     }
     private static String message(String code) {
         if(code==null)return "Còn phòng theo lịch đang tìm; giá tạm tính chưa gồm dịch vụ.";

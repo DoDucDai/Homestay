@@ -22,12 +22,13 @@ for(const route of ['bookings','customers','services','checkin','checkout','room
 const admin=navigation('admin');
 for(const route of ['statistics.html','rooms.html','rag-documents.html','bookings.html'])assert.ok(admin.includes(route));
 
-for(const page of ['landing','explore','assistant','policies']) {
+for(const page of ['landing','explore','assistant','policies','guest-bookings']) {
     const html=fs.readFileSync(path.join(root,'../pages',page+'.html'),'utf8');
-    const nav=html.match(/<nav class="stay-top-nav"[\s\S]*?<\/nav>/)?.[0];
-    assert.ok(nav,'Missing public navigation: '+page);
-    assert.ok(nav.includes('href="reserve.html"'));
-    assert.ok(!nav.includes('href="support.html"'));
-    assert.ok(!/href="(?:bookings|services|customers|checkin|checkout)\.html/.test(nav));
+    assert.match(html,/<header[^>]+data-site-header\b/,'Missing public navigation host: '+page);
+    assert.ok(html.includes('src="../js/public-header.js"'));
 }
+const nav=fs.readFileSync(path.join(root,'public-header.js'),'utf8').match(/<nav class="stay-top-nav"[\s\S]*?<\/nav>/)?.[0];
+assert.ok(nav.includes('href="reserve.html"'));
+assert.ok(nav.includes('href="support.html"'));
+assert.ok(!/href="(?:bookings|services|customers|checkin|checkout)\.html/.test(nav));
 console.log('PASS customer shell hides all operational menus, admin keeps operations and public navigation uses supported destinations');
