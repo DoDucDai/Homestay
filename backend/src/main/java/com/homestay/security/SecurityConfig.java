@@ -122,7 +122,7 @@ public class SecurityConfig {
             // Ngoại lệ đọc khả dụng và danh mục dịch vụ phải đứng trước /api/bookings/**, /api/services/**.
             .authorizeHttpRequests(c -> c
                 .requestMatchers("/api/me/**","/pages/member-bookings.html").denyAll()
-                .requestMatchers(HttpMethod.GET,"/api/health").permitAll()
+                .requestMatchers(HttpMethod.GET,"/api/health","/api/health/readiness").permitAll()
                 .requestMatchers(HttpMethod.POST,"/api/simulator/callback").permitAll()
                 .requestMatchers(HttpMethod.POST,"/api/simulator/bookings/*/intents/*").hasAnyRole("ADMIN","CUSTOMER")
                 .requestMatchers("/","/pages/landing.html","/pages/explore.html","/pages/reserve.html","/pages/login.html","/pages/policies.html","/pages/support.html","/pages/assistant.html","/css/**","/js/**","/ai/**","/favicon.ico","/error").permitAll()

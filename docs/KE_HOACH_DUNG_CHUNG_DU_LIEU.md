@@ -34,8 +34,10 @@ Dev vẫn dùng `HomestayDB` trên SQL local như trước; không áp quy tắc
 database làm gián đoạn môi trường phát triển đang có.
 
 Chưa xác nhận các ca T01–T09 end-to-end, HTTPS localhost, OTP và tích hợp SQL
-của bản phát hành. `/api/health` hiện chỉ đọc trạng thái Spring; chưa phải phép
-kiểm tra SQL trực tiếp theo yêu cầu nghiệm thu.
+của bản phát hành. `/api/health` trên bản đang live vẫn chỉ đọc trạng thái Spring. Trong mã phát hành
+đã bổ sung `/api/health/readiness` kiểm tra SQL bằng SELECT 1, có cấu hình timeout
+cho kết nối và truy vấn, cache 5 giây và trả 503 chung khi database lỗi. Endpoint
+mới chưa được triển khai online hoặc kiểm tra bằng SQL thật.
 
 ## Bằng chứng trên máy
 
@@ -90,3 +92,40 @@ Docker socket và không kết nối được SQL local từ tiến trình chạ
 đọc trạng thái Docker bằng quyền cao hơn bị chính sách phê duyệt tự động từ chối
 vì phiên không cho nâng quyền thực thi. Chưa khôi phục thử, chạy SQL integration,
 push hoặc deploy bản chuẩn bị. Chrome và phiên đăng nhập các dịch vụ vẫn sử dụng được.
+
+## Bộ diễn tập khôi phục mới
+
+Đã bổ sung `scripts/rehearse_shared_demo.py` cho đúng backup Somee vừa tải.
+Chạy trong terminal trên máy có quyền Docker, từ thư mục gốc dự án:
+
+```bash
+python3 scripts/rehearse_shared_demo.py --prepare-only
+python3 scripts/rehearse_shared_demo.py
+```
+
+Lệnh đầu chỉ kiểm tra file và phạm vi, không chạy Docker hoặc SQL. Lệnh thứ hai
+chỉ chấp nhận container SQL Server Microsoft đang chạy, gắn cổng 127.0.0.1:1433.
+Chương trình xác minh backup, tạo database `HomestaySharedDemoTest_` với mã ngẫu
+nhiên, khôi phục vào đường dẫn file mới, rồi chạy đúng chuỗi migration của ứng
+dụng hai lần. Không dùng REPLACE, không kết nối database Somee hoặc HomestayDB.
+
+Trước và sau mỗi lần migration, chương trình so sánh số dòng và SHA-256 của
+tất cả cột cũ trong mọi bảng dbo gốc. Không xuất giá trị từng dòng. Cách này
+kiểm tra cả mật khẩu, trạng thái email, giá phòng và chứng từ hiện có. Sau đó
+chạy DBCC CHECKDB. Mặc định chỉ dọn database thử đã tạo; tùy chọn
+`--keep-test-database` giữ lại để điều tra. Khôi phục lỗi giữa chừng có thể để
+lại database thử chưa hoàn chỉnh; phải đọc báo cáo trước khi chạy lại.
+
+Kết quả nằm trong `backend/target/shared-demo-20261130/rehearsal-*/result.json`.
+Chỉ khi báo cáo ghi passed mới tiếp tục các bộ SQL integration và nghiệm thu.
+Trước khi nâng online vẫn cần backup mới trong cửa sổ triển khai và đối soát
+những thay đổi phát sinh kể từ lần diễn tập.
+
+Kiểm chứng mới đã chạy: 8 kiểm tra bảo vệ runner đạt; 3 trường hợp Java từ chối
+master, database live và host online đạt trước khi mở kết nối; build Java 25
+thành công. `DatabaseReadinessChecks` đạt với JDBC giả lập, gồm trạng thái
+khởi động, lỗi SQL, cache, phục hồi, giải phóng tài nguyên và nhiều health poll
+đồng thời. Chưa thực sự khôi phục hoặc chạy migration trên SQL vì quyền Docker
+của tiến trình thực thi vẫn bị chặn.
+
+Tham khảo timeout JDBC: https://learn.microsoft.com/en-us/sql/connect/jdbc/understand-timeouts
