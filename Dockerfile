@@ -1,6 +1,6 @@
 # Build from the Homestay repository root (the directory containing this file).
 # NOTE TRIỂN KHAI: Stage build biên dịch Java, đóng gói frontend/AI và migration thành JAR; không đưa .env thật vào image.
-FROM maven:3.9-eclipse-temurin-25 AS build
+FROM maven:3.9-eclipse-temurin-25-noble AS build
 WORKDIR /build
 COPY backend/pom.xml backend/pom.xml
 COPY backend/src backend/src

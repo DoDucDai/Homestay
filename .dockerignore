@@ -24,10 +24,9 @@ database
 **/*.db
 **/*.sql
 
-# NOTE TRIỂN KHAI: Chỉ đưa hai migration tài khoản/quyền đang được pom.xml đóng gói vào ngữ cảnh build.
+# NOTE TRIỂN KHAI: Đưa đủ migration đã duyệt vào context để pom.xml đóng gói chuỗi nâng cấp hiện tại.
 !database/
 database/*
 !database/migrations/
 database/migrations/*
-!database/migrations/008_account_registration.sql
-!database/migrations/009_two_roles.sql
+!database/migrations/*.sql
