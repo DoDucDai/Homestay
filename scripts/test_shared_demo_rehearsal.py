@@ -114,6 +114,21 @@ class RehearsalTests(unittest.TestCase):
             result=json.loads(output.getvalue())
             self.assertEqual(result["migration_repetitions"],0)
             self.assertEqual(result["operation"],"production-account-preflight")
+            self.assertEqual(result["account_policy"],"strict-production")
+
+    def test_named_demo_policy_is_explicit_and_still_never_uses_production(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root=Path(directory);path=root/"test.bak";data=b"TAPEdemo-preview";path.write_bytes(data)
+            (root/"online-schema-before.json").write_text(json.dumps(self.backup_manifest(path,data)))
+            with patch.object(rehearsal,"EVIDENCE",root), \
+                 patch("sys.argv",["rehearse","--prepare-only","--demo-accounts"]), \
+                 patch.object(rehearsal,"run") as command, redirect_stdout(io.StringIO()) as output:
+                self.assertEqual(rehearsal.main(),0)
+            command.assert_not_called()
+            result=json.loads(output.getvalue())
+            self.assertEqual(result["account_policy"],"named-demo")
+            self.assertFalse(result["production_connections"])
+            self.assertNotIn("123456",output.getvalue())
 
 
 if __name__ == "__main__":

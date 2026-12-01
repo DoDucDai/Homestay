@@ -135,6 +135,7 @@ def main():
     parser.add_argument("--prepare-only", action="store_true", help="Validate the backup and print the scope; no Docker or SQL commands.")
     parser.add_argument("--keep-test-database", action="store_true", help="Keep the generated restore after the run for investigation.")
     parser.add_argument("--production-check-only", action="store_true", help="Restore a test copy and check the production account rule without rerunning migrations.")
+    parser.add_argument("--demo-accounts", action="store_true", help="Check the explicit named-demo policy with the requested demo password, only on the disposable restore.")
     args = parser.parse_args()
     manifest = json.loads((EVIDENCE / "online-schema-before.json").read_text())
     backup = backup_file(manifest)
@@ -143,6 +144,7 @@ def main():
         print(json.dumps({"backup": str(backup), "backup_sha256": manifest["backup"]["sha256"],
             "container": CONTAINER, "test_database": name, "migration_repetitions": 0 if args.production_check_only else 2,
             "operation": "production-account-preflight" if args.production_check_only else "migration-rehearsal",
+            "account_policy": "named-demo" if args.demo_accounts else "strict-production",
             "production_connections": False, "sql_executed": False}, indent=2))
         return 0
     info = json.loads(run(["docker", "inspect", "--format",
@@ -161,6 +163,9 @@ def main():
     runtime.update(DB_HOST="127.0.0.1", DB_PORT="1433", DB_NAME=name, DB_USER="sa", DB_PASSWORD=password,
                    DB_ENCRYPT="true", DB_TRUST_SERVER_CERTIFICATE="true", SPRING_PROFILES_ACTIVE="dev",
                    COOKIE_SECURE="false", HOMESTAY_DATABASE_MIGRATE_ON_STARTUP="false")
+    # Do not silently inherit a demo exemption from the operator's environment.
+    runtime.update(DEMO_ACCOUNTS_ENABLED="true" if args.demo_accounts else "false",
+                   DEMO_ACCOUNT_PASSWORD="123456" if args.demo_accounts else "")
     container_backup = "/var/opt/mssql/data/SharedDemoBackup_" + name.rsplit("_", 1)[1] + ".bak"
     created = False
     restore_attempted = False
@@ -169,6 +174,7 @@ def main():
               "checkdb": False, "test_database_dropped": False, "status": "failed"}
     report["operation"] = "production-account-preflight" if args.production_check_only else "migration-rehearsal"
     report["production_accounts_checked"] = False
+    report["account_policy"] = "named-demo" if args.demo_accounts else "strict-production"
     report["artifact_sha256"] = hashlib.sha256((build / "homestay-backend-1.0.0.jar").read_bytes()).hexdigest()
     report["migration_check_class_sha256"] = hashlib.sha256(
         (build / "test-classes/com/homestay/db/SharedDemoMigrationChecks.class").read_bytes()).hexdigest()

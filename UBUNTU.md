@@ -15,6 +15,13 @@ dùng cùng backend Render, tài khoản, mật khẩu và trạng thái email o
 Những thay đổi chỉ có trong source local sẽ xuất hiện trong demo sau khi deploy.
 Thao tác ghi trong demo sẽ thay đổi dữ liệu online dùng chung.
 
+Hai tài khoản kiểm thử dùng chung là `admindemo` (quản trị viên) và `khachdemo`
+(khách hàng). Đây là cùng tài khoản trong database online, không phải hai bản sao
+được đồng bộ mật khẩu. Không tạo lại hoặc đặt lại mật khẩu khi proxy khởi động.
+Backend chỉ cho ngoại lệ mật khẩu mặc định trên hai tên/vai trò này khi bật
+`DEMO_ACCOUNTS_ENABLED=true` và cấu hình `DEMO_ACCOUNT_PASSWORD` khớp hash hiện có.
+Không bật chế độ tài khoản demo khi dùng hệ thống cho dữ liệu thực.
+
 Demo chỉ cần Python 3, không đọc `.env`, không chạy Java, SQL Server, migration
 hoặc seed. Phiên đăng nhập demo có cookie riêng, không đè cookie của dev.
 Proxy chỉ nghe ở loopback, giữ CSRF và thuộc tính bảo mật cookie. Mất kết nối
