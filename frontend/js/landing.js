@@ -1,37 +1,38 @@
 // NOTE FRONTEND: Trang giới thiệu và phần tài khoản/số liệu theo phiên; thống kê tải từ dữ liệu phòng hiện tại.
 // Luồng chung: sự kiện người dùng → kiểm tra dữ liệu/trạng thái → gọi API hoặc dựng giao diện → cập nhật kết quả.
-let landingLoading=false,landingReady=false,landingRefreshTimer=null;
+let landingLoading=false,landingReady=false;
 // NOTE FRONTEND: Đặt tài khoản đã xác thực hoặc nút đăng nhập lên header, dùng bộ dựng menu chung.
 function renderLandingAccount(user) {
     renderPublicAccount(document.getElementById('public-account'),user);
 }
-// NOTE FRONTEND: Làm mới số liệu định kỳ và tránh gửi khi trang đang ẩn.
-function startLandingRefresh(){clearInterval(landingRefreshTimer);landingRefreshTimer=setInterval(()=>{if(!document.hidden)loadLandingRooms();},30000);}
-// NOTE FRONTEND: Tải phòng, đếm tổng/phòng trống/loại; nếu làm mới thất bại thì giữ lần tải trước với cảnh báo số liệu cũ.
 async function loadLandingRooms(){
     if(landingLoading)return;landingLoading=true;
     try{
-        const rows=expectList(await responseJson(await fetch('/api/public/rooms',{cache:'no-store'})));landingReady=true;
-        document.getElementById('landing-total').textContent=rows.length;
-        document.getElementById('landing-free').textContent=new Set(rows.map(room=>room.propertyId).filter(Boolean)).size;
-        document.getElementById('landing-types-count').textContent=new Set(rows.map(room=>room.roomType)).size;
+        const response = await fetch('/api/public/rooms/summary', {cache:'no-store'});
+        const {roomCount, propertyCount, roomTypes} = await responseJson(response);
+        if (!Number.isInteger(roomCount) || !Number.isInteger(propertyCount) || !Array.isArray(roomTypes)) {
+            throw Error('Dữ liệu thống kê phòng chưa hợp lệ.');
+        }
+        document.getElementById('landing-total').textContent = roomCount;
+        document.getElementById('landing-free').textContent = propertyCount;
+        document.getElementById('landing-types-count').textContent = roomTypes.length;
         document.getElementById('landing-sync').textContent='Danh mục cập nhật lúc '+vietnamNow().slice(11,16)+'. Chọn lịch để kiểm tra phòng trống.';
-        const select=document.getElementById('landing-room-type'),previous=select.value;
-        select.replaceChildren(selectOption('','Tất cả loại phòng'));for(const type of new Set(rows.map(room=>room.roomType)))select.append(selectOption(type,type));
-        if([...new Set(rows.map(room=>room.roomType))].includes(previous))select.value=previous;
+        const select=document.getElementById('landing-room-type'), previous=select.value;
+        select.replaceChildren(selectOption('', 'Tất cả loại phòng'));
+        for (const type of roomTypes) select.append(selectOption(type, type));
+        if (roomTypes.includes(previous)) select.value = previous;
+        landingReady = true;
     }catch(err){
         document.getElementById('landing-sync').textContent=landingReady?'Chưa đồng bộ · Đang hiển thị lần tải trước':'Chưa kết nối được dữ liệu phòng';
         showRequestError(err,'Không tải được danh mục phòng.');
     }finally{landingLoading=false;}
 }
 document.addEventListener('DOMContentLoaded',async()=>{
+    loadLandingRooms();
     const user=await checkLogin();
     renderLandingAccount(user);
     if(!user) {
         document.getElementById('landing-greeting').textContent='Chào mừng bạn đến với Homestay';
-        document.getElementById('landing-sync').textContent='Đang tải danh mục phòng công khai…';
-        const roomType=document.getElementById('landing-room-type');
-        ['Single','Double','VIP','Family'].forEach(type=>roomType.append(selectOption(type,type)));
         document.querySelectorAll('a[href]').forEach(link=>{
             const target=new URL(link.href,window.location.href);
             if(target.origin===window.location.origin && target.pathname.startsWith('/pages/') && !['/pages/landing.html','/pages/explore.html','/pages/reserve.html','/pages/login.html','/pages/policies.html','/pages/assistant.html','/pages/support.html'].includes(target.pathname))
@@ -51,7 +52,5 @@ document.addEventListener('DOMContentLoaded',async()=>{
             window.location.href='bookings.html?'+params;
         });
     }
-    loadLandingRooms(); startLandingRefresh();
-    window.addEventListener('pagehide',()=>clearInterval(landingRefreshTimer));
     window.addEventListener('pageshow',event=>{if(event.persisted)window.location.reload();});
 });

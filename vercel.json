@@ -2,10 +2,14 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": null,
   "installCommand": "echo No dependencies required",
-  "buildCommand": "node -e \"require('fs').mkdirSync('public',{recursive:true});require('fs').writeFileSync('public/deployment.txt','Homestay demo gateway')\"",
-  "outputDirectory": "public",
+  "buildCommand": "node scripts/build_vercel.mjs",
+  "outputDirectory": "backend/target/vercel-public",
   "redirects": [
-    { "source": "/", "destination": "/pages/landing.html", "permanent": false }
+    {
+      "source": "/",
+      "destination": "/pages/landing.html",
+      "permanent": false
+    }
   ],
   "rewrites": [
     {
@@ -15,10 +19,50 @@
   ],
   "headers": [
     {
-      "source": "/:path*",
+      "source": "/assets/:version/:path*",
       "headers": [
-        { "key": "Cache-Control", "value": "private, no-store, max-age=0" },
-        { "key": "x-vercel-enable-rewrite-caching", "value": "0" }
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=31536000, immutable"
+        }
+      ]
+    },
+    {
+      "source": "/pages/:path*",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "private, no-store, max-age=0"
+        },
+        {
+          "key": "X-Frame-Options",
+          "value": "DENY"
+        },
+        {
+          "key": "X-Content-Type-Options",
+          "value": "nosniff"
+        },
+        {
+          "key": "Referrer-Policy",
+          "value": "same-origin"
+        },
+        {
+          "key": "x-vercel-enable-rewrite-caching",
+          "value": "0"
+        }
+      ]
+    },
+    {
+      "source": "/api/:path*",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "private, no-store, max-age=0"
+        },
+        {
+          "key": "x-vercel-enable-rewrite-caching",
+          "value": "0"
+        }
       ]
     }
   ]

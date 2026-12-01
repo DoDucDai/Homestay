@@ -1,6 +1,7 @@
 // NOTE FRONTEND: Danh mục phòng cho người xem công khai; giá niêm yết không đồng nghĩa phòng còn trống cho ngày đang muốn đặt.
 // Luồng chung: sự kiện người dùng → kiểm tra dữ liệu/trạng thái → gọi API hoặc dựng giao diện → cập nhật kết quả.
 let exploreRooms=[];
+const catalogPageSize = 24;
 
 // NOTE FRONTEND: Tạo ảnh/khung ảnh phòng từ thư viện chung, có ảnh thay thế khi mã chưa có nguồn ảnh.
 function explorePhoto(room, gallery=false) {
@@ -68,13 +69,22 @@ function filterExploreRooms(rows,search,type,sort,property='') {
         .sort((a,b)=>sort==='price-up'?Number(a.estimatedRoomTotal??a.price)-Number(b.estimatedRoomTotal??b.price):sort==='price-down'?Number(b.estimatedRoomTotal??b.price)-Number(a.estimatedRoomTotal??a.price):a.roomCode.localeCompare(b.roomCode,'vi',{numeric:true}));
 }
 // NOTE FRONTEND: Dựng thẻ danh sách theo bộ lọc hiện tại, hiển thị trạng thái không có kết quả rõ ràng.
-function renderExploreRooms() {
-    const rows=typeof roomSearchState!=='undefined'&&roomSearchState.active?exploreRooms:filterExploreRooms(exploreRooms,document.getElementById('explore-search').value,document.getElementById('explore-type').value,document.getElementById('explore-sort').value,document.getElementById('explore-property').value);
-    const grid=document.getElementById('explore-grid');grid.replaceChildren();
-    document.getElementById('explore-count').textContent=typeof roomSearchCount==='function'?roomSearchCount(rows.length):rows.length+' phòng phù hợp · Xem chi tiết trước khi chọn thời gian lưu trú';
+function renderExploreRooms(appendPage = false) {
+    const isSearch = typeof roomSearchState !== 'undefined' && roomSearchState.active;
+    const rows = isSearch ? exploreRooms : filterExploreRooms(exploreRooms,
+        document.getElementById('explore-search').value, document.getElementById('explore-type').value,
+        document.getElementById('explore-sort').value, document.getElementById('explore-property').value);
+    const grid = document.getElementById('explore-grid');
+    const start = appendPage && !isSearch ? grid.children.length : 0;
+    const end = isSearch ? rows.length : Math.min(start + catalogPageSize, rows.length);
+    if (!start) grid.replaceChildren();
+    document.getElementById('explore-more').hidden = isSearch || end >= rows.length;
+    const count = document.getElementById('explore-count');
+    count.textContent = !isSearch && end < rows.length ? end+' / '+rows.length+' phòng trong danh mục'
+        : typeof roomSearchCount==='function' ? roomSearchCount(rows.length) : rows.length+' phòng trong danh mục';
     if(typeof roomSearchState!=='undefined'&&roomSearchState.busy)return;
     if(!rows.length) {grid.append(textNode('p',typeof roomSearchEmpty==='function'?roomSearchEmpty():'Không tìm thấy phòng phù hợp. Hãy thử từ khóa hoặc loại phòng khác.','explore-empty'));return;}
-    for(const room of rows) {
+    for(const room of rows.slice(start, end)) {
         const card=textNode('article','','explore-room-card'),copy=textNode('div','','explore-room-copy');
         const title=textNode('h2',''),name=textNode('a',room.roomName,'explore-room-link');
         name.href=exploreLink(room);title.append(name);
@@ -127,7 +137,8 @@ async function loadExplore() {
     document.getElementById('explore-detail-view').hidden=true;
     try {
         if(id && (!/^[1-9][0-9]*$/.test(id)||!Number.isSafeInteger(Number(id)))) throw new Error('Mã phòng không hợp lệ.');
-        const response=await fetch('/api/public/rooms'+(id?'/'+encodeURIComponent(id):''),{cache:'no-store'});
+        const filters = typeof loadRoomSearchFilters === 'function' ? loadRoomSearchFilters() : undefined;
+        const response=await fetch('/api/public/rooms'+(id?'/'+encodeURIComponent(id):'?view=cards'),{cache:'no-store'});
         const data=await responseJson(response);
         if(id) {
             document.getElementById('room-search-edit').append(document.getElementById('room-search-panel'));
@@ -146,7 +157,7 @@ async function loadExplore() {
             [...new Set(exploreRooms.map(room=>room.roomType))].sort().forEach(type=>select.append(selectOption(type,type)));
             select.value=selected;renderExploreRooms();
         }
-        if(typeof initRoomSearch==='function')await initRoomSearch(id?data:null);
+        if(typeof initRoomSearch==='function')await initRoomSearch(id?data:null, filters);
     } catch(error) {
         document.getElementById('explore-list-view').hidden=true;
         document.getElementById('explore-error-message').textContent=error.message||'Không tải được danh mục phòng.';
@@ -171,6 +182,7 @@ document.addEventListener('DOMContentLoaded',async()=>{
         }
         if(typeof roomSearchChanged==='function')roomSearchChanged();else renderExploreRooms();
     });
+    document.getElementById('explore-more').addEventListener('click',()=>renderExploreRooms(true));
     document.getElementById('explore-retry').addEventListener('click',loadExplore);
     loadExplore();
     const user=await checkLogin();

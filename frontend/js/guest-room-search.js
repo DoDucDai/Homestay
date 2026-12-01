@@ -152,7 +152,14 @@ async function submitRoomSearch(offset=0, moveFocus=false){
         searchEl('status').textContent=error.message||'Không tải được kết quả. Hãy thử lại.';
     }finally{if(version===roomSearchState.version){roomSearchState.busy=false;searchControls();}}
 }
-async function initRoomSearch(detail){
+async function loadRoomSearchFilters() {
+    try {
+        return await Promise.all([roomPublicRead('/api/public/rooms/options'), roomPublicRead('/api/public/properties')]);
+    } catch {
+        return null;
+    }
+}
+async function initRoomSearch(detail, filters){
     roomSearchState.detail=detail;
     if(roomSearchState.initialized)return;roomSearchState.initialized=true;
     searchEl('checkin-date').value=vietnamToday();searchEl('checkin-date').min=vietnamToday();searchEl('checkout-date').value=vietnamToday(1);
@@ -181,12 +188,13 @@ async function initRoomSearch(detail){
             onChange(){updateCheckoutMinimum();roomSearchChanged();}
         });
     }
-    try{
-        const [options,properties]=await Promise.all([roomPublicRead('/api/public/rooms/options'),roomPublicRead('/api/public/properties')]);
+    const filterData = await (filters || loadRoomSearchFilters());
+    if (filterData) {
+        const [options,properties] = filterData;
         if(options.amenities){roomSearchAmenities=options.amenities;const select=searchEl('amenity'),chosen=roomSearchState.version!==initialVersion?select.value:saved.get('amenities')||select.value;select.replaceChildren(selectOption('','Chưa chọn'));for(const [code,label]of Object.entries(options.amenities))select.append(selectOption(code,label));select.value=chosen;}
         const select=document.getElementById('explore-property'),chosen=roomSearchState.version!==initialVersion?select.value:saved.get('propertyId')||saved.get('property')||select.value;
         select.replaceChildren(selectOption('','Tất cả cơ sở'));for(const property of expectList(properties))select.append(selectOption(property.propertyId,property.propertyName));select.value=chosen;
-    }catch(error){searchEl('status').textContent='Một số bộ lọc chưa tải được. Bạn vẫn có thể kiểm tra lịch hoặc thử tải lại.';}
+    } else {searchEl('status').textContent='Một số bộ lọc chưa tải được. Bạn vẫn có thể kiểm tra lịch hoặc thử tải lại.';}
     if(detail)renderExploreFacts(detail);
     let resumeQuote=false;
     if(detail&&typeof initExploreServicePicker==='function'){
@@ -195,7 +203,7 @@ async function initRoomSearch(detail){
     }
     const autoSearch=saved.get('search')==='1'&&roomSearchState.version===initialVersion;
     if(autoSearch)await submitRoomSearch(Number(saved.get('offset')||0));
-    else if(!detail&&!roomSearchState.active)renderExploreRooms();
+    else if(!detail && !roomSearchState.active && roomSearchState.version===initialVersion && (saved.has('q') || saved.has('sort') || saved.has('type') || saved.has('propertyId') || saved.has('property')))renderExploreRooms();
     roomSearchState.preparing=false;searchControls();
     const restoredVersion=initialVersion+(autoSearch?1:0);
     if(detail&&saved.get('quote')&&roomSearchState.version===restoredVersion&&typeof restoreGuestQuote==='function')await restoreGuestQuote(saved.get('quote'));

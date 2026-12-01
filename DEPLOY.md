@@ -26,8 +26,13 @@ SQL Server được cấu hình riêng; Dockerfile không tự tạo database ng
 
 ## Vercel
 
-`vercel.json` chuyển tiếp web/API tới dịch vụ Render. Khi đổi origin Render,
-cập nhật địa chỉ rewrite trong tệp này.
+Chạy `node scripts/build_vercel.mjs` để đóng gói các trang công khai và tài nguyên tĩnh
+vào `backend/target/vercel-public`. Vercel phục vụ các tệp này và chuyển API cùng các
+trang cần đăng nhập tới Render. Ảnh, font, CSS và JS trên trang công khai dùng
+đường dẫn có phiên bản để trình duyệt tái sử dụng sau lần tải đầu.
+
+Khi thay đổi API, triển khai backend trên Render trước, sau đó triển khai cùng commit
+lên Vercel. Khi đổi origin Render, cập nhật địa chỉ rewrite trong `vercel.json`.
 
 ## Kiểm tra sau triển khai
 

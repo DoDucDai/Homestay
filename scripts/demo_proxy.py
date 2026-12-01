@@ -4,6 +4,7 @@ from http.client import HTTPSConnection, HTTPException
 from http.cookies import SimpleCookie, CookieError
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import html
+import re
 import ssl
 from urllib.parse import urlsplit
 
@@ -128,7 +129,12 @@ class DemoHandler(BaseHTTPRequestHandler):
         headers = {key: value for key, value in self.headers.items() if key.lower() in REQUEST_HEADERS}
         headers["Accept-Encoding"] = "identity"
         cookie = session_cookie(self.headers.get("Cookie"))
-        if cookie:
+        # Only fingerprinted static files can share a cached response across sessions.
+        parts = urlsplit(self.path)
+        public_asset = self.command in ("GET", "HEAD") and bool(re.fullmatch(
+            r"/assets/[a-f0-9]{20}/(?:css|js|ai)/(?:[a-zA-Z0-9_-]+/)*[a-zA-Z0-9_-]+\.[a-zA-Z0-9]+",
+            parts.path))
+        if cookie and not public_asset:
             headers["Cookie"] = cookie
         if origins:
             headers["Origin"] = UPSTREAM
@@ -173,7 +179,12 @@ class DemoHandler(BaseHTTPRequestHandler):
                     self.send_header(key, value)
                 elif lower not in HOP_HEADERS and lower not in connection_headers:
                     self.send_header(key, value)
-            self.send_header("Cache-Control", "no-store")
+            cache = response.getheader("Cache-Control", "")
+            directives = {part.strip().lower() for part in cache.split(",")}
+            asset_cached = (public_asset and response.status == 200 and not response.getheader("Set-Cookie")
+                            and {"immutable", "public"} <= directives and not {"no-store", "private"} & directives
+                            and "text/html" not in response.getheader("Content-Type", "").lower())
+            self.send_header("Cache-Control", cache if asset_cached else "no-store")
             self.send_header("X-Homestay-Mode", "shared-demo")
             self.send_header("Content-Length", str(len(data)) if self.command != "HEAD"
                              else response.getheader("Content-Length", "0"))

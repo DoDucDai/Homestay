@@ -140,6 +140,18 @@ class ProxyTests(unittest.TestCase):
         self.mock.return_value.getresponse.side_effect = http.client.IncompleteRead(b"bad")
         self.assertEqual(self.request()[0], 502)
 
+    def test_only_fingerprinted_public_assets_can_be_cached(self):
+        cache = "public, max-age=31536000, immutable"
+        url = "/assets/0123456789abcdefabcd/css/style.css"
+        self.mock.return_value.getresponse.return_value = Response(b"body{}", [
+            ("Content-Type", "text/css"), ("Cache-Control", cache)])
+        self.assertEqual(self.request(path=url, headers={"Cookie": "HOMESTAY_DEMO_SESSION=abc"})[1]["Cache-Control"], cache)
+        self.assertNotIn("Cookie", self.mock.return_value.request.call_args.kwargs["headers"])
+        self.assertEqual(self.request(path="/api/auth/me")[1]["Cache-Control"], "no-store")
+        self.mock.return_value.getresponse.return_value = Response(b"starting", [
+            ("Content-Type", "text/html"), ("Cache-Control", cache)])
+        self.assertEqual(self.request(path=url)[1]["Cache-Control"], "no-store")
+
     def test_html_has_demo_label_and_no_cache(self):
         self.mock.return_value.getresponse.return_value = Response(b"<html><body>Hello</body></html>", [
             ("Content-Type", "text/html; charset=utf-8"), ("ETag", "old"),
