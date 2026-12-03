@@ -20,7 +20,7 @@
     <section id="explore-list-view" aria-labelledby="explore-title">
         <header class="explore-intro"><h1 id="explore-title">Tìm phòng</h1></header>
         <section id="room-search-panel" class="room-search-panel" aria-label="Lịch ở và số khách">
-        <form id="room-search-form" class="room-search-form">
+        <form id="room-search-form" class="room-search-form" inert>
             <div class="form-group reservation-field"><label for="room-search-mode">Hình thức lưu trú</label><select id="room-search-mode"><option value="Night">Qua đêm</option><option value="Hour">Theo giờ</option></select></div>
             <div class="form-group reservation-field"><label for="room-search-guests">Số khách</label><input id="room-search-guests" type="number" min="1" max="20" placeholder="Chưa chọn"></div>
             <section id="room-search-calendar" class="reservation-calendar" aria-label="Lịch chọn ngày lưu trú" hidden></section>
@@ -29,7 +29,7 @@
             <div class="form-group reservation-field reservation-hour-field" data-search-hour hidden><label for="room-search-start">Nhận phòng (giờ VN)</label><input id="room-search-start" type="datetime-local"></div>
             <div class="form-group reservation-field reservation-hour-field" data-search-hour hidden><label for="room-search-end">Trả phòng (giờ VN)</label><input id="room-search-end" type="datetime-local"></div>
             <div class="room-search-hour-options" data-search-hour hidden><label><input id="room-search-now" type="checkbox"> Nhận ngay theo giờ máy chủ</label><label id="room-search-duration-label" for="room-search-duration">Thời lượng (phút)</label><input id="room-search-duration" type="number" min="1" max="10080" value="120"></div>
-            <button id="room-search-submit" type="submit" class="stay-button stay-button-dark">Tìm phòng</button>
+            <button id="room-search-submit" type="submit" class="stay-button stay-button-dark" disabled>Tìm phòng</button>
             <details id="room-search-filters" class="room-search-filters">
                 <summary>Bộ lọc</summary>
         <div class="explore-filters" id="explore-filters">
@@ -53,6 +53,7 @@
             <div class="room-search-pagination"><button id="explore-more" type="button" class="btn btn-secondary" aria-controls="explore-grid" hidden>Xem thêm phòng</button><button id="room-search-prev" type="button" class="btn btn-secondary" hidden>Trang trước</button><button id="room-search-next" type="button" class="btn btn-secondary" hidden>Trang tiếp</button></div>
         </div>
     </section>
+    <p id="explore-detail-loading" class="explore-empty" role="status" hidden>Đang tải thông tin phòng…</p>
     <section id="explore-detail-view" hidden aria-labelledby="explore-room-title">
         <a href="explore.html" id="explore-back-link" class="explore-back">← Tất cả phòng</a>
         <header class="explore-detail-heading">

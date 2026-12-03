@@ -12,6 +12,35 @@ const room={roomId:1,roomCode:'Room 104',roomName:payload,roomType:'Double',pric
     facts:{source:'image',verified:false,maxGuests:null,suggestedGuests:2,bedCount:1,bedType:payload,amenities:['wifi'],evidenceNote:payload},
     availability:{available:true,capacityConfirmed:false,message:'Còn phòng'},selection:{scheduledStartAt:'2031-01-15T14:00:00+07:00',scheduledEndAt:'2031-01-16T12:00:00+07:00'},estimatedRoomTotal:400000};
 (async()=>{
+    const page = fs.readFileSync(path.join(root, '../pages/explore.html'), 'utf8');
+    assert.match(page, /<form\b[^>]*id="room-search-form"[^>]*\binert>/);
+    assert.match(page, /<button\b[^>]*id="room-search-submit"[^>]*\bdisabled>/);
+
+    const loading = setup('?room=1');
+    loading.el('room-search-form').inert = true;
+    loading.el('room-search-submit').disabled = true;
+    let finishDetail;
+    loading.context.fetch = () => new Promise(resolve => { finishDetail = resolve; });
+    const detailRequest = loading.context.loadExplore();
+    assert.equal(loading.el('explore-detail-loading').hidden, false);
+    assert.equal(loading.el('explore-detail-view').hidden, true);
+    assert.equal(loading.el('room-search-submit').disabled, true);
+    finishDetail({ok:false, status:503, json:async()=>({message:'Chưa tải được thông tin phòng.'})});
+    await detailRequest;
+    assert.equal(loading.el('explore-detail-loading').hidden, true);
+    assert.equal(loading.el('explore-error').hidden, false);
+    const detailRetry = loading.context.loadExplore();
+    assert.equal(loading.el('explore-detail-loading').hidden, false);
+    finishDetail({ok:true, json:async()=>room});
+    await detailRetry;
+    assert.equal(loading.el('explore-detail-loading').hidden, true);
+    assert.equal(loading.el('explore-detail-view').hidden, false);
+    assert.equal(loading.el('explore-error').hidden, true);
+    assert.equal(loading.el('room-search-form').inert, false);
+    assert.equal(loading.el('room-search-submit').disabled, false);
+    assert.equal(loading.el('room-search-checkin-date').value, '2031-01-15');
+    assert.equal(typeof loading.el('room-search-form').events.submit, 'function');
+
     const e=setup('?amenities=wifi&propertyId=2');
     e.context.window.location.pathname='/pages/reserve.html';
     await e.context.initRoomSearch(null);
@@ -42,6 +71,13 @@ const room={roomId:1,roomCode:'Room 104',roomName:payload,roomType:'Double',pric
     assert.match(e.url,/^reserve\.html\?/);
     assert.match(e.context.roomSearchLink(room),/startMode=Now/);assert.match(e.context.roomSearchLink(room),/room=1/);assert.match(e.context.roomSearchLink(room),/search=1/);assert.match(e.url,/search=1/);
     assert.equal(e.context.pwned,undefined);
+    const nextPage = e.el('room-search-next').events.click();
+    assert.equal(new URLSearchParams(requests[2].url.split('?')[1]).get('offset'), '24');
+    requests[2].resolve({success:true,rooms:Array.from({length:13},(_,index)=>({...room,roomId:index+25})),offset:24,hasMore:false,totalMatches:37,checkedAt:'2031-01-15T10:00:00+07:00'});
+    await nextPage;
+    assert.equal(e.el('explore-count').textContent, '25–37 / 37 phòng phù hợp lịch');
+    assert.equal(e.el('room-search-prev').hidden, false);
+    assert.equal(e.el('room-search-next').hidden, true);
     e.context.roomSearchChanged();assert.match(e.el('explore-grid').textContent,/Lựa chọn đã thay đổi/);assert.equal(e.el('room-search-next').hidden,true);
     e.context.roomPublicRead=async()=>{throw Error('Mất kết nối');};await e.context.submitRoomSearch();assert.match(e.el('room-search-status').textContent,/Mất kết nối/);assert.doesNotMatch(e.el('explore-grid').textContent,/Tạm tính cả kỳ/);
     const d=setup();await d.context.initRoomSearch(room);d.el('room-search-mode').value='Night';

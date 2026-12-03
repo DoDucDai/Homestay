@@ -2,8 +2,8 @@ import importlib.util
 import json
 from pathlib import Path
 import sqlite3
+from tempfile import TemporaryDirectory
 import unittest
-import uuid
 
 ROOT=Path(__file__).resolve().parents[1]
 spec=importlib.util.spec_from_file_location('knowledge_import',ROOT/'import-knowledge.py')
@@ -13,15 +13,12 @@ service=importlib.util.module_from_spec(service_spec);service_spec.loader.exec_m
 
 class KnowledgeImportTest(unittest.TestCase):
     def setUp(self):
-        self.temp=ROOT/'data'/('knowledge-test-'+uuid.uuid4().hex);self.temp.mkdir()
-        self.db=self.temp/'test.sqlite3'
+        temp = TemporaryDirectory(prefix='homestay-knowledge-test-')
+        self.addCleanup(temp.cleanup)
+        self.db = Path(temp.name) / 'test.sqlite3'
         with sqlite3.connect(self.db) as db:
             db.execute('CREATE TABLE documents(id INTEGER PRIMARY KEY,title TEXT,content TEXT,version INTEGER DEFAULT 1,updated_by INTEGER)')
         db.close()
-
-    def tearDown(self):
-        for file in self.temp.iterdir():file.unlink()
-        self.temp.rmdir()
 
     def test_import_is_idempotent_and_updates_only_owned_content(self):
         docs=[{'slug':'a','title':'A','content':'initial'},{'slug':'b','title':'B','content':'original'}]

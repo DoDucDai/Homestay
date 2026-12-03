@@ -132,9 +132,13 @@ function renderExploreFacts(room) {
 // NOTE FRONTEND: Tải danh sách hoặc một phòng theo query room, kiểm tra ID và phân biệt trạng thái lỗi/chi tiết/danh sách.
 async function loadExplore() {
     const id=new URLSearchParams(window.location.search).get('room');
+    const listView = document.getElementById('explore-list-view');
+    const detailView = document.getElementById('explore-detail-view');
+    const detailLoading = document.getElementById('explore-detail-loading');
     document.getElementById('explore-error').hidden=true;
-    document.getElementById('explore-list-view').hidden=!!id;
-    document.getElementById('explore-detail-view').hidden=true;
+    listView.hidden=!!id;
+    detailView.hidden=true;
+    detailLoading.hidden=!id;
     try {
         if(id && (!/^[1-9][0-9]*$/.test(id)||!Number.isSafeInteger(Number(id)))) throw new Error('Mã phòng không hợp lệ.');
         const filters = typeof loadRoomSearchFilters === 'function' ? loadRoomSearchFilters() : undefined;
@@ -144,7 +148,8 @@ async function loadExplore() {
             document.getElementById('room-search-edit').append(document.getElementById('room-search-panel'));
             document.getElementById('room-search-filters').hidden=true;
             renderExploreDetail(data);
-            document.getElementById('explore-detail-view').hidden=false;
+            detailLoading.hidden=true;
+            detailView.hidden=false;
         }
         else {
             exploreRooms=expectList(data);
@@ -159,7 +164,9 @@ async function loadExplore() {
         }
         if(typeof initRoomSearch==='function')await initRoomSearch(id?data:null, filters);
     } catch(error) {
-        document.getElementById('explore-list-view').hidden=true;
+        listView.hidden=true;
+        detailView.hidden=true;
+        detailLoading.hidden=true;
         document.getElementById('explore-error-message').textContent=error.message||'Không tải được danh mục phòng.';
         document.getElementById('explore-error').hidden=false;
     }
