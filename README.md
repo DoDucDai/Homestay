@@ -1,75 +1,188 @@
 # Homestay
 
-Ứng dụng quản lý chuỗi homestay: phòng, khách hàng, đặt theo giờ/đêm,
-nhận/trả phòng, dịch vụ, hóa đơn, báo cáo và trợ lý Mochi.
+Hệ thống quản lý chuỗi homestay và đặt phòng trực tuyến, gồm quản lý cơ sở, phòng,
+khách hàng, đặt phòng, vận hành lưu trú, dịch vụ, thanh toán và trợ lý Mochi.
 
-## Cấu trúc
+README này hướng dẫn cài và sử dụng bản local trên Windows. Người phát triển
+và triển khai hệ thống xem phần [Tài liệu kỹ thuật](#7-tài-liệu-kỹ-thuật).
 
-- `backend/src/main`: Java 25 LTS, Spring Boot, JDBC và bảo mật.
-- `frontend`: giao diện HTML/CSS/JavaScript, font và ảnh phòng.
-- `database`: schema, migration và truy vấn SQL Server.
-- `ai-rag`: dịch vụ Python, dữ liệu kiến thức và giao diện Mochi.
-- `backend/src/test`, `ai-rag/tests`, `docker/tests`: mã kiểm thử.
-- `backend/scripts`: build, chạy, kiểm thử và nhập dữ liệu demo.
-- `installer`, `setup`: mã bộ cài và file cài Windows.
-- `scripts`: công cụ phát triển, đóng gói và kiểm thử.
-- `docker`, `Dockerfile`, `compose.yaml`, `render.yaml`, `vercel.json`: triển khai.
+**[Tải bộ cài Windows](https://github.com/DoDucDai/Homestay/raw/refs/heads/main/setup/Homestay-Setup-Windows.cmd)**
+· [Chạy từ mã nguồn](installer/README.md)
+· [Triển khai](DEPLOY.md)
 
-## Chạy local
+## 1. Yêu cầu hệ thống
 
-**Windows 10/11 x64:** tải và chạy
-[Homestay-Setup-Windows.cmd](setup/Homestay-Setup-Windows.cmd).
-Bộ cài chuẩn bị Java, Python, SQL Server Express và database mẫu, sau đó mở web.
-Xem [hướng dẫn cài đặt](installer/README.md) để biết yêu cầu máy và cách sử dụng.
+| Thành phần | Yêu cầu |
+| --- | --- |
+| Hệ điều hành | Windows 10 22H2 hoặc Windows 11 |
+| Kiến trúc | Intel/AMD 64-bit, x64 |
+| Bộ nhớ RAM | Từ 8 GB |
+| Dung lượng trống | Tối thiểu 8 GB khi cài mới |
+| Quyền sử dụng | Tài khoản Windows có quyền Administrator |
+| Kết nối mạng | Internet để tải các thành phần ở lần cài đầu |
 
-**Ubuntu hoặc chạy từ mã nguồn:** cần cấu hình SQL Server riêng. Các ghi chú về
-máy cá nhân và dữ liệu cũ được giữ cục bộ.
+Bộ cài tự chuẩn bị Java 25, Python portable và SQL Server 2022 Express. Người dùng
+bản cài sẵn không cần chuẩn bị Git, Maven, Node.js hoặc VS Code.
 
-Cần JDK 25, SQL Server và Python 3.10 trở lên. Node.js dùng cho kiểm thử JavaScript.
+Phiên bản bộ cài hiện tại dành cho Windows x64. Windows ARM và Windows Server
+nằm ngoài phạm vi hỗ trợ của bộ cài này.
 
-1. Tạo `.env` theo `.env.example` và điền cấu hình SQL Server.
-2. Khởi tạo database mới bằng `database/schema.sql`; với database hiện có,
-   xem các migration trong `database/migrations` trước khi áp dụng.
-3. Từ thư mục `backend`, chạy:
+## 2. Cài đặt trên Windows
 
-```powershell
-.\mvnw.cmd spring-boot:run
-```
+### Bước 1 — Tải file cài đặt
 
-4. Từ thư mục dự án, chạy `start-mochi.cmd` trong cửa sổ khác.
-5. Mở `http://localhost:8080`. Mochi dùng cổng nội bộ 8091.
+Tải **[Homestay-Setup-Windows.cmd](https://github.com/DoDucDai/Homestay/raw/refs/heads/main/setup/Homestay-Setup-Windows.cmd)**
+về máy, dung lượng khoảng **82 MB**. Chỉ cần chuyển file này sang máy muốn cài.
 
-## Build và kiểm thử
+Nếu mở file từ giao diện GitHub, chọn **Download raw file** để tải đúng file gốc.
+Đuôi file cần giữ là `.cmd`.
+
+Có thể đối chiếu SHA-256 với [setup/SHA256SUMS.txt](setup/SHA256SUMS.txt):
 
 ```powershell
-# Từ backend
-.\mvnw.cmd package
-
-# Từ thư mục dự án
-powershell -File backend/scripts/build-release.ps1
-python -m unittest discover -s ai-rag/tests -v
+Get-FileHash .\Homestay-Setup-Windows.cmd -Algorithm SHA256
 ```
 
-Kiểm thử backend tích hợp dùng SQL Server và database kiểm thử riêng.
-Các script trong `backend/scripts` quản lý những nhóm kiểm thử tương ứng.
+### Bước 2 — Khởi chạy bộ cài
 
-Hướng dẫn triển khai: [DEPLOY.md](DEPLOY.md).
-Đăng ký khách hàng, xác thực email và khôi phục mật khẩu: [cấu hình Brevo](EMAIL_SETUP.md).
-Thông tin chạy Mochi: [ai-rag/README.md](ai-rag/README.md).
+1. Nhấp đúp `Homestay-Setup-Windows.cmd`.
+2. Xác nhận quyền Administrator khi Windows hiển thị yêu cầu.
+3. Đọc thông tin thành phần và điều khoản trong hộp thoại của bộ cài, chọn đồng ý để tiếp tục.
+4. Giữ cửa sổ cài đặt mở trong lúc tải và cấu hình môi trường.
 
-Không commit `.env`, khóa API, mật khẩu, SQLite hoặc bản sao dữ liệu cá nhân.
+Bộ cài thực hiện các bước sau:
 
-## Chức năng
+- Chuẩn bị Java 25 và Python portable trong thư mục ứng dụng.
+- Cài instance SQL Server Express riêng có tên `HOMESTAYLOCAL`.
+- Tạo database `HomestayLocal`, tài khoản ứng dụng và dữ liệu mẫu.
+- Tạo shortcut mở web, dừng web và xem tài khoản trên Desktop.
+- Kiểm tra web, Mochi và kết nối database trước khi mở trình duyệt.
 
-Website có hai quyền `admin`, `customer`; quyền và sở hữu đơn được kiểm ở backend.
-Đã có tìm phòng giờ/đêm, báo giá, giữ chỗ, thanh toán giả lập, dịch vụ, đổi/hủy/hoàn,
-gia hạn, nhận/trả phòng, dọn phòng và chứng từ in PDF.
+Nếu SQL Server yêu cầu khởi động lại Windows, lưu công việc rồi khởi động lại máy.
+Bộ cài đăng ký tiếp tục ở lần đăng nhập kế tiếp và có thể yêu cầu quyền Administrator lần nữa.
 
-Giữ chỗ và simulator mặc định tắt trong mã nguồn. Môi trường dev local bật riêng
-`HOMESTAY_GUEST_BOOKING_ENABLED=true`, `HOMESTAY_PAYMENT_SIMULATOR_ENABLED=true` và
-secret ngẫu nhiên tối thiểu 32 ký tự ở `HOMESTAY_PAYMENT_SIMULATOR_SECRET`, dùng profile
-`dev`. Chứng từ và màn hình phải ghi rõ giả lập.
+### Bước 3 — Đăng nhập vào hệ thống
 
-Báo cáo nội bộ, tài liệu thực tập, bản sao dữ liệu và CSV đóng góp được giữ trên
-máy và bỏ qua bằng `.gitignore`. Dữ liệu mẫu cho bộ cài nằm trong mã SQL của bộ cài;
-công cụ nhập bộ CSV cũ cần dữ liệu cục bộ tương ứng, xem [contributions/README.md](contributions/README.md).
+Khi hoàn tất, bộ cài mở trang web và file thông tin đăng nhập bằng Notepad.
+
+| Tài khoản | Tên đăng nhập | Nơi xem mật khẩu |
+| --- | --- | --- |
+| Quản trị viên | `admin` | Shortcut **Homestay - Tai khoan** |
+| Khách hàng demo | `khach` | Shortcut **Homestay - Tai khoan** |
+
+Mật khẩu được tạo ngẫu nhiên riêng trên từng máy. Thông tin đăng nhập và địa chỉ
+web cũng nằm trong `%LOCALAPPDATA%\HomestayLocal\DANG-NHAP.txt`.
+
+Địa chỉ thường dùng là `http://localhost:8080`. Khi cổng này đã có ứng dụng khác
+sử dụng lúc cài, địa chỉ được chọn sẽ được ghi trong file `DANG-NHAP.txt`.
+
+### Bước 4 — Kiểm tra sau cài đặt
+
+- Trang chủ hiển thị danh sách phòng mẫu.
+- Đăng nhập bằng tài khoản được cung cấp, mở được khu vực tương ứng với quyền tài khoản.
+- Tài khoản quản trị xem được danh sách phòng và khách hàng.
+
+Database mới có **5 phòng** và **2 dịch vụ demo**. Các thông tin này phục vụ kiểm tra
+và làm quen với hệ thống, có thể quản lý tiếp trong giao diện quản trị.
+
+## 3. Sử dụng hằng ngày
+
+| Shortcut trên Desktop | Chức năng |
+| --- | --- |
+| **Homestay - Mo web** | Khởi động dịch vụ ứng dụng và mở trình duyệt |
+| **Homestay - Dung web** | Dừng Java và Mochi, giữ lại database |
+| **Homestay - Tai khoan** | Mở thông tin tài khoản và địa chỉ web |
+
+Đóng tab trình duyệt không dừng các dịch vụ nền. Dùng shortcut **Homestay - Dung web**
+khi muốn dừng ứng dụng. Dịch vụ SQL Server riêng vẫn được giữ lại và khởi động cùng Windows.
+
+## 4. Dữ liệu và cấu hình
+
+Thư mục cài đặt mặc định:
+
+```text
+%LOCALAPPDATA%\HomestayLocal
+```
+
+| Vị trí / thành phần | Nội dung |
+| --- | --- |
+| `DANG-NHAP.txt` | Tài khoản và địa chỉ web của máy hiện tại |
+| `settings.json` | Cấu hình và secret được bảo vệ theo tài khoản Windows cài ứng dụng |
+| `logs\` | Log khởi động và lỗi ứng dụng |
+| `data\assistant.sqlite3` | Tài liệu Mochi và dữ liệu hỗ trợ cục bộ |
+| Instance `HOMESTAYLOCAL`, database `HomestayLocal` | Tài khoản, phòng, khách hàng và nghiệp vụ lưu trú |
+
+**Mỗi máy dùng database độc lập.** Tài khoản và đơn đặt phòng tạo trên máy local
+không tự đồng bộ với website triển khai hoặc máy khác.
+
+Chạy lại bộ cài giữ cấu hình, tài khoản và dữ liệu đã tạo, đồng thời có thể cập nhật
+các file ứng dụng. Phiên bản thay đổi schema cần có hướng dẫn nâng cấp tương ứng.
+Giữ `settings.json` khi cài lại trên cùng máy và tài khoản Windows.
+
+Trước khi gỡ SQL Server hoặc chuyển dữ liệu sang máy khác, sao lưu database SQL Server
+và thư mục dữ liệu Mochi. File `DANG-NHAP.txt` chứa mật khẩu, chỉ chia sẻ cho người được phép sử dụng.
+
+## 5. Phạm vi bản local
+
+| Nhóm chức năng | Cách hoạt động |
+| --- | --- |
+| Cơ sở, phòng và khách hàng | Sử dụng SQL Server trên máy cài |
+| Đặt phòng, nhận/trả phòng và dịch vụ | Thực hiện trên dữ liệu local |
+| Thanh toán | Bật chế độ giả lập để kiểm tra luồng nghiệp vụ |
+| Mochi | Khởi động cùng ứng dụng, có kho tài liệu local |
+| Gửi email và mô hình AI online | Chưa bật trong launcher bản cài, cần cấu hình riêng khi chạy từ mã nguồn |
+
+Các giao dịch trong chế độ giả lập không thu hoặc hoàn tiền thật.
+Hướng dẫn cấu hình email nằm trong [EMAIL_SETUP.md](EMAIL_SETUP.md), phần Mochi
+nằm trong [ai-rag/README.md](ai-rag/README.md).
+
+Bộ cài đã qua kiểm tra build, cấu trúc gói, checksum và cú pháp PowerShell.
+Quy trình cài toàn bộ trên máy Windows sạch chưa được nghiệm thu.
+
+## 6. Xử lý sự cố
+
+| Hiện tượng | Cách kiểm tra / xử lý |
+| --- | --- |
+| Tải về một trang HTML thay vì file cài | Tải lại bằng nút **Download raw file** trên GitHub |
+| Bộ cài báo thiếu RAM, dung lượng hoặc sai kiến trúc | Đối chiếu bảng yêu cầu hệ thống trước khi chạy lại |
+| Tải môi trường thất bại | Kiểm tra Internet và thông báo trong cửa sổ, sau đó chạy lại cùng file cài |
+| SQL Server yêu cầu khởi động lại | Lưu công việc, khởi động lại Windows và cho phép bộ cài tiếp tục |
+| Không biết tài khoản hoặc địa chỉ web | Mở shortcut **Homestay - Tai khoan** |
+| Trình duyệt không mở được web | Chạy **Homestay - Mo web**, kiểm tra địa chỉ trong `DANG-NHAP.txt` |
+| Báo cổng đang được sử dụng | Kiểm tra ứng dụng đang dùng cổng web hoặc cổng Mochi `8091`, dừng đúng ứng dụng rồi mở lại Homestay |
+| Báo instance/database không thuộc bộ cài | Giữ dữ liệu hiện tại, kiểm tra nguồn instance `HOMESTAYLOCAL` trước khi cấu hình tiếp |
+| Web dừng khi khởi động | Đọc `logs\web.err.log`, `logs\web.out.log` và các file `logs\mochi.*.log` |
+
+Log cài SQL Server thường nằm tại:
+
+```text
+C:\Program Files\Microsoft SQL Server\160\Setup Bootstrap\Log\Summary.txt
+```
+
+Khi báo lỗi, ghi lại bước đang thực hiện và thông báo lỗi liên quan. Ẩn mật khẩu,
+secret và thông tin khách hàng trước khi gửi log.
+
+## 7. Tài liệu kỹ thuật
+
+| Tài liệu | Nội dung |
+| --- | --- |
+| [installer/README.md](installer/README.md) | Chạy từ mã nguồn, build, kiểm thử và đóng gói bộ cài |
+| [installer/windows/HUONG-DAN.txt](installer/windows/HUONG-DAN.txt) | Hướng dẫn sử dụng bản cài |
+| [DEPLOY.md](DEPLOY.md) | Cấu hình Docker, Render và Vercel |
+| [EMAIL_SETUP.md](EMAIL_SETUP.md) | Cấu hình dịch vụ gửi email |
+| [ai-rag/README.md](ai-rag/README.md) | Khởi chạy và cấu hình Mochi |
+
+Công nghệ chính: **Java 25 · Spring Boot · SQL Server · HTML/CSS/JavaScript · Python**.
+
+| Thư mục | Vai trò |
+| --- | --- |
+| `backend/` | API, bảo mật và nghiệp vụ Java |
+| `frontend/` | Giao diện, font và ảnh phòng |
+| `database/` | Schema, migration và SQL mẫu |
+| `ai-rag/` | Dịch vụ Mochi và giao diện trợ lý |
+| `installer/` | Mã nguồn bộ cài và hướng dẫn kỹ thuật |
+| `setup/` | File cài Windows đã đóng gói |
+| `scripts/`, `docker/` | Công cụ chạy, build, kiểm thử và triển khai |
+
+File cấu hình thật, backup, dữ liệu vận hành và tài liệu nội bộ được giữ ngoài Git.
+Các file `.env.example` chỉ là mẫu cấu hình.
