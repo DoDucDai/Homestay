@@ -62,7 +62,7 @@ class InstallerPackageTest(unittest.TestCase):
         self.assertIn('seeded', self.package.read('app/seed-local.sql').decode('utf-8'))
 
     def test_v2_runtime_probe_and_completion_gate(self):
-        self.assertEqual(self.manifest['installer_version'], '2.0.0')
+        self.assertEqual(self.manifest['installer_version'], '2.0.1')
         for name in ('runtime-probe.py', 'diagnose.ps1', 'common.ps1', 'run.ps1'):
             self.assertIn(name, self.package.namelist())
         setup = self.package.read('setup.ps1').decode('utf-8-sig')

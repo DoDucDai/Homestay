@@ -24,6 +24,7 @@ foreach ($name in @('common.ps1','setup.ps1','run.ps1','diagnose.ps1','repair-ru
     }
 }
 & (Join-Path $PSScriptRoot 'test-runtime-install.ps1')
+& (Join-Path $PSScriptRoot 'test-sql-connection.ps1')
 & (Join-Path $PSScriptRoot 'test-database-ownership.ps1')
 if ($PythonExecutable) { & (Join-Path $PSScriptRoot 'test-python-probe.ps1') -PythonExecutable $PythonExecutable }
 . (Join-Path $PSScriptRoot 'common.ps1')

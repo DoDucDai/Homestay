@@ -6,7 +6,7 @@ try {
     foreach ($status in @('installing','reboot_required','failed','cancelled','ready')) {
         Set-InstallerStatus $fixture $status 'fixture stage' 'fixture detail'
         $state = Get-Content (Join-Path $fixture 'install-status.json') -Raw | ConvertFrom-Json
-        if ($state.status -ne $status -or $state.version -ne '2.0.0' -or $state.installProcessId -ne $PID) { throw 'Incorrect persisted installer state' }
+        if ($state.status -ne $status -or $state.version -ne '2.0.1' -or $state.installProcessId -ne $PID) { throw 'Incorrect persisted installer state' }
         if (Test-Path (Join-Path $fixture 'install-status.json.pending')) { throw 'Incomplete state write' }
     }
     Write-Output 'PASS persisted installation, reboot, error, cancellation and completion states'

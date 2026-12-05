@@ -191,7 +191,7 @@ timeout, thêm `-PythonExecutable` với đường dẫn tuyệt đối tới Py
 powershell -NoProfile -File installer/windows/test-installer.ps1 -PythonExecutable (Get-Command python.exe).Source -PackageDirectory backend/target/windows-installer/payload
 ```
 
-Bộ cài 2.0 kiểm tra runtime bằng file `runtime-probe.py`, ghi nhật ký cài vào
+Bộ cài 2.0.1 kiểm tra runtime bằng file `runtime-probe.py`, ghi nhật ký cài vào
 `logs\setup.log`, lưu trạng thái vào `install-status.json` và chỉ ghi `ready` sau
 khi launcher xác nhận Java, Mochi cùng kết nối database hoạt động. `diagnose.ps1`
 kiểm tra trạng thái hiện tại; không hiển thị mật khẩu. Bộ kiểm thử không cài SQL

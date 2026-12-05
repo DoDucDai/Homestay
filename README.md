@@ -21,7 +21,7 @@ và triển khai hệ thống xem phần [Tài liệu kỹ thuật](#7-tài-li�
 | Quyền sử dụng | Tài khoản Windows có quyền Administrator |
 | Kết nối mạng | Internet để tải các thành phần ở lần cài đầu |
 
-Bộ cài **2.0** tự chuẩn bị Java 25, Python portable và SQL Server 2022 Express. Người dùng
+Bộ cài **2.0.1** tự chuẩn bị Java 25, Python portable và SQL Server 2022 Express. Người dùng
 bản cài sẵn không cần chuẩn bị Git, Maven, Node.js hoặc VS Code.
 
 Phiên bản bộ cài hiện tại dành cho Windows x64. Windows ARM và Windows Server
@@ -159,7 +159,8 @@ Quy trình cài toàn bộ trên máy Windows sạch chưa được nghiệm thu
 | Tải về một trang HTML thay vì file cài | Tải lại bằng nút **Download raw file** trên GitHub |
 | Bộ cài báo thiếu RAM, dung lượng hoặc sai kiến trúc | Đối chiếu bảng yêu cầu hệ thống trước khi chạy lại |
 | Tải môi trường thất bại | Kiểm tra Internet và thông báo trong cửa sổ, sau đó chạy lại cùng file cài |
-| `Cannot overwrite variable HOME` hoặc Python báo `SyntaxError` ở bộ cài cũ | Tải lại bộ cài 2.0 và chạy trên cùng tài khoản Windows; giữ nguyên thư mục HomestayLocal |
+| `Cannot overwrite variable HOME` hoặc Python báo `SyntaxError` ở bộ cài cũ | Tải lại bộ cài 2.0.1 và chạy trên cùng tài khoản Windows; giữ nguyên thư mục HomestayLocal |
+| `Keyword not supported: 'DataSource'` | Tải bộ cài 2.0.1 và chạy lại, không xóa dữ liệu hoặc cài lại SQL Server |
 | SQL Server yêu cầu khởi động lại | Lưu công việc, khởi động lại Windows và cho phép bộ cài tiếp tục |
 | Không biết tài khoản hoặc địa chỉ web | Mở shortcut **Homestay - Tai khoan** |
 | Trình duyệt không mở được web | Chạy **Homestay - Mo web**, kiểm tra địa chỉ trong `DANG-NHAP.txt` |

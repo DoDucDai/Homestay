@@ -139,7 +139,7 @@ function Invoke-InstallerProcess {
 }
 
 function Set-InstallerStatus([string]$Root, [string]$Status, [string]$Stage, [string]$Detail = '') {
-    $state = [ordered]@{version='2.0.0'; status=$Status; stage=$Stage; installProcessId=$PID;
+    $state = [ordered]@{version='2.0.1'; status=$Status; stage=$Stage; installProcessId=$PID;
         updatedAt=[DateTime]::UtcNow.ToString('o'); detail=$Detail}
     $file = Join-Path $Root 'install-status.json'
     $temporary = $file + '.pending'

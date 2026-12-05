@@ -96,26 +96,32 @@ function Install-SqlServer([string]$Cache, $State) {
     if ($p.ExitCode -eq 3010) { return 3010 }
 }
 
-function Open-AdminDatabase([string]$Database = 'master') {
+function New-AdminConnectionString([string]$Database = 'master') {
     $builder = New-Object Data.SqlClient.SqlConnectionStringBuilder
-    $builder.DataSource = 'lpc:.\HOMESTAYLOCAL'
-    $builder.InitialCatalog = $Database
-    $builder.IntegratedSecurity = $true
-    $builder.Encrypt = $true
-    $builder.TrustServerCertificate = $true
-    $builder.ConnectTimeout = 5
-    $connection = New-Object Data.SqlClient.SqlConnection($builder.ConnectionString)
+    # PowerShell adapts this IDictionary: use SQL keywords, not CLR property names.
+    $builder['Data Source'] = 'lpc:.\HOMESTAYLOCAL'
+    $builder['Initial Catalog'] = $Database
+    $builder['Integrated Security'] = $true
+    $builder['Encrypt'] = $true
+    $builder['TrustServerCertificate'] = $true
+    $builder['Connect Timeout'] = 5
+    return $builder.get_ConnectionString()
+}
+
+function Open-AdminDatabase([string]$Database = 'master') {
+    $connection = New-Object Data.SqlClient.SqlConnection((New-AdminConnectionString $Database))
     try { $connection.Open() } catch { $connection.Dispose(); throw }
     return $connection
 }
 
 function Wait-LocalSqlReady {
     $deadline = [DateTime]::UtcNow.AddSeconds(90)
+    $lastSqlError = ''
     do {
         try { $connection = Open-AdminDatabase; $connection.Dispose(); return }
-        catch { Start-Sleep -Seconds 2 }
+        catch [Data.SqlClient.SqlException] { $lastSqlError = $_.Exception.Message; Start-Sleep -Seconds 2 }
     } while ([DateTime]::UtcNow -lt $deadline)
-    throw 'SQL Server chua nhan ket noi local sau 90 giay. Xem log SQL Server.'
+    throw ('SQL Server chua nhan ket noi local sau 90 giay. ' + $lastSqlError)
 }
 
 function Initialize-LocalDatabase($State, [string]$Root) {
@@ -319,7 +325,7 @@ try { Main } catch {
     Write-Host 'Du lieu va tai khoan duoc giu nguyen. Chay lai bo cai v2 de tiep tuc.'
     try {
         Add-Type -AssemblyName System.Windows.Forms
-        [void][Windows.Forms.MessageBox]::Show(('Cai dat chua hoan tat.' + [Environment]::NewLine + $message + [Environment]::NewLine + 'Xem %LOCALAPPDATA%\HomestayLocal\logs\setup.log'), 'Homestay Setup 2.0', 'OK', 'Error')
+        [void][Windows.Forms.MessageBox]::Show(('Cai dat chua hoan tat.' + [Environment]::NewLine + $message + [Environment]::NewLine + 'Xem %LOCALAPPDATA%\HomestayLocal\logs\setup.log'), 'Homestay Setup 2.0.1', 'OK', 'Error')
     } catch { }
     exit 1
 } finally {

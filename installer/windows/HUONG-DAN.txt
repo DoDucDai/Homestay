@@ -1,4 +1,4 @@
-HOMESTAY LOCAL SETUP 2.0 - WINDOWS 10/11 x64
+HOMESTAY LOCAL SETUP 2.0.1 - WINDOWS 10/11 x64
 
 1. Chay Homestay-Setup-Windows.cmd. Chon Yes khi Windows hoi quyen Administrator.
 2. Doc va dong y dieu khoan cac thanh phan trong hop thoai setup de tiep tuc.
@@ -36,7 +36,7 @@ TINH NANG
 
 KHI CO LOI
 - Chay lai cung file setup de thu tiep. Khong xoa settings.json de sua loi.
-- Neu ban cu loi HOME hoac Python SyntaxError, tai lai file bo cai 2.0 va chay.
+- Neu ban cu loi HOME hoac Python SyntaxError, tai lai file bo cai 2.0.1 va chay.
 - Log cac buoc cai: %LOCALAPPDATA%\HomestayLocal\logs\setup.log
 - Trang thai lan cai: %LOCALAPPDATA%\HomestayLocal\install-status.json
   installing: dang cai; reboot_required: can restart; failed: chua hoan tat;
