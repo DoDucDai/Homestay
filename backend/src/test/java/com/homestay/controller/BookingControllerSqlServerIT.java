@@ -43,7 +43,7 @@ public class BookingControllerSqlServerIT {
                 }
                 CurrentPricingTestSchema.migrate(bootstrap);
                 ProcessBuilder child = new ProcessBuilder(
-                        Path.of(System.getProperty("java.home"), "bin", "java.exe").toString(),
+                        Path.of(System.getProperty("java.home"), "bin", System.getProperty("os.name").startsWith("Windows") ? "java.exe" : "java").toString(),
                         "-cp", System.getProperty("java.class.path"),
                         BookingControllerSqlServerIT.class.getName(), "--isolated-child");
                 child.environment().put("DB_NAME", database);
@@ -91,6 +91,7 @@ public class BookingControllerSqlServerIT {
     private static int fixture(String status) throws SQLException {
         java.time.LocalDate today = java.time.LocalDate.now(java.time.ZoneId.of("Asia/Ho_Chi_Minh"));
         sql("DROP TRIGGER IF EXISTS dbo.Fix02FailRoomUpdate");
+        CurrentPricingTestSchema.clearOperations();
         sql("DELETE FROM Payments; DELETE FROM Booking_Services; DELETE FROM Bookings; DELETE FROM Rooms; DELETE FROM Customers");
         sql("INSERT INTO Customers(full_name,cccd,phone) VALUES(N'Test','000000000001','0900000000'); "
                 + "INSERT INTO Rooms(room_code,room_name,room_type,price,status) VALUES('TEST',N'Test','Single',300000,N'Đã đặt'); "
@@ -167,8 +168,9 @@ public class BookingControllerSqlServerIT {
         pass("existing invoice rejected even with inconsistent booking status");
 
         final int checkoutId = fixture("CheckedIn");
+        var checkoutBody = CurrentPricingTestSchema.settle(controller,checkoutId);
         List<Map<String, Object>> results = concurrent(
-                () -> controller.checkOut(checkoutId, Map.of()), () -> controller.checkOut(checkoutId, Map.of()));
+                () -> controller.checkOut(checkoutId, checkoutBody), () -> controller.checkOut(checkoutId, checkoutBody));
         require(results.stream().filter(BookingControllerSqlServerIT::success).count() == 1, "Expected exactly one checkout");
         require("1".equals(value("SELECT COUNT(*) FROM Payments")), "Duplicate invoice");
         require("600000".equals(value("SELECT CAST(SUM(grand_total) AS BIGINT) FROM Payments")), "Revenue duplicated");
@@ -177,6 +179,7 @@ public class BookingControllerSqlServerIT {
         pass("two concurrent checkouts produce one invoice and one revenue amount");
 
         final int checkinId = fixture("Confirmed");
+        CurrentPricingTestSchema.prepareArrival(checkinId,RoomSchedule.CLOCK);
         results = concurrent(() -> controller.checkIn(checkinId), () -> controller.checkIn(checkinId));
         require(results.stream().filter(BookingControllerSqlServerIT::success).count() == 1, "Expected exactly one check-in");
         pass("two concurrent check-ins succeed once");
@@ -185,6 +188,8 @@ public class BookingControllerSqlServerIT {
         sql("INSERT INTO Bookings(customer_id,room_id,checkin_date,checkout_date,status,price_per_night) "
                 + "SELECT customer_id,room_id,checkin_date,checkout_date,'Confirmed',price_per_night FROM Bookings");
         final int secondId = Integer.parseInt(value("SELECT MAX(booking_id) FROM Bookings"));
+        CurrentPricingTestSchema.prepareArrival(firstId,RoomSchedule.CLOCK);
+        CurrentPricingTestSchema.prepareArrival(secondId,RoomSchedule.CLOCK);
         results = concurrent(() -> controller.checkIn(firstId), () -> controller.checkIn(secondId));
         require(results.stream().filter(BookingControllerSqlServerIT::success).count() == 1, "Two residents admitted to one room");
         require("1".equals(value("SELECT COUNT(*) FROM Bookings WHERE status='CheckedIn'")), "Multiple residents");
@@ -192,9 +197,12 @@ public class BookingControllerSqlServerIT {
 
         for (String state : List.of("Confirmed", "CheckedIn")) {
             id = fixture(state);
+            Map<String,Object> approved = Map.of();
+            if (state.equals("Confirmed")) CurrentPricingTestSchema.prepareArrival(id,RoomSchedule.CLOCK);
+            else approved = CurrentPricingTestSchema.settle(controller,id);
             sql("CREATE TRIGGER dbo.Fix02FailRoomUpdate ON dbo.Rooms AFTER UPDATE AS BEGIN THROW 51002, 'Injected FIX-02 failure', 1; END");
             Map<String, Object> result = "Confirmed".equals(state)
-                    ? controller.checkIn(id) : controller.checkOut(id, Map.of());
+                    ? controller.checkIn(id) : controller.checkOut(id, approved);
             require(!success(result), "Injected failure did not fail");
             require(state.equals(value("SELECT status FROM Bookings")), "Booking not rolled back");
             require("Đã đặt".equals(value("SELECT status FROM Rooms")), "Room not rolled back");

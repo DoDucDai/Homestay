@@ -17,7 +17,7 @@ public class HourlyBookingSqlServerIT {
     static boolean ok(Map<String,Object> r){return Boolean.TRUE.equals(r.get("success"));}
     static void sql(String sql)throws Exception{try(var c=DBConnection.getConnection();var s=c.createStatement()){s.execute(sql);}}
     static Map<String,Object> book(int room,String start,String end){return app.createBooking(Map.of("billingUnit","Hour","customerId",1,"roomId",room,"checkinAt",start,"checkoutAt",end));}
-    static int id(Map<String,Object> r){require(ok(r),r.toString());return ((Number)r.get("bookingId")).intValue();}
+    static int id(Map<String,Object> r)throws Exception{require(ok(r),r.toString());int booking=((Number)r.get("bookingId")).intValue();CurrentPricingTestSchema.prepareArrival(booking,CLOCK);return booking;}
     static String at(String time){return "2031-01-15T"+time;}
     // NOTE KIỂM THỬ: Điểm chạy nhóm kiểm tra; dùng AssertionError/kết thúc khác 0 để báo điều kiện không đạt.
     public static void main(String[] args)throws Exception {
@@ -30,7 +30,7 @@ public class HourlyBookingSqlServerIT {
                 for(String batch:schema.substring(schema.indexOf("CREATE TABLE Users")).split("(?im)^\\s*GO\\s*$"))if(!batch.isBlank())s.execute(batch);
                 // Re-running migration must be harmless.
                 for(String batch:Files.readString(Path.of("../database/migrations/006_hourly_bookings.sql")).split("(?im)^\\s*GO\\s*$"))if(!batch.isBlank())s.execute(batch);
-                var child=new ProcessBuilder(Path.of(System.getProperty("java.home"),"bin","java.exe").toString(),"-cp",System.getProperty("java.class.path"),HourlyBookingSqlServerIT.class.getName(),"--child");
+                var child=new ProcessBuilder(Path.of(System.getProperty("java.home"),"bin",System.getProperty("os.name").startsWith("Windows")?"java.exe":"java").toString(),"-cp",System.getProperty("java.class.path"),HourlyBookingSqlServerIT.class.getName(),"--child");
                 child.environment().put("DB_NAME",db);child.inheritIO();var process=child.start();
                 if(!process.waitFor(120,TimeUnit.SECONDS)){process.destroyForcibly();throw new AssertionError("Hourly tests timed out");}
                 require(process.exitValue()==0,"Hourly integration failed");
@@ -68,7 +68,8 @@ public class HourlyBookingSqlServerIT {
         System.out.println("PASS HOUR-01 rounding, invalid dates, missing/maintenance rate and rate edit/preserve/clear");
         int first=id(book(1,at("10:00"),at("11:01")));
         require(!ok(book(1,at("11:00"),at("12:00"))),"Overlap accepted");
-        int next=id(book(1,at("11:01"),at("12:00")));
+        require(!ok(book(1,at("11:01"),at("12:00"))),"Cleaning buffer ignored");
+        int next=id(book(1,at("12:01"),at("13:00")));
         require(!ok(app.checkIn(next)),"Early checkin accepted");
         require(ok(app.checkIn(first)),"Current hourly checkin failed");
         require("Đang sử dụng".equals(new RoomController(CLOCK).getRoomById(1).get("status")),"Card occupancy incorrect");
@@ -77,7 +78,7 @@ public class HourlyBookingSqlServerIT {
         require(((Number)preview.get("billedHours")).longValue()==2 && ((Number)preview.get("roomTotal")).longValue()==140000,"Invoice not rounded from captured rate");
         sql("UPDATE Rooms SET hourly_price=999999 WHERE room_id=1");
         require(((Number)app.previewCheckout(first).get("roomTotal")).longValue()==140000,"Catalog edit changed booked price");
-        var paid=app.checkOut(first,Map.of("paymentMethod","Chuyển khoản"));require(ok(paid),paid.toString());
+        var paid=app.checkOut(first,CurrentPricingTestSchema.settle(app,first));require(ok(paid),paid.toString());
         require(!ok(app.checkOut(first,Map.of())),"Duplicate payment accepted");
         var snapshot=app.getPayment(((Number)paid.get("paymentId")).intValue());require(ok(snapshot),snapshot.toString());
         require(((Map<?,?>)snapshot.get("invoice")).get("billingUnit").equals("Hour"),"Hourly snapshot lost unit");
@@ -107,7 +108,7 @@ public class HourlyBookingSqlServerIT {
         try(var conn=DBConnection.getConnection()){HourlyPricingMigration.migrate(conn);}
         require(((Number)rooms.getRoomById(3).get("hourlyPrice")).longValue()==90000,"Restart reset admin price");
         require(((Number)app.previewCheckout(packageBooking).get("roomTotal")).longValue()==330000,"Room edits changed captured package total");
-        var packagePaid=app.checkOut(packageBooking,Map.of("paymentMethod","Tiền mặt"));require(ok(packagePaid),packagePaid.toString());
+        var packagePaid=app.checkOut(packageBooking,CurrentPricingTestSchema.settle(app,packageBooking));require(ok(packagePaid),packagePaid.toString());
         var saved=(Map<?,?>)app.getPayment(((Number)packagePaid.get("paymentId")).intValue()).get("invoice");
         require(((Number)saved.get("roomTotal")).longValue()==330000 && saved.get("hourlyPackages")!=null,"Saved package invoice lost prices");
         System.out.println("PASS HOUR-06 package booking, server authority, captured prices, saved invoice and restart preservation");
@@ -123,14 +124,15 @@ public class HourlyBookingSqlServerIT {
         }
         require(ok(rooms.updateRoom(2,Map.of("roomName","Weekend room","roomType","Double","price",999999,"nightlyPricing",Map.of("weekendPrice",999999,"weekendDays",List.of(5,6))))),"Catalog edit failed");
         try(var conn=DBConnection.getConnection()){HourlyPricingMigration.migrate(conn);require(((Number)BookingInvoiceSnapshot.build(conn,mixed).get("roomTotal")).longValue()==1300000,"Weekend catalog change altered booked price");}
-        var fridayApp=new BookingController(Clock.fixed(Instant.parse("2031-01-17T03:00:00Z"),RoomSchedule.ZONE));
+        var fridayApp=new BookingController(Clock.fixed(Instant.parse("2031-01-17T07:00:00Z"),RoomSchedule.ZONE));
         require(ok(fridayApp.checkIn(mixed)),"Mixed-night checkin failed");
-        var nightPaid=fridayApp.checkOut(mixed,Map.of("paymentMethod","Tiền mặt"));require(ok(nightPaid),nightPaid.toString());
+        var nightPaid=fridayApp.checkOut(mixed,CurrentPricingTestSchema.settle(fridayApp,mixed));require(ok(nightPaid),nightPaid.toString());
         var nightInvoice=(Map<?,?>)app.getPayment(((Number)nightPaid.get("paymentId")).intValue()).get("invoice");
         require(((Number)nightInvoice.get("roomTotal")).longValue()==1300000 && nightInvoice.get("nightlyPricing")!=null,"Nightly invoice snapshot lost rates");
         require(((Number)rooms.getRoomById(2).get("price")).longValue()==999999,"Restart reset edited nightly price");
         System.out.println("PASS NIGHT-01 weekend configuration, mixed stay, client price ignored, legacy/new snapshots, paid invoice and restart preservation");
 
+        require(ok(rooms.updateRoom(3,Map.of("roomName","History room","roomType","VIP","price",1200000,"hourlyPrice",80000))),"Restore rate for history fixture");
         int partial=id(book(3,"2031-01-19T10:00","2031-01-19T13:30"));
         require(ok(app.cancelBooking(partial)),"History fixture cancellation failed");
         var history=new CustomerController().getHistory(1);

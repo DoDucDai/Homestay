@@ -16,18 +16,27 @@ function emailReturnTarget() {
 function renderEmailVerification(user) {
     verificationUser=user;
     const enabled=user.emailVerificationEnabled!==false;
+    const available=emailVerificationAvailable();
     document.getElementById('verification-email').textContent=user.email || 'Chưa có email';
-    document.getElementById('verification-description').textContent=enabled?'Xác thực email đã lưu để bảo vệ tài khoản và khôi phục mật khẩu. Nếu đổi email, bạn cần xác thực lại địa chỉ mới.':'Xác thực email đang tạm tắt. Bạn vẫn có thể sử dụng các chức năng của tài khoản.';
-    document.getElementById('verification-state').textContent=user.emailVerified?'Đã xác thực':'Chưa xác thực';
-    document.getElementById('verification-form').hidden=!enabled || !!user.emailVerified;
-    document.getElementById('verification-send').hidden=!enabled || !!user.emailVerified;
+    let description='Xác thực email đã lưu để bảo vệ tài khoản và khôi phục mật khẩu. Nếu đổi email, bạn cần xác thực lại địa chỉ mới.';
+    if(!enabled)description='Xác thực email đang tạm tắt. Bạn vẫn có thể sử dụng các chức năng của tài khoản.';
+    else if(!available)description='Dịch vụ gửi mã xác thực chưa sẵn sàng. Bạn vẫn có thể sử dụng các chức năng của tài khoản.';
+    document.getElementById('verification-description').textContent=description;
+    const state=document.getElementById('verification-state');
+    state.textContent=user.emailVerified?'Đã xác thực':'Chưa xác thực';
+    state.setAttribute('data-verified',String(Boolean(user.emailVerified)));
+    document.getElementById('verification-form').hidden=!available || !!user.emailVerified;
+    document.getElementById('verification-send').hidden=!available || !!user.emailVerified;
     const back=document.getElementById('verification-return');back.hidden=user.role!=='customer';back.href=emailReturnTarget();
     updateVerificationControls();
+}
+function emailVerificationAvailable() {
+    return !!verificationUser && verificationUser.emailVerificationEnabled!==false && verificationUser.emailVerificationAvailable!==false;
 }
 // NOTE FRONTEND: Cập nhật nút gửi/xác nhận theo trạng thái bận, cấu hình và thời gian phải chờ trước khi gửi lại.
 function updateVerificationControls() {
     const wait=Math.max(0,Math.ceil((verificationNextSend-Date.now())/1000));
-    const enabled=verificationUser && verificationUser.emailVerificationEnabled!==false;
+    const enabled=emailVerificationAvailable();
     const send=document.getElementById('verification-send');send.disabled=verificationBusy || !enabled || !!wait;
     send.textContent=wait?'Gửi lại sau '+wait+' giây':'Gửi mã xác thực';
     document.getElementById('verification-confirm').disabled=verificationBusy || !enabled;
@@ -36,7 +45,7 @@ function updateVerificationControls() {
 document.addEventListener('DOMContentLoaded',()=>{
     const status=document.getElementById('verification-status');
     document.getElementById('verification-send').addEventListener('click',async()=>{
-        if(verificationBusy || verificationUser?.emailVerificationEnabled===false)return;
+        if(verificationBusy || !emailVerificationAvailable())return;
         verificationBusy=true;updateVerificationControls();status.textContent='Đang gửi mã...';
         try {
             const result=await apiPost('/auth/email-verification/request',{});status.textContent=result.message;
@@ -47,7 +56,7 @@ document.addEventListener('DOMContentLoaded',()=>{
         finally { verificationBusy=false;updateVerificationControls(); }
     });
     document.getElementById('verification-form').addEventListener('submit',async event=>{
-        event.preventDefault();if(verificationBusy || verificationUser?.emailVerificationEnabled===false)return;
+        event.preventDefault();if(verificationBusy || !emailVerificationAvailable())return;
         const code=document.getElementById('verification-code').value.trim();
         if(!/^\d{6}$/.test(code)){status.textContent='Nhập mã gồm đúng 6 chữ số.';return;}
         verificationBusy=true;updateVerificationControls();

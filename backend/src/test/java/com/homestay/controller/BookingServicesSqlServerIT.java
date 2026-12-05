@@ -43,7 +43,7 @@ public class BookingServicesSqlServerIT {
                 }
                 CurrentPricingTestSchema.migrate(bootstrap);
                 ProcessBuilder child = new ProcessBuilder(
-                        Path.of(System.getProperty("java.home"), "bin", "java.exe").toString(),
+                        Path.of(System.getProperty("java.home"), "bin", System.getProperty("os.name").startsWith("Windows") ? "java.exe" : "java").toString(),
                         "-cp", System.getProperty("java.class.path"),
                         BookingServicesSqlServerIT.class.getName(), "--isolated-child");
                 child.environment().put("DB_NAME", database);
@@ -117,6 +117,7 @@ public class BookingServicesSqlServerIT {
 
 
     private static int reset() throws SQLException {
+        CurrentPricingTestSchema.clearOperations();
         String today=RoomSchedule.today(RoomSchedule.CLOCK).toString();
         String departure=RoomSchedule.today(RoomSchedule.CLOCK).plusDays(2).toString();
         sql("DROP TRIGGER IF EXISTS dbo.Core03FailInsert; DROP TRIGGER IF EXISTS dbo.Core03FailDelete; "
@@ -288,22 +289,30 @@ public class BookingServicesSqlServerIT {
 
         booking=reset();
         final int racingAdd=booking;
-        results=concurrent(() -> add(racingAdd,1,1),() -> controller.checkOut(racingAdd,Map.of()));
-        assertPaymentMatchesLines(results.get(1));
-        amount(paid(results.get(1)).get("serviceTotal"),success(results.get(0))?"10000":"0");
+        var addApproval=CurrentPricingTestSchema.settle(controller,racingAdd);
+        results=concurrent(() -> add(racingAdd,1,1),() -> controller.checkOut(racingAdd,addApproval));
+        Map<String,Object> addCheckout=results.get(1);
+        if (!success(addCheckout)) {
+            require(success(results.get(0)) && "BALANCE_DUE".equals(addCheckout.get("code")),"Unexpected concurrent checkout rejection: "+addCheckout);
+            require("0".equals(value("SELECT COUNT(*) FROM Payments")),"Unsettled service produced an invoice");
+            addCheckout=controller.checkOut(racingAdd,CurrentPricingTestSchema.settle(controller,racingAdd));
+        }
+        assertPaymentMatchesLines(addCheckout);
+        amount(paid(addCheckout).get("serviceTotal"),success(results.get(0))?"10000":"0");
         require(!success(add(booking,1,1)),"Service added after checkout");
         pass("add versus checkout either bills the new service or rejects it after payment");
 
         booking=reset();
         final int racingDeleteBooking=booking;final int racingDelete=line(add(booking,1,2));
-        results=concurrent(() -> controller.removeServiceFromBooking(racingDelete),() -> controller.checkOut(racingDeleteBooking,Map.of()));
+        var deleteApproval=CurrentPricingTestSchema.settle(controller,racingDeleteBooking);
+        results=concurrent(() -> controller.removeServiceFromBooking(racingDelete),() -> controller.checkOut(racingDeleteBooking,deleteApproval));
         assertPaymentMatchesLines(results.get(1));
         amount(paid(results.get(1)).get("serviceTotal"),success(results.get(0))?"0":"20000");
         require(!success(controller.removeServiceFromBooking(racingDelete)),"Service removed after checkout");
         pass("removal versus checkout either removes before billing or preserves the paid service");
 
         booking=reset();line(add(booking,1,1));
-        Map<String,Object> completed=controller.checkOut(booking,Map.of());assertPaymentMatchesLines(completed);
+        Map<String,Object> completed=controller.checkOut(booking,CurrentPricingTestSchema.settle(controller,booking));assertPaymentMatchesLines(completed);
         int paymentId=((Number)completed.get("paymentId")).intValue();
         String frozen=value("SELECT invoice_snapshot FROM Payments WHERE payment_id="+paymentId);
         int paidLine=Integer.parseInt(value("SELECT MAX(id) FROM Booking_Services"));

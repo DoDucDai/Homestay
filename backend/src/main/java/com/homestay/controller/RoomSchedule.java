@@ -89,21 +89,30 @@ final class RoomSchedule {
         }
     }
 
-    // Two DATE parameters: <= today and > today. Only maintenance is manual.
+    static final String DISPLAY_STATUS = """
+        CASE WHEN r.status=N'Bảo trì' THEN N'Bảo trì'
+             WHEN EXISTS(SELECT 1 FROM Bookings b WHERE b.room_id=r.room_id AND b.status='CheckedIn') THEN N'Đang sử dụng'
+             WHEN EXISTS(SELECT 1 FROM Bookings b WHERE b.room_id=r.room_id AND (b.status='Confirmed' OR (b.status='PendingPayment' AND b.hold_expires_at>t.observed_start))
+                  AND COALESCE(b.scheduled_start_at,b.checkin_at,CAST(b.checkin_date AS datetime2))<=t.observed_start AND COALESCE(b.scheduled_end_at,b.checkout_at,CAST(b.checkout_date AS datetime2))>t.observed_end) THEN N'Đã đặt'
+             ELSE N'Trống' END
+        """;
+    static final String OBSERVATION = "CROSS JOIN (SELECT CAST(? AS datetime2) AS observed_start,CAST(? AS datetime2) AS observed_end) t";
+
     // NOTE BACKEND: Tạo câu SELECT tính trạng thái phòng từ booking; Bảo trì ưu tiên, sau đó Đang sử dụng, Đã đặt hoặc Trống.
     static String selectRooms() {
         return """
             SELECT r.room_id,r.room_code,r.room_name,r.room_type,r.price,r.weekend_price,r.weekend_days,r.hourly_price,r.hourly_package_2,r.hourly_package_4,r.hourly_package_8,r.description,
                 r.property_id,p.property_name,p.address AS property_address,p.grace_minutes,p.cleaning_minutes,
-                (SELECT MAX(b.room_ready_at) FROM Bookings b WHERE b.room_id=r.room_id AND b.status='CheckedOut') AS room_ready_at,
-                CASE WHEN r.status=N'Bảo trì' THEN N'Bảo trì'
-                     WHEN EXISTS(SELECT 1 FROM Bookings b WHERE b.room_id=r.room_id AND b.status='CheckedIn') THEN N'Đang sử dụng'
-                     WHEN EXISTS(SELECT 1 FROM Bookings b WHERE b.room_id=r.room_id AND (b.status='Confirmed' OR (b.status='PendingPayment' AND b.hold_expires_at>t.observed_start))
-                          AND COALESCE(b.scheduled_start_at,b.checkin_at,CAST(b.checkin_date AS datetime2))<=t.observed_start AND COALESCE(b.scheduled_end_at,b.checkout_at,CAST(b.checkout_date AS datetime2))>t.observed_end) THEN N'Đã đặt'
-                     ELSE N'Trống' END AS status
+                checkout.room_ready_at, h.ready_after_at AS move_ready_after_at, t.observed_start AS observed_at,
+                COALESCE(h.status,'Unknown') AS housekeeping_status,
+            """+DISPLAY_STATUS+"""
+                AS status
             FROM Rooms r JOIN Properties p ON p.property_id=r.property_id
-            CROSS JOIN (SELECT CAST(? AS datetime2) AS observed_start,CAST(? AS datetime2) AS observed_end) t
-            """;
+            LEFT JOIN dbo.RoomHousekeeping h ON h.room_id=r.room_id
+            OUTER APPLY (SELECT TOP (1) b.room_ready_at FROM Bookings b
+                         WHERE b.room_id=r.room_id AND b.status='CheckedOut' AND b.room_ready_at IS NOT NULL
+                         ORDER BY b.room_ready_at DESC) checkout
+            """+OBSERVATION;
     }
 
     // NOTE BACKEND: Gán hai tham số ngày cho câu truy vấn trạng thái tại ngày nghiệp vụ được truyền vào.
@@ -137,8 +146,18 @@ final class RoomSchedule {
         row.put("hourlyPackages", HourlyPricing.packages(rs));
         row.put("description", rs.getString("description"));
         row.put("status", rs.getString("status"));
-        row.put("roomReadyAt",StayPolicy.iso(StayTiming.time(rs,"room_ready_at")));
+        LocalDateTime checkoutReadyAt=StayTiming.time(rs,"room_ready_at");
+        row.put("roomReadyAt",StayPolicy.iso(checkoutReadyAt));
+        row.put("housekeepingStatus",rs.getString("housekeeping_status"));
+        row.put("cleaningUntil",cleaningUntil(StayTiming.time(rs,"observed_at"),checkoutReadyAt,
+            StayTiming.time(rs,"move_ready_after_at")));
         return row;
+    }
+
+    static String cleaningUntil(LocalDateTime observedAt,LocalDateTime checkoutReadyAt,LocalDateTime moveReadyAt) {
+        LocalDateTime latest=moveReadyAt;
+        if(checkoutReadyAt!=null && (latest==null || checkoutReadyAt.isAfter(latest))) latest=checkoutReadyAt;
+        return latest!=null && latest.isAfter(observedAt) ? StayPolicy.iso(latest) : null;
     }
 
     // NOTE BACKEND: Đọc lại trạng thái đã tính từ lịch phòng theo ngày truyền vào, thay vì chỉ tin cột status đang lưu.

@@ -42,7 +42,7 @@ public class ValidationHttpSqlServerIT {
                     if (!batch.isBlank()) stmt.execute(batch);
                 }
                 ProcessBuilder child = new ProcessBuilder(
-                        Path.of(System.getProperty("java.home"), "bin", "java.exe").toString(),
+                        Path.of(System.getProperty("java.home"), "bin", System.getProperty("os.name").startsWith("Windows") ? "java.exe" : "java").toString(),
                         "-cp", System.getProperty("java.class.path"),
                         ValidationHttpSqlServerIT.class.getName(), "--isolated-child");
                 child.environment().put("DB_NAME", database);
@@ -252,41 +252,43 @@ public class ValidationHttpSqlServerIT {
 
             Client staff=new Client();var staffLogin=staff.login("customer",STAFF_PASSWORD);status(staffLogin,200);
             require("customer".equals(user(staffLogin).get("role")),"Forged login role trusted");
-            status(staff.get("/api/rooms"),200);status(staff.get("/api/services"),200);status(staff.get("/api/customers"),200);
-            status(staff.get("/api/statistics/overview"),403);
+            for(String path:List.of("/api/rooms","/api/customers","/api/statistics/overview")) status(staff.get(path),403);
+            status(staff.get("/api/services"),200);
             status(staff.write("POST","/api/rooms",Map.of()),403);
             status(staff.write("PUT","/api/rooms/1",Map.of()),403);
-            for(String path:List.of("/api/rooms/1","/api/customers/1")) status(staff.write("DELETE",path,null),403);
-            var staffService=staff.write("POST","/api/services",Map.of("serviceName","Staff catalog check","unitPrice",10000,"status","Hoạt động"));
-            status(staffService,200);require(Boolean.TRUE.equals(data(staffService).get("success")),"Staff service create failed");
-            int editableServiceId=Integer.parseInt(value("SELECT MAX(service_id) FROM Services"));
-            status(staff.write("PUT","/api/services/"+editableServiceId,Map.of("serviceName","Staff catalog updated","unitPrice",12000,"status","Ngừng")),200);
-            require("12000".equals(value("SELECT unit_price FROM Services WHERE service_id="+editableServiceId)),"Staff service edit not persisted");
-            status(staff.write("DELETE","/api/services/"+editableServiceId,null),200);
-            require("0".equals(value("SELECT COUNT(*) FROM Services WHERE service_id="+editableServiceId)),"Staff service delete not persisted");
+            for(String path:List.of("/api/rooms/1","/api/customers/1","/api/services/1")) status(staff.write("DELETE",path,null),403);
+            status(staff.write("POST","/api/services",Map.of("serviceName","Forged catalog","unitPrice",10000,"status","Hoạt động")),403);
+            status(staff.write("PUT","/api/services/1",Map.of("serviceName","Forged edit","unitPrice",12000,"status","Ngừng")),403);
             status(staff.send("PUT","/api/rooms/1",Map.of("role","admin","userId",1),Map.of("X-CSRF-TOKEN",staff.token,"X-Role","admin")),403);
-            pass("staff service catalog writes persist; room writes, statistics, customer deletion and forged role are denied");
+            pass("customer sessions cannot read operational profiles, modify catalogs or forge admin authority");
+            Client operator=admin;
 
-            var customer=staff.write("POST","/api/customers",Map.of("fullName","Test guest","cccd","000000000001","phone","0900000000"));
-            status(customer,200);require(Boolean.TRUE.equals(data(customer).get("success")),"Staff customer create failed");
+            var customer=operator.write("POST","/api/customers",Map.of("fullName","Test guest","cccd","000000000001","phone","0900000000"));
+            status(customer,200);require(Boolean.TRUE.equals(data(customer).get("success")),"Admin customer create failed");
             int customerId=Integer.parseInt(value("SELECT MAX(customer_id) FROM Customers"));
             int roomId=Integer.parseInt(value("SELECT MAX(room_id) FROM Rooms"));
             sql("INSERT INTO Services(service_name,unit_price,status) VALUES(N'Water',10000,N'Hoạt động')");
             int serviceId=Integer.parseInt(value("SELECT MAX(service_id) FROM Services"));
             java.time.LocalDate today=java.time.LocalDate.now(java.time.ZoneId.of("Asia/Ho_Chi_Minh"));
-            var booking=staff.write("POST","/api/bookings",Map.of("customerId",customerId,"roomId",roomId,"checkinDate",today.toString(),"checkoutDate",today.plusDays(1).toString()));
-            status(booking,200);require(Boolean.TRUE.equals(data(booking).get("success")),"Staff booking failed");
+            var booking=operator.write("POST","/api/bookings",Map.of("customerId",customerId,"roomId",roomId,"checkinDate",today.toString(),"checkoutDate",today.plusDays(1).toString()));
+            status(booking,200);require(Boolean.TRUE.equals(data(booking).get("success")),"Admin booking failed");
             int bookingId=((Number)data(booking).get("bookingId")).intValue();
-            com.homestay.controller.OperationsTestSupport.inspectedGuest(bookingId);status(staff.write("PUT","/api/checkin/"+bookingId,com.homestay.controller.OperationsTestSupport.checkinRevision(bookingId)),200);
-            var service=staff.send("POST","/api/bookings/"+bookingId+"/services",Map.of("serviceId",serviceId,"quantity",2),Map.of("X-CSRF-TOKEN",staff.token,"Idempotency-Key",java.util.UUID.randomUUID().toString()));status(service,200);
-            require(Boolean.TRUE.equals(data(service).get("success")),"Staff service add failed");
+            com.homestay.controller.OperationsTestSupport.readyAll();
+            com.homestay.controller.OperationsTestSupport.inspectedGuest(bookingId);status(operator.write("PUT","/api/checkin/"+bookingId,com.homestay.controller.OperationsTestSupport.checkinRevision(bookingId)),200);
+            var service=operator.send("POST","/api/bookings/"+bookingId+"/services",Map.of("serviceId",serviceId,"quantity",2),Map.of("X-CSRF-TOKEN",operator.token,"Idempotency-Key",java.util.UUID.randomUUID().toString()));status(service,200);
+            require(Boolean.TRUE.equals(data(service).get("success")),"Admin service add failed");
             int lineId=((Number)data(service).get("bookingServiceId")).intValue();
-            var removal=staff.write("DELETE","/api/bookings/services/"+lineId,null);status(removal,200);
-            require(Boolean.TRUE.equals(data(removal).get("success")),"Staff service delete failed");
-            var payment=staff.write("POST","/api/checkout/"+bookingId,Map.of());status(payment,200);
-            require(Boolean.TRUE.equals(data(payment).get("success")),"Staff checkout failed");
-            status(staff.get("/api/payments/"+data(payment).get("paymentId")),200);
-            pass("staff customer/booking/check-in/service add-delete/checkout/invoice flow works through protected HTTP APIs");
+            var removal=operator.write("DELETE","/api/bookings/services/"+lineId,null);status(removal,200);
+            require(Boolean.TRUE.equals(data(removal).get("success")),"Admin service delete failed");
+            var previewResponse=operator.get("/api/checkout/preview/"+bookingId);status(previewResponse,200);var preview=data(previewResponse);
+            var ledgerResponse=operator.get("/api/bookings/"+bookingId+"/ledger");status(ledgerResponse,200);var ledger=data(ledgerResponse);
+            var intentResponse=operator.send("POST","/api/bookings/"+bookingId+"/payment-intents",Map.of("method","Cash","purpose","Balance","expectedTotal",ledger.get("total")),Map.of("X-CSRF-TOKEN",operator.token,"Idempotency-Key",java.util.UUID.randomUUID().toString()));
+            status(intentResponse,200);var intent=data(intentResponse);
+            status(operator.write("POST","/api/bookings/"+bookingId+"/payment-intents/"+intent.get("intentId")+"/confirm",Map.of("receivedAmount",intent.get("amount"),"reason","Explicit test receipt")),200);
+            var payment=operator.write("POST","/api/checkout/"+bookingId,Map.of("expectedGrandTotal",preview.get("grandTotal"),"expectedStayRevision",preview.get("stayRevision")));status(payment,200);
+            require(Boolean.TRUE.equals(data(payment).get("success")),"Admin checkout failed");
+            status(operator.get("/api/payments/"+data(payment).get("paymentId")),200);
+            pass("admin customer/booking/check-in/service add-delete/checkout/invoice flow works through protected HTTP APIs");
 
             Client cors=new Client();
             var allowed=cors.send("OPTIONS","/api/rooms",null,Map.of("Origin","http://localhost:5500","Access-Control-Request-Method","GET","Access-Control-Request-Headers","X-CSRF-TOKEN"));
@@ -300,7 +302,7 @@ public class ValidationHttpSqlServerIT {
             Client forged=new Client();status(forged.send("GET","/api/rooms",null,Map.of("Cookie","HOMESTAY_SESSION=fake-session")),401);
             String oldCookie=staff.session();status(staff.write("POST","/api/auth/logout",null),200);
             status(staff.get("/api/auth/me"),401);
-            Client replay=new Client();status(replay.send("GET","/api/rooms",null,Map.of("Cookie","HOMESTAY_SESSION="+oldCookie)),401);
+            Client replay=new Client();status(replay.send("GET","/api/auth/me",null,Map.of("Cookie","HOMESTAY_SESSION="+oldCookie)),401);
             pass("server-expired, forged, logged-out and replayed sessions cannot access protected APIs");
 
             Client peer=new Client();status(peer.login("admin",ADMIN_PASSWORD),200);
@@ -328,7 +330,9 @@ public class ValidationHttpSqlServerIT {
 
     @SuppressWarnings("unchecked")
     private static void runCustomerHistoryChecks(Client admin) throws Exception {
-        Client staff=new Client();status(staff.login("customer",STAFF_PASSWORD),200);
+        Client staff=admin;
+        Client customerSession=new Client();status(customerSession.login("customer",STAFF_PASSWORD),200);
+        error(customerSession.get("/api/customers"),403);
         status(staff.write("POST","/api/customers",Map.of("fullName","History O'Neil","documentType","PASSPORT","cccd","HX123456","phone","0987654321")),200);
         int fresh=Integer.parseInt(value("SELECT MAX(customer_id) FROM Customers"));
         for(String term:List.of("History O'Neil","HX123456","0987654321")) {
@@ -374,7 +378,7 @@ public class ValidationHttpSqlServerIT {
         require(expected.equals(data(admin.get("/api/customers/"+owner+"/history")).get("totalPaid")),"Catalog edits changed customer spending");
         status(staff.get("/api/payments/"+paid.get("paymentId")),200);
         require("0".equals(data(staff.get("/api/customers/"+fresh+"/history")).get("totalPaid")),"History leaks another customer payments");
-        error(admin.write("DELETE","/api/customers/"+owner,null),409);error(staff.write("DELETE","/api/customers/"+owner,null),403);
+        error(admin.write("DELETE","/api/customers/"+owner,null),409);error(customerSession.write("DELETE","/api/customers/"+owner,null),403);
         pass("FE-04 payment details remain frozen/scoped and customer deletion respects history and staff role");
         sql("EXEC sp_rename 'dbo.Bookings','Bookings_HistoryOffline'");
         try { error(admin.get("/api/customers/"+owner+"/history"),503); }

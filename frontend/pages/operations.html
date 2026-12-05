@@ -10,23 +10,21 @@
     <link rel="stylesheet" href="../css/operations.css">
     <link rel="icon" type="image/svg+xml" href="../css/images/homestay-logo.svg">
 </head>
-<body class="operations-page">
+<body class="session-pending operations-page">
 <a class="skip-link" href="#main-content">Bỏ qua điều hướng</a>
-<header class="operations-bar">
-    <nav class="operations-nav" aria-label="Điều hướng vận hành">
-        <a class="operations-home" href="landing.html"><img src="../css/images/homestay-logo.svg" alt="" width="28" height="28">Trang chủ</a>
-        <a href="rooms.html">Quản lý phòng</a><a href="operations.html" aria-current="page">Vận hành phòng</a>
-        <a href="bookings.html">Lịch đặt phòng</a><a href="checkin.html">Nhận phòng</a><a href="checkout.html">Trả phòng</a>
-        <a href="payments.html">Sổ thanh toán</a><a href="services.html">Dịch vụ</a>
-    </nav>
-</header>
-<main id="main-content" class="booking-workspace operations-main" tabindex="-1">
+<div id="session-status" class="session-status" role="status" aria-live="polite">
+    <span id="session-message">Đang kiểm tra phiên đăng nhập...</span>
+    <button id="session-retry" class="btn btn-secondary" hidden>Thử lại</button>
+</div>
+<div class="wrapper">
+<nav id="app-sidebar" class="sidebar" aria-label="Điều hướng chính"></nav>
+<main id="main-content" class="main-content" tabindex="-1">
+    <div class="booking-workspace operations-main">
     <header class="operations-heading">
         <h1>Vận hành phòng</h1>
         <p>Theo dõi khách đến, khách trả phòng và công việc dọn phòng.</p>
     </header>
     <form id="operations-filter" class="work-form operations-filters">
-        <label>Cơ sở<select id="operations-property"><option value="">Tất cả cơ sở</option></select></label>
         <label>Mã đơn hoặc tên khách<input id="operations-search" type="search" maxlength="100" placeholder="Ví dụ BK123"></label>
         <label>Trạng thái đơn<select id="operations-booking-status">
             <option value="">Tất cả</option><option value="Confirmed">Chờ nhận phòng</option><option value="CheckedIn">Đang ở</option>
@@ -68,8 +66,12 @@
     </div>
     <section id="operations-stay" class="work-section" hidden></section>
     <section id="operations-changes" class="work-section" hidden></section>
+    </div>
 </main>
-<script src="../js/private-workspace.js"></script><script src="../js/api.js"></script><script src="../js/payment-ledger.js"></script>
+</div>
+<script src="../js/private-workspace.js"></script>
+<script src="../js/api.js"></script><script src="../js/shell.js"></script><script src="../js/account.js"></script>
+<script src="../js/payment-ledger.js"></script>
 <script src="../js/booking-changes.js"></script><script src="../js/stay-operations.js"></script><script src="../js/front-desk.js"></script>
 <script src="../js/operations-page.js"></script>
 </body>

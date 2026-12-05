@@ -2,7 +2,10 @@ let guestStayPicker,guestStayBooking,guestStayBusy=false,guestStayAttempt=null,g
 const stayServiceEl=id=>document.getElementById('guest-stay-'+id);
 const guestStayId=Number(new URLSearchParams(window.location.search).get('booking'));
 function guestStayControls(){
-    stayServiceEl('send').disabled=guestStayBusy||(!guestStayAttempt&&(!guestStayBooking||guestStayBooking.status!=='CheckedIn'||!stayServiceEl('ack').checked));
+    const canRequest=guestStayBooking?.status==='CheckedIn'&&Boolean(guestStayPicker?.rows.size);
+    const selected=Boolean(stayServiceEl('picker').querySelector('input[type="radio"]:checked'));
+    stayServiceEl('actions').hidden=!canRequest;
+    stayServiceEl('send').disabled=guestStayBusy||(!guestStayAttempt&&(!canRequest||!selected||!stayServiceEl('ack').checked));
     stayServiceEl('reload').disabled=guestStayBusy||Boolean(guestStayAttempt);stayServiceEl('send').textContent=guestStayAttempt?'Kiểm tra và gửi lại yêu cầu cũ':'Gửi yêu cầu dịch vụ';
     for(const node of document.querySelectorAll('#guest-stay-picker input,#guest-stay-picker button'))node.disabled=guestStayBusy||Boolean(guestStayAttempt);
 }
@@ -12,9 +15,22 @@ async function loadGuestStayServices(){
         if(!Number.isInteger(guestStayId)||guestStayId<1)throw Error('Liên kết đặt phòng chưa hợp lệ.');
         const [booking,result]=await Promise.all([apiGet('/guest/bookings/'+guestStayId),apiGet('/guest/bookings/'+guestStayId+'/service-requests')]);if(epoch!==guestStayEpoch)return;guestStayBooking=booking;
         stayServiceEl('summary').textContent=(booking.reference||'Đặt phòng '+guestStayId)+' · '+booking.roomName+' · '+(serviceBookingLabels[result.bookingStatus]||result.bookingStatus);
+        stayServiceEl('back').href='guest-bookings.html?booking='+guestStayId;
+        stayServiceEl('back').textContent='← Chi tiết đặt phòng';
         renderServiceRequests(stayServiceEl('requests'),result,false,loadGuestStayServices);
-        guestStayPicker=new GuestServicePicker(stayServiceEl('picker'),()=>({roomId:booking.roomId,unit:booking.billingUnit,start:booking.scheduledStartAt,end:booking.scheduledEndAt,guests:result.guests}),()=>{stayServiceEl('ack').checked=false;guestStayControls();});await guestStayPicker.load();
-        stayServiceEl('status').textContent=result.bookingStatus==='CheckedIn'?'Chọn dịch vụ để gửi yêu cầu.':'Chỉ gửi bổ sung khi đang ở; dịch vụ trước khi đến được chọn trong báo giá.';
+        stayServiceEl('picker').replaceChildren();
+        if(result.bookingStatus!=='CheckedIn'){
+            guestStayPicker=null;
+            stayServiceEl('status').textContent='Chỉ gửi bổ sung khi đang lưu trú. Bạn có thể chọn dịch vụ trước khi đến trong lúc đặt phòng.';
+            return;
+        }
+        stayServiceEl('status').textContent='';
+        guestStayPicker=new GuestServicePicker(stayServiceEl('picker'),()=>({roomId:booking.roomId,unit:booking.billingUnit,start:booking.scheduledStartAt,end:booking.scheduledEndAt,guests:result.guests}),()=>{
+            stayServiceEl('ack').checked=false;
+            stayServiceEl('status').textContent=guestStayPicker.rows.size?'Chọn một dịch vụ, số lượng và giờ dùng. Giá được kiểm tra lại khi gửi.':'';
+            guestStayControls();
+        },{single:true});
+        await guestStayPicker.load();
     }catch(error){guestStayBooking=null;stayServiceEl('status').textContent=error.message;}
     finally{guestStayBusy=false;guestStayControls();}
 }

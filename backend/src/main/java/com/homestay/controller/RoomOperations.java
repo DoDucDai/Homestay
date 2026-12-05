@@ -1,5 +1,6 @@
 package com.homestay.controller;
 import com.homestay.api.*;
+import com.homestay.db.DBConnection;
 import com.homestay.security.AppUser;
 import org.springframework.stereotype.Service;
 import java.sql.*;
@@ -35,7 +36,7 @@ public final class RoomOperations {
         Input.oneOf(group,Set.of("","arrivals","departures","overdue","finance"),"Nhóm công việc");
         if(status!=null && !status.isBlank()) Input.oneOf(status,STATUSES,"Trạng thái");
         if(search.length()>100) throw ApiErrors.invalid("Tìm theo mã đơn hoặc tên khách (tối đa 100 ký tự).");
-        return transaction(c -> {
+        try (var c=DBConnection.getConnection()) {
             String scope=property==null?"":" AND r.property_id=?";
             var roomArgs=new ArrayList<Object>();
             if(property!=null) roomArgs.add(property);
@@ -44,7 +45,8 @@ public final class RoomOperations {
                 SELECT r.room_id AS roomId,r.room_code AS roomCode,r.room_name AS roomName,r.property_id AS propertyId,
                     r.status AS inventoryStatus,COALESCE(h.status,'Unknown') AS housekeepingStatus,
                     COALESCE(h.revision,0) AS revision,h.updated_by AS updatedBy,
-                    (SELECT MAX(room_ready_at) FROM dbo.Bookings b WHERE b.room_id=r.room_id AND b.status='CheckedOut') AS checkoutReadyAfter,
+                    (SELECT TOP (1) room_ready_at FROM dbo.Bookings b WHERE b.room_id=r.room_id
+                        AND b.status='CheckedOut' AND b.room_ready_at IS NOT NULL ORDER BY b.room_ready_at DESC) AS checkoutReadyAfter,
                     h.ready_after_at AS moveReadyAfter,
                     (SELECT TOP(1) booking_id FROM dbo.Bookings b WHERE b.room_id=r.room_id AND b.status='CheckedIn') AS occupiedBooking
                 FROM dbo.Rooms r LEFT JOIN dbo.RoomHousekeeping h ON h.room_id=r.room_id WHERE 1=1
@@ -54,6 +56,9 @@ public final class RoomOperations {
 
             Clock observed=Clock.fixed(clock.instant(),RoomSchedule.ZONE);
             LocalDateTime now=HourlyStay.now(observed);
+            for(var room:rooms) {
+                room.put("cleaningUntil",RoomSchedule.cleaningUntil(now,time(room,"checkoutReadyAfter"),time(room,"moveReadyAfter")));
+            }
             var bookings=bookingPage(c,property,bookingOffset,status,date,view,group,search.strip(),now);
             boolean bookingHasMore=bookings.size()>15;
             if(bookingHasMore) bookings.removeLast();
@@ -64,7 +69,9 @@ public final class RoomOperations {
             }
             return Map.of("success",true,"rooms",rooms,"bookings",bookings,"hasMore",more,"offset",offset,
                 "bookingOffset",bookingOffset,"bookingHasMore",bookingHasMore,"observedAt",observed.instant().toString());
-        });
+        } catch (SQLException error) {
+            throw ApiErrors.databaseFailure(error);
+        }
     }
 
     private List<Map<String,Object>> bookingPage(Connection c,Integer property,int offset,String status,LocalDate date,
@@ -104,7 +111,15 @@ public final class RoomOperations {
         String sort="history".equals(view)?"bookingId DESC":
             "CASE WHEN arrivalOverdue=1 OR overdue=1 THEN 0 WHEN needsFinance=1 THEN 1 ELSE 2 END,scheduledStartAt,bookingId";
         return rows(c,"""
-            WITH observed AS (SELECT CAST(? AS datetime2) AS observedAt), work AS (
+            WITH observed AS (SELECT CAST(? AS datetime2) AS observedAt),
+            pending_refunds AS (
+                SELECT booking_id,COUNT(*) AS total FROM dbo.PaymentRefundRequests WHERE status='Pending' GROUP BY booking_id
+            ), payment_reviews AS (
+                SELECT booking_id,COUNT(*) AS total FROM dbo.PaymentIntents WHERE status='Review' GROUP BY booking_id
+            ), balances AS (
+                SELECT booking_id,SUM(CASE WHEN kind='Receipt' THEN amount ELSE -amount END) AS net
+                FROM dbo.PaymentEntries GROUP BY booking_id
+            ), work AS (
                 SELECT b.booking_id AS bookingId,b.room_id AS roomId,r.property_id AS propertyId,
                     r.room_code AS roomCode,b.booker_user_id AS bookerId,b.stay_revision AS stayRevision,
                     g.reference,COALESCE(JSON_VALUE(g.contact_snapshot,'$.fullName'),p.full_name) AS customerName,
@@ -112,9 +127,8 @@ public final class RoomOperations {
                     o.observedAt,
                 """+StayTiming.CHECKIN_START+" AS scheduledStartAt, "+StayTiming.END+"""
                     AS scheduledEndAt,b.actual_checkin_at AS actualCheckinAt,
-                    (SELECT COUNT(*) FROM dbo.BookingChangeRequests q WHERE q.booking_id=b.booking_id AND q.status IN ('Requested','Quoted')) AS changeRequests,
-                    (SELECT COUNT(*) FROM dbo.PaymentRefundRequests f WHERE f.booking_id=b.booking_id AND f.status='Pending') AS pendingRefunds,
-                    (SELECT COUNT(*) FROM dbo.PaymentIntents i WHERE i.booking_id=b.booking_id AND i.status='Review') AS paymentsToReview,
+                    COALESCE(pending_refunds.total,0) AS pendingRefunds,
+                    COALESCE(payment_reviews.total,0) AS paymentsToReview,balances.net,
                     COALESCE(n.retained_amount,t.agreed_fee,f.grand_total,0) AS closureTotal
                 FROM dbo.Bookings b JOIN dbo.Rooms r ON r.room_id=b.room_id
                 LEFT JOIN dbo.Customers p ON p.customer_id=b.customer_id
@@ -122,6 +136,9 @@ public final class RoomOperations {
                 LEFT JOIN dbo.BookingNoShows n ON n.booking_id=b.booking_id
                 LEFT JOIN dbo.BookingCancellationTerms t ON t.booking_id=b.booking_id
                 LEFT JOIN dbo.Payments f ON f.booking_id=b.booking_id
+                LEFT JOIN pending_refunds ON pending_refunds.booking_id=b.booking_id
+                LEFT JOIN payment_reviews ON payment_reviews.booking_id=b.booking_id
+                LEFT JOIN balances ON balances.booking_id=b.booking_id
                 CROSS JOIN observed o WHERE 1=1
             """+scope+"""
             ), classified AS (
@@ -129,15 +146,19 @@ public final class RoomOperations {
                     CAST(CASE WHEN status='Confirmed' AND actualCheckinAt IS NULL AND scheduledEndAt<=observedAt THEN 1 ELSE 0 END AS bit) AS arrivalOverdue,
                     CAST(CASE WHEN status='CheckedIn' AND scheduledEndAt<=observedAt THEN 1 ELSE 0 END AS bit) AS overdue,
                     CAST(CASE WHEN pendingRefunds>0 OR paymentsToReview>0 OR
-                        (status IN ('CheckedOut','Cancelled','Expired','NoShow') AND closureTotal <
-                            (SELECT SUM(CASE WHEN e.kind='Receipt' THEN e.amount ELSE -e.amount END)
-                             FROM dbo.PaymentEntries e WHERE e.booking_id=work.bookingId)) THEN 1 ELSE 0 END AS bit) AS needsFinance
+                        (status IN ('CheckedOut','Cancelled','Expired','NoShow') AND closureTotal<net)
+                        THEN 1 ELSE 0 END AS bit) AS needsFinance
                 FROM work
+            ), booking_page AS (
+                SELECT * FROM classified WHERE
+            """+filter+" ORDER BY "+sort+" OFFSET ? ROWS FETCH NEXT 16 ROWS ONLY"+"""
             )
             SELECT bookingId,roomId,propertyId,roomCode,bookerId,stayRevision,reference,customerName,status,
-                scheduledStartAt,scheduledEndAt,actualCheckinAt,changeRequests,pendingRefunds,paymentsToReview,
-                arrivalOverdue,overdue,needsFinance
-            FROM classified WHERE
-            """+filter+" ORDER BY "+sort+" OFFSET ? ROWS FETCH NEXT 16 ROWS ONLY",args.toArray());
+                scheduledStartAt,scheduledEndAt,actualCheckinAt,
+                (SELECT COUNT(*) FROM dbo.BookingChangeRequests q WHERE q.booking_id=booking_page.bookingId
+                    AND q.status IN ('Requested','Quoted')) AS changeRequests,
+                pendingRefunds,paymentsToReview,arrivalOverdue,overdue,needsFinance
+            FROM booking_page ORDER BY
+            """+sort,args.toArray());
     }
 }

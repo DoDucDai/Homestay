@@ -13,22 +13,30 @@ class Element{
  addEventListener(event,callback){this.events[event]=callback;}
  setAttribute(key,value){this.attributes[key]=value;}
 }
-async function anonymousLanding(){
- const nodes=Object.fromEntries(['landing-account','landing-greeting','landing-sync','landing-room-type','landing-year','landing-date','landing-time','landing-search','landing-search-error'].map(id=>[id,new Element()]));
- const links=['reserve.html','assistant.html','policies.html#bao-mat','explore.html','bookings.html','account.html','statistics.html'].map(route=>({href:'http://homestay.test/pages/'+route}));
+async function landingNavigation(role){
+ const nodes=Object.fromEntries(['public-account','landing-greeting','landing-sync','landing-room-type','landing-year','landing-date','landing-time','landing-search','landing-search-error'].map(id=>[id,new Element()]));
+ const links=['reserve.html','assistant.html','policies.html#bao-mat','explore.html','support.html','bookings.html','account.html','statistics.html'].map(route=>({href:'http://homestay.test/pages/'+route}));
  let ready;
  const location={origin:'http://homestay.test',pathname:'/pages/landing.html',search:'',hash:'',href:'http://homestay.test/pages/landing.html'};
  const ctx={document:{getElementById:id=>nodes[id],querySelectorAll:()=>links,addEventListener:(event,cb)=>{if(event==='DOMContentLoaded')ready=cb;}},
-  window:{location,addEventListener(){}},fetch:async()=>({ok:true,json:async()=>[]}),responseJson:async r=>r.json(),expectList:x=>x,showRequestError(){},checkLogin:async()=>null,renderPublicAccount(){},selectOption:(value,text)=>({value,text}),
+  window:{location,addEventListener(){}},fetch:async()=>({ok:true,json:async()=>[]}),responseJson:async r=>r.json(),expectList:x=>x,showRequestError(){},checkLogin:async()=>role?{role,username:role}:null,renderPublicAccount(){},selectOption:(value,text)=>({value,text}),
   vietnamNow:()=> '2026-11-02T10:00:00',Date,URL,URLSearchParams,Set,setInterval(){},clearInterval(){}};
  vm.runInNewContext(script('landing.js'),ctx);await ready();
- for(let i=0;i<4;i++)assert.ok(links[i].href.startsWith('http://homestay.test/pages/'),'Public destination must remain public: '+links[i].href);
- for(let i=4;i<links.length;i++)assert.ok(links[i].href.startsWith('login.html?next='),'Protected destination must retain login redirect');
+ if(role!=='admin'){
+  assert.equal(nodes['landing-search'].events.submit,undefined);
+  assert.doesNotMatch(fs.readFileSync(path.join(root,'pages','landing.html'),'utf8'),/landing-calendar|reservation-calendar\.js/);
+  if(!role){
+   for(let i=0;i<5;i++)assert.ok(links[i].href.startsWith('http://homestay.test/pages/'),'Public destination must remain public: '+links[i].href);
+   for(let i=5;i<links.length;i++)assert.ok(links[i].href.startsWith('login.html?next='),'Protected destination must retain login redirect');
+  }
+  return;
+ }
  nodes['landing-date'].value='2026-11-10';nodes['landing-time'].value='13:45';nodes['landing-room-type'].value='VIP';
  nodes['landing-search'].events.submit({preventDefault(){}});
  const reservation=new URL(location.href,'http://homestay.test/pages/landing.html');
- assert.equal(reservation.pathname,'/pages/reserve.html');
- assert.equal(reservation.searchParams.get('checkinAt'),'2026-11-10T13:45+07:00');
+ assert.equal(reservation.pathname,'/pages/bookings.html');
+ assert.equal(reservation.searchParams.get('date'),'2026-11-10');
+ assert.equal(reservation.searchParams.get('hour'),'13');
  assert.equal(reservation.searchParams.get('type'),'VIP');
  location.href='landing.html';nodes['landing-date'].value='2020-01-01';nodes['landing-search'].events.submit({preventDefault(){}});
  assert.equal(location.href,'landing.html');assert.equal(nodes['landing-search-error'].hidden,false);
@@ -40,16 +48,19 @@ function loginRedirects(){
  for(const route of ['/pages/assistant.html','/pages/reserve.html?room=7','/pages/policies.html#bao-mat','/pages/bookings.html?date=2026-11-10&type=VIP']){
   location.search='?next='+encodeURIComponent(route);assert.equal(ctx.loginDestination({role:'admin'}),route);
  }
- for(const route of ['/pages/support.html#contact-request','/pages/guest-bookings.html?booking=1&view=payment#detail','/pages/documents.html?entry=2','/pages/guest-services.html?booking=1']){
+ for(const route of ['/pages/reserve.html?room=7&checkinAt=2026-12-01T14%3A00%3A00%2B07%3A00&guests=2&search=1','/pages/explore.html?room=7&search=1','/pages/support.html#contact-request','/pages/guest-bookings.html?booking=1&view=payment#detail','/pages/documents.html?entry=2','/pages/guest-services.html?booking=1']){
   location.search='?next='+encodeURIComponent(route);assert.equal(ctx.loginDestination({role:'customer'}),route);
  }
  for(const route of ['/pages/operations.html?arrival=17&action=cancel#operations-desk','/pages/payments.html?booking=12']){
   location.search='?next='+encodeURIComponent(route);assert.equal(ctx.loginDestination({role:'admin'}),route);
-  assert.equal(ctx.loginDestination({role:'customer'}),'reserve.html');
+  assert.equal(ctx.loginDestination({role:'customer'}),'landing.html');
  }
  location.search='?next='+encodeURIComponent('/pages/landing.html');
  assert.equal(ctx.loginDestination({role:'admin'}),'bookings.html');
- assert.equal(ctx.loginDestination({role:'customer'}),'reserve.html');
+ assert.equal(ctx.loginDestination({role:'customer'}),'landing.html');
+ location.search='';
+ assert.equal(ctx.loginDestination({role:'customer'}),'landing.html');
+ assert.equal(ctx.loginDestination({role:'admin'}),'bookings.html');
  for(const route of ['https://evil.example/pages/bookings.html','/api/auth/logout','/pages/../admin','javascript:alert(1)']){
   location.search='?next='+encodeURIComponent(route);assert.equal(ctx.loginDestination(),'landing.html');
  }
@@ -68,4 +79,17 @@ async function logoutWithoutEndingRealSession(){
   ctx.window.location.pathname=route;assert.equal(ctx.hasPublicHeader(),true);
  }
 }
-(async()=>{await anonymousLanding();loginRedirects();await logoutWithoutEndingRealSession();console.log('Landing navigation passed: public/protected links, search filters, invalid dates, safe login return URLs and mocked logout.');})().catch(error=>{console.error(error);process.exitCode=1;});
+async function bookingTermsDialog(){
+ const nodes=new Map();const get=id=>{if(!nodes.has(id))nodes.set(id,new Element());return nodes.get(id);};
+ const terms={deposit:'Giữ phòng',cancellation:'Điều kiện hủy',noShow:'Quá hạn nhận'};
+ let opened=false;get('booking-terms-dialog').showModal=()=>{opened=true;};
+ const ctx={document:{getElementById:get},API_BASE:'/api',fetch:async()=>({}),responseJson:async()=>terms,
+  textNode:(_tag,text)=>text,actionButton:()=>{}};
+ vm.runInNewContext(script('policies.js'),ctx);
+ await ctx.loadPublicBookingTerms();
+ get('booking-terms-open').events.click();
+ assert.equal(opened,true);
+ assert.deepEqual(get('booking-terms-dialog-content').children,get('public-booking-terms').children);
+ assert.equal(get('booking-terms-dialog-content').children.length,3);
+}
+(async()=>{for(const role of [null,'customer','admin'])await landingNavigation(role);loginRedirects();await logoutWithoutEndingRealSession();await bookingTermsDialog();console.log('Landing navigation passed: public/protected links, admin search, login return URLs and the terms dialog.');})().catch(error=>{console.error(error);process.exitCode=1;});

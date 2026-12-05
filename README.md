@@ -5,18 +5,27 @@ nhận/trả phòng, dịch vụ, hóa đơn, báo cáo và trợ lý Mochi.
 
 ## Cấu trúc
 
-- `backend/src/main`: Java 17, Spring Boot, JDBC và bảo mật.
+- `backend/src/main`: Java 25 LTS, Spring Boot, JDBC và bảo mật.
 - `frontend`: giao diện HTML/CSS/JavaScript, font và ảnh phòng.
 - `database`: schema, migration và truy vấn SQL Server.
 - `ai-rag`: dịch vụ Python, dữ liệu kiến thức và giao diện Mochi.
 - `backend/src/test`, `ai-rag/tests`, `docker/tests`: mã kiểm thử.
 - `backend/scripts`: build, chạy, kiểm thử và nhập dữ liệu demo.
-- `contributions`: dữ liệu CSV dùng bởi công cụ nhập và kiểm thử.
+- `installer`, `setup`: mã bộ cài và file cài Windows.
+- `scripts`: công cụ phát triển, đóng gói và kiểm thử.
 - `docker`, `Dockerfile`, `compose.yaml`, `render.yaml`, `vercel.json`: triển khai.
 
 ## Chạy local
 
-Cần JDK 17, SQL Server và Python 3.10 trở lên. Node.js dùng cho kiểm thử JavaScript.
+**Windows 10/11 x64:** tải và chạy
+[Homestay-Setup-Windows.cmd](setup/Homestay-Setup-Windows.cmd).
+Bộ cài chuẩn bị Java, Python, SQL Server Express và database mẫu, sau đó mở web.
+Xem [hướng dẫn cài đặt](installer/README.md) để biết yêu cầu máy và cách sử dụng.
+
+**Ubuntu hoặc chạy từ mã nguồn:** cần cấu hình SQL Server riêng. Các ghi chú về
+máy cá nhân và dữ liệu cũ được giữ cục bộ.
+
+Cần JDK 25, SQL Server và Python 3.10 trở lên. Node.js dùng cho kiểm thử JavaScript.
 
 1. Tạo `.env` theo `.env.example` và điền cấu hình SQL Server.
 2. Khởi tạo database mới bằng `database/schema.sql`; với database hiện có,
@@ -24,7 +33,7 @@ Cần JDK 17, SQL Server và Python 3.10 trở lên. Node.js dùng cho kiểm th
 3. Từ thư mục `backend`, chạy:
 
 ```powershell
-.\mvnw.cmd "-Dmaven.repo.local=D:\Thuctap\.maven-cache" spring-boot:run
+.\mvnw.cmd spring-boot:run
 ```
 
 4. Từ thư mục dự án, chạy `start-mochi.cmd` trong cửa sổ khác.
@@ -34,7 +43,7 @@ Cần JDK 17, SQL Server và Python 3.10 trở lên. Node.js dùng cho kiểm th
 
 ```powershell
 # Từ backend
-.\mvnw.cmd "-Dmaven.repo.local=D:\Thuctap\.maven-cache" package
+.\mvnw.cmd package
 
 # Từ thư mục dự án
 powershell -File backend/scripts/build-release.ps1
@@ -50,4 +59,17 @@ Thông tin chạy Mochi: [ai-rag/README.md](ai-rag/README.md).
 
 Không commit `.env`, khóa API, mật khẩu, SQLite hoặc bản sao dữ liệu cá nhân.
 
-Website chỉ có hai quyền: `admin` và `customer` (khách hàng). Khách hàng dùng chung các chức năng trước đây của nhân viên: đặt phòng, hồ sơ khách lưu trú, nhận/trả phòng, dịch vụ và thanh toán. Quản lý phòng, thống kê, xóa hồ sơ khách và quản trị AI dành cho admin. Khi backend khởi động, migration 009 chuyển tài khoản `staff`/`member` cũ sang `customer`, giữ nguyên mật khẩu và dữ liệu, đồng thời yêu cầu đăng nhập lại cho tài khoản đã đổi quyền. Không còn trang đặt phòng riêng cho member.
+## Chức năng
+
+Website có hai quyền `admin`, `customer`; quyền và sở hữu đơn được kiểm ở backend.
+Đã có tìm phòng giờ/đêm, báo giá, giữ chỗ, thanh toán giả lập, dịch vụ, đổi/hủy/hoàn,
+gia hạn, nhận/trả phòng, dọn phòng và chứng từ in PDF.
+
+Giữ chỗ và simulator mặc định tắt trong mã nguồn. Môi trường dev local bật riêng
+`HOMESTAY_GUEST_BOOKING_ENABLED=true`, `HOMESTAY_PAYMENT_SIMULATOR_ENABLED=true` và
+secret ngẫu nhiên tối thiểu 32 ký tự ở `HOMESTAY_PAYMENT_SIMULATOR_SECRET`, dùng profile
+`dev`. Chứng từ và màn hình phải ghi rõ giả lập.
+
+Báo cáo nội bộ, tài liệu thực tập, bản sao dữ liệu và CSV đóng góp được giữ trên
+máy và bỏ qua bằng `.gitignore`. Dữ liệu mẫu cho bộ cài nằm trong mã SQL của bộ cài;
+công cụ nhập bộ CSV cũ cần dữ liệu cục bộ tương ứng, xem [contributions/README.md](contributions/README.md).

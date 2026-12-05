@@ -12,3 +12,12 @@ body{margin:0;background:#f8f6f1;color:#253029}.policy-header{display:flex;justi
 .policy-help strong { font-size:14px; }.policy-help p { font-size:12px;color:#788272;line-height:1.7;margin:7px 0 0!important; }.policy-help a { flex-shrink:0;font-size:12px;text-decoration:none;color:#425d3e; }
 .policy-update-note { color:#8b9583;font-size:11px;line-height:1.8; }
 @media(max-width:600px){.policies-page .policy-content{margin-top:34px}.policy-help{flex-direction:column;align-items:flex-start;gap:14px}.policies-page .policy-content h2{font-size:24px}.policies-page .policy-index{flex-direction:column;gap:8px}.policy-help p{margin:0}}
+.policy-terms-dialog {
+    width: min(36rem, calc(100% - 2rem));
+    max-height: min(80vh, 44rem);
+    padding: clamp(1rem, 4vw, 2rem);
+    border: 1px solid #d8d8d8;
+    border-radius: 1rem;
+    color: inherit;
+}
+.policy-terms-dialog::backdrop { background: rgb(0 0 0 / 45%); }

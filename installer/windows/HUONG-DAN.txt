@@ -1,0 +1,48 @@
+HOMESTAY LOCAL - WINDOWS 10/11 x64
+
+1. Chay Homestay-Setup-Windows.cmd. Chon Yes khi Windows hoi quyen Administrator.
+2. Doc va dong y dieu khoan cac thanh phan trong hop thoai setup de tiep tuc.
+3. Cho tai Java 25, Python portable va SQL Server 2022 Express. Lan dau can Internet.
+4. Web va file tai khoan se tu mo khi Java, Mochi va database da san sang.
+
+Can Windows 10 22H2 hoac Windows 11 64-bit Intel/AMD, tai khoan Administrator,
+RAM tu 8 GB va it nhat 8 GB trong de cai. Windows ARM va Windows Server khong duoc ho tro.
+Neu SQL Server yeu cau reboot, tu khoi dong lai may. Setup se tiep tuc khi dang nhap
+va co the hoi lai quyen Administrator. Khong tu tat chuong trinh dang chay de reboot.
+
+LAN SU DUNG SAU
+- Bieu tuong "Homestay - Mo web" tren Desktop de bat Java/Mochi va mo trinh duyet.
+- "Homestay - Dung web" de dung web/Mochi, giu nguyen database.
+- "Homestay - Tai khoan" de xem mat khau admin/khach rieng cua may nay.
+- SQL Server la dich vu Windows rieng MSSQL$HOMESTAYLOCAL, tu chay khi bat may.
+
+CAI DAT VA DU LIEU
+- Thu muc: %LOCALAPPDATA%\HomestayLocal
+- Database: HomestayLocal, du lieu luu ben trong instance SQL rieng HOMESTAYLOCAL.
+- Thu muc settings/logs/SQLite duoc giu lai khi chay setup lai.
+- Setup chi them mau khi khoi tao, khong reset tai khoan/booking da tao.
+- settings.json luu secret bang Windows DPAPI, gan voi tai khoan Windows hien tai.
+- Database moi tren may moi, khong dung chung tai khoan/booking voi ban deploy.
+- Khong tu lay du lieu, mat khau database, API key hay file .env tu may nguoi build.
+
+TINH NANG
+- 5 phong va 2 dich vu DEMO. Tao don, nhan/tra phong, so tien bang database local.
+- Thanh toan duoc bat o che do gia lap, khong thu tien that.
+- Xac thuc email/tin quen mat khau qua email va mo hinh AI online can key rieng.
+- Mochi chay kem kho tai lieu local; khong kem key cua nguoi tao bo cai.
+
+KHI CO LOI
+- Chay lai cung file setup de thu tiep. Khong xoa settings.json de sua loi.
+- Xem %LOCALAPPDATA%\HomestayLocal\logs
+- SQL setup: C:\Program Files\Microsoft SQL Server\160\Setup Bootstrap\Log\Summary.txt
+- Setup khong mo cong ra LAN, khong tat firewall/antivirus, khong thay doi SQL instance khac.
+
+GO CAI DAT
+- Bam Dung web truoc. Neu can du lieu, sao luu database bang SQL Server truoc khi go SQL.
+- SQL instance rieng co the go trong Settings > Apps > Microsoft SQL Server 2022.
+- Xoa thu muc HomestayLocal va 3 shortcut chi sau khi da sao luu du lieu can giu.
+
+NGUON PHAN MEM
+SQL Server Express: https://www.microsoft.com/sql-server/sql-server-downloads
+Java: https://github.com/adoptium/temurin25-binaries
+Python: https://www.python.org/downloads/windows/

@@ -9,15 +9,20 @@ document.addEventListener('DOMContentLoaded',async()=>{
  const list=document.createElement('div');list.className='ai-history-list';list.setAttribute('aria-label','Các cuộc trò chuyện đã lưu');
  const historyStatus=document.createElement('p');historyStatus.className='ai-history-note';historyStatus.setAttribute('role','status');
  history.append(summary,note,list,historyStatus);side.append(history);
- let user,store,activeId=null,locked=false;
- try{const response=await fetch('/api/auth/me',{credentials:'include',cache:'no-store'});if(response.ok)user=(await response.json()).user;}catch{}
+ let store,activeId=null,locked=false;
+ const user=await checkLogin();
  const session=document.getElementById('ai-session');
  if(!user){session.textContent='Đăng nhập để trò chuyện và đặt phòng';session.href='login.html?next='+encodeURIComponent('/pages/assistant.html');}
  else{session.textContent=user.fullName||user.username;session.href='account.html';try{store=HomestayHistory.create(user.userId);store.read();}catch{store=null;historyStatus.textContent='Không đọc được bộ nhớ lịch sử. Bạn vẫn có thể chat.';}}
  const fresh=document.getElementById('ai-new-chat');
  const booking=document.getElementById('ai-direct-booking');
+ const reserve=document.querySelector('[data-booking-entry]');
  const chat=HomestayChat.mount(document.getElementById('assistant-chat'),{
-  onDatesChange(href){booking.href=href;},
+  onDatesChange(href){
+   const destination=new URL(href,window.location.href);
+   booking.href=destination;
+   if(reserve?.pathname==='/pages/reserve.html')reserve.href='reserve.html'+destination.search;
+  },
   onChange(saved){if(!store)return;try{activeId=store.save(activeId,saved);render();}catch{historyStatus.textContent='Chưa lưu được lịch sử. Bộ nhớ trình duyệt có thể đã đầy hoặc bị chặn.';}},
   onBusy(value){locked=value;fresh.disabled=value;list.querySelectorAll('button').forEach(b=>b.disabled=value);}
  });

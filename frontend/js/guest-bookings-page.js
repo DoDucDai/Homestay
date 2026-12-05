@@ -9,33 +9,53 @@ function appendAcceptedTerms(overview,terms){
 }
 const guestBookingLabels={PendingPayment:'Chờ thanh toán',Confirmed:'Đã xác nhận',CheckedIn:'Đang lưu trú',CheckedOut:'Đã hoàn tất',Cancelled:'Đã hủy',Expired:'Đã hết hạn giữ chỗ',NoShow:'Khách không đến'};
 let guestListEpoch=0,guestDetailEpoch=0,guestBefore=null,guestListBusy=false,currentGuestLedger,currentGuestChanges;
-let guestHoldTimer;
+let guestHoldTimer,selectedGuestBooking;
 const guestPaidHoldNotice='Đơn đã có tiền thu. Liên hệ cơ sở để xử lý hủy và hoàn tiền.';
+function guestBookingStatus(booking){
+    const badge=textNode('span',guestBookingLabels[booking.status]||booking.status,'guest-booking-status');
+    badge.dataset.status=booking.status;
+    return badge;
+}
 async function loadMyBookings(more=false){
     if(guestListBusy)return;
     guestListBusy=true;
     const epoch=++guestListEpoch,list=document.getElementById('guest-booking-list');
     const status=document.getElementById('guest-booking-status').value;
     const moreButton=document.getElementById('guest-booking-more');
+    list.querySelector('.guest-list-error')?.remove();
     moreButton.disabled=true;
-    if(!more){guestBefore=null;list.replaceChildren(textNode('p','Đang tải…'));}
+    if(!more){
+        guestBefore=null;
+        moreButton.hidden=true;
+        list.replaceChildren(textNode('p','Đang tải đặt phòng…','guest-list-message'));
+    }
     try{
         const rows=await apiGet('/guest/bookings?limit=20&status='+encodeURIComponent(status)+(guestBefore?'&beforeId='+guestBefore:''));
         if(epoch!==guestListEpoch)return;
         if(!more)list.replaceChildren();
-        if(!rows.length&&!more)list.append(textNode('p','Chưa có đặt phòng trong nhóm này. Bạn có thể tìm phòng để bắt đầu.'));
+        if(!rows.length&&!more)list.append(textNode('p',status==='all'?'Bạn chưa có đặt phòng.':'Không có đặt phòng ở trạng thái này.','guest-list-message'));
         for(const booking of rows){
-            const item=textNode('article','','work-item');
-            const open=actionButton('Xem đặt phòng','btn btn-primary',()=>openMyBooking(booking.bookingId,{focusDetail:true}));
+            const item=textNode('article','','guest-booking-card');
+            const heading=textNode('div','','guest-booking-card-top');
+            const reference=booking.reference||'BK'+booking.bookingId;
+            heading.append(textNode('span',reference,'guest-booking-reference'),guestBookingStatus(booking));
+            const open=actionButton('Xem chi tiết','btn btn-secondary',()=>openMyBooking(booking.bookingId,{focusDetail:true}));
             open.id='guest-booking-open-'+booking.bookingId;
-            item.append(textNode('h2',booking.roomName),textNode('span',guestBookingLabels[booking.status]||booking.status,'work-chip'),
-                textNode('p',(booking.reference||'BK'+booking.bookingId)+' · '+booking.propertyName),
-                textNode('p',bookingTime(booking,'checkin')+' đến '+bookingTime(booking,'checkout')),open);
+            open.setAttribute('aria-label','Xem chi tiết '+reference);
+            open.setAttribute('aria-controls','guest-booking-detail');
+            if(selectedGuestBooking===booking.bookingId)open.setAttribute('aria-current','true');
+            item.append(heading,textNode('h3',booking.roomName),textNode('p',booking.propertyName),
+                textNode('p',bookingTime(booking,'checkin')+' → '+bookingTime(booking,'checkout'),'guest-booking-dates'),open);
             list.append(item);
         }
         guestBefore=rows.at(-1)?.bookingId;
         moreButton.hidden=rows.length<20;
-    }catch(error){list.append(textNode('p',error.message));}
+    }catch(error){
+        const notice=textNode('div','','guest-list-error');
+        notice.append(textNode('p',error.message),actionButton('Tải lại danh sách','btn btn-secondary',()=>loadMyBookings(more)));
+        if(more)list.append(notice);
+        else list.replaceChildren(notice);
+    }
     finally{guestListBusy=false;moreButton.disabled=false;}
 }
 function focusGuestBookingTarget(target){
@@ -48,30 +68,49 @@ function guestBookingBackButton(id){
         focusGuestBookingTarget(target);
     });
 }
+function guestBookingFacts(booking){
+    const facts=textNode('dl','','guest-booking-facts');
+    for(const [label,value] of [
+        ['Cơ sở',[booking.propertyName,booking.propertyAddress].filter(Boolean).join(' · ')],
+        ['Nhận phòng',bookingTime(booking,'checkin')],
+        ['Trả phòng',bookingTime(booking,'checkout')]
+    ]){
+        const fact=textNode('div');
+        fact.append(textNode('dt',label),textNode('dd',value||'—'));
+        facts.append(fact);
+    }
+    return facts;
+}
 async function openMyBooking(id,{focusDetail=false,cancellationReview=false,afterExpiry=false}={}){
     if(currentGuestLedger?.busy||currentGuestChanges?.busy)return;
     clearTimeout(guestHoldTimer);
     const epoch=++guestDetailEpoch,root=document.getElementById('guest-booking-detail');
-    root.replaceChildren(textNode('p','Đang tải chi tiết…'));
+    document.getElementById('guest-booking-open-'+selectedGuestBooking)?.removeAttribute('aria-current');
+    selectedGuestBooking=id;
+    document.getElementById('guest-booking-open-'+id)?.setAttribute('aria-current','true');
+    document.querySelector('.guest-booking-columns').classList.add('has-selection');
+    if(root.parentElement.firstElementChild!==root)root.parentElement.prepend(root);
+    root.replaceChildren(textNode('p','Đang tải chi tiết…','guest-list-message'));
     try{
         const [booking,payments]=await Promise.all([apiGet('/guest/bookings/'+id),apiGet('/guest/bookings/'+id+'/payments')]);
         if(epoch!==guestDetailEpoch)return;
         const url=new URL(location.href);
         url.searchParams.set('booking',id);
         history.replaceState(null,'',url);
-        const overview=textNode('section','','work-section');
-        const title=textNode('h2',booking.reference||'Đặt phòng BK'+id,'guest-booking-focus');
+        const overview=textNode('section','','work-section guest-booking-overview');
+        const heading=textNode('div','','guest-booking-card-top');
+        const title=textNode('h2',booking.roomName,'guest-booking-focus');
         title.tabIndex=-1;
-        const status=guestBookingLabels[booking.status]||booking.status;
         const holdUntil=booking.status==='PendingPayment'&&booking.holdExpiresAt;
-        overview.append(title,textNode('p',holdUntil?status+' · Hạn thanh toán '+stayTimeLabel(holdUntil)+' (giờ Việt Nam)':status),textNode('p',booking.roomCode+' — '+booking.roomName),
-            textNode('p',booking.propertyName),textNode('p',booking.propertyAddress),
-            textNode('p',bookingTime(booking,'checkin')+' đến '+bookingTime(booking,'checkout')));
+        heading.append(textNode('span',booking.reference||'BK'+id,'guest-booking-reference'),guestBookingStatus(booking));
+        overview.append(heading,title,textNode('p','Mã phòng '+booking.roomCode,'guest-booking-room-code'),guestBookingFacts(booking));
+        if(holdUntil)overview.append(textNode('p','Hạn thanh toán '+stayTimeLabel(holdUntil)+' (giờ Việt Nam)','work-notice'));
+        if(booking.status==='CheckedIn')overview.append(textNode('p','Nếu muốn trả phòng sớm, liên hệ lễ tân để kiểm tra bảng kê và hoàn tất trả phòng.','work-notice'));
         const ledger=textNode('section','','work-section guest-booking-focus');
         ledger.tabIndex=-1;
         ledger.setAttribute('aria-label','Sổ thanh toán');
         const actions=textNode('div','','work-actions');
-        const services=textNode('a','Dịch vụ của đặt phòng');
+        const services=textNode('a','Dịch vụ của đặt phòng','btn btn-secondary');
         services.href='guest-services.html?booking='+id;
         if(booking.status==='PendingPayment')actions.append(actionButton('Đi tới thanh toán','btn btn-primary',()=>focusGuestBookingTarget(ledger)));
         actions.append(services,actionButton('Tải lại trạng thái','btn btn-secondary',()=>openMyBooking(id,{focusDetail:true})),guestBookingBackButton(id));
@@ -98,8 +137,6 @@ async function openMyBooking(id,{focusDetail=false,cancellationReview=false,afte
         }
         const changes=textNode('section','','work-section');
         root.replaceChildren(overview,ledger,changes);
-        document.querySelector('.guest-bookings-workspace').classList.add('has-selection');
-        if(root.parentElement.firstElementChild!==root)root.parentElement.prepend(root);
         if(focusDetail)focusGuestBookingTarget(title);
         currentGuestLedger=new PaymentLedgerView(ledger,id,false);
         currentGuestChanges=new BookingChangeView(changes,booking,false);
@@ -133,7 +170,38 @@ async function openMyBooking(id,{focusDetail=false,cancellationReview=false,afte
         if(focusDetail)focusGuestBookingTarget(title);
     }
 }
-async function loadMyNotices(){const root=document.getElementById('guest-notices');try{const rows=await apiGet('/guest/notices');root.replaceChildren();if(!rows.length)root.append(textNode('p','Thông báo về thu tiền, đổi lịch và hoàn tiền sẽ xuất hiện tại đây.'));for(const n of rows.slice(0,8)){const item=textNode('div','','work-item');item.append(textNode('p',n.message),actionButton('Xem BK'+n.bookingId,'btn btn-secondary',async()=>{openMyBooking(n.bookingId,{focusDetail:true});if(!n.readAt)await apiPost('/guest/notices/'+n.noticeId+'/read',{});}));root.append(item);}}catch(e){root.textContent=e.message;}}
+async function loadMyNotices(){
+    const root=document.getElementById('guest-notices');
+    const count=document.getElementById('guest-notices-count');
+    try{
+        const rows=await apiGet('/guest/notices');
+        const unread=rows.filter(notice=>!notice.readAt).length;
+        count.textContent=unread+' chưa đọc';
+        count.hidden=unread===0;
+        root.replaceChildren();
+        if(!rows.length)root.append(textNode('p','Bạn chưa có thông báo đặt phòng.'));
+        for(const notice of rows){
+            const item=textNode('div','','work-item');
+            const open=actionButton('Xem BK'+notice.bookingId,'btn btn-secondary',async()=>{
+                openMyBooking(notice.bookingId,{focusDetail:true});
+                if(notice.readAt||open.disabled)return;
+                open.disabled=true;
+                try{
+                    await apiPost('/guest/notices/'+notice.noticeId+'/read',{});
+                    await loadMyNotices();
+                }catch(error){
+                    open.disabled=false;
+                    item.append(textNode('p',error.message));
+                }
+            });
+            item.append(textNode('p',notice.message),open);
+            root.append(item);
+        }
+    }catch(error){
+        count.hidden=true;
+        root.replaceChildren(textNode('p',error.message),actionButton('Tải lại thông báo','btn btn-secondary',loadMyNotices));
+    }
+}
 if(!guestPaymentView){
     document.getElementById('guest-booking-filter').addEventListener('submit',event=>{
         event.preventDefault();loadMyBookings();

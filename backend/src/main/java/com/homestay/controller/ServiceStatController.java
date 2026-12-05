@@ -115,72 +115,54 @@ public class ServiceStatController {
         if(propertyId!=null)Input.id(propertyId);
         return ApiErrors.guard(() -> {
             Map<String, Object> result = new LinkedHashMap<>();
-            java.time.LocalDate today=RoomSchedule.today(clock);
+            var observed = java.time.Clock.fixed(clock.instant(), RoomSchedule.ZONE);
+            var today = RoomSchedule.today(observed);
 
-            try (Connection conn = DBConnection.getConnection()) {
-                // Query 1 - Thống kê phòng
-                String roomSql = """
+            String roomScope = propertyId==null ? "" : " WHERE r.property_id="+propertyId;
+            String customers = propertyId==null ? "SELECT COUNT(*) FROM Customers" :
+                "SELECT COUNT(DISTINCT customer_id) FROM Bookings WHERE 1=1"+PropertyController.roomScope(propertyId,"room_id");
+            String sql = """
+                WITH room_snapshot AS (
                     SELECT
-                        COUNT(*) AS total_rooms,
-                        SUM(CASE WHEN status = N'Trống' THEN 1 ELSE 0 END) AS available_rooms,
-                        SUM(CASE WHEN status = N'Đã đặt' THEN 1 ELSE 0 END) AS booked_rooms,
-                        SUM(CASE WHEN status = N'Đang sử dụng' THEN 1 ELSE 0 END) AS occupied_rooms,
-                        SUM(CASE WHEN status = N'Bảo trì' THEN 1 ELSE 0 END) AS maintenance_rooms
-                    FROM (
-                    """ + RoomSchedule.selectRooms() + ") room_snapshot"+(propertyId==null?"":" WHERE property_id="+propertyId);
-                try (PreparedStatement stmt = conn.prepareStatement(roomSql)) {
-                    RoomSchedule.bindToday(stmt, RoomSchedule.today(clock));
-                    try (ResultSet rs = stmt.executeQuery()) {
-                        if (rs.next()) {
-                            result.put("totalRooms", rs.getInt("total_rooms"));
-                            result.put("availableRooms", rs.getInt("available_rooms"));
-                            result.put("bookedRooms", rs.getInt("booked_rooms"));
-                            result.put("occupiedRooms", rs.getInt("occupied_rooms"));
-                            result.put("maintenanceRooms", rs.getInt("maintenance_rooms"));
-                        }
-                    }
-                }
-
-                // Query 2 - Tổng số khách hàng
-                String customerSql = "SELECT COUNT(*) AS total_customers FROM Customers"+(propertyId==null?"":" WHERE customer_id IN (SELECT customer_id FROM Bookings WHERE room_id IN (SELECT room_id FROM Rooms WHERE property_id="+propertyId+"))");
-                try (PreparedStatement stmt = conn.prepareStatement(customerSql);
-                     ResultSet rs = stmt.executeQuery()) {
+                """+RoomSchedule.DISPLAY_STATUS+" AS status FROM Rooms r "+RoomSchedule.OBSERVATION+roomScope+"""
+                ), month_range AS (SELECT CAST(? AS date) AS starts,CAST(? AS date) AS ends),
+                room_counts AS (
+                    SELECT COUNT(*) AS total_rooms,
+                           SUM(CASE WHEN status=N'Trống' THEN 1 ELSE 0 END) AS available_rooms,
+                           SUM(CASE WHEN status=N'Đã đặt' THEN 1 ELSE 0 END) AS booked_rooms,
+                           SUM(CASE WHEN status=N'Đang sử dụng' THEN 1 ELSE 0 END) AS occupied_rooms,
+                           SUM(CASE WHEN status=N'Bảo trì' THEN 1 ELSE 0 END) AS maintenance_rooms
+                    FROM room_snapshot
+                )
+                SELECT room_counts.*,
+                """+"("+customers+") AS total_customers,"+"""
+                    (SELECT COUNT(*) FROM Bookings CROSS JOIN month_range
+                     WHERE created_at>=starts AND created_at<ends
+                """+PropertyController.roomScope(propertyId,"room_id")+"""
+                    ) AS total_bookings_this_month,
+                    (SELECT ISNULL(SUM(grand_total),0) FROM Payments CROSS JOIN month_range
+                     WHERE paid_at>=starts AND paid_at<ends AND payment_status=N'Đã thanh toán'
+                """+PropertyController.paymentScope(propertyId,"booking_id")+"""
+                    ) AS revenue_this_month
+                FROM room_counts
+                """;
+            try (Connection conn = DBConnection.getConnection(); PreparedStatement stmt = conn.prepareStatement(sql)) {
+                RoomSchedule.bindNow(stmt, observed);
+                var monthStart=today.withDayOfMonth(1);
+                stmt.setDate(3,java.sql.Date.valueOf(monthStart));
+                stmt.setDate(4,java.sql.Date.valueOf(monthStart.plusMonths(1)));
+                try (ResultSet rs = stmt.executeQuery()) {
                     if (rs.next()) {
+                        result.put("totalRooms", rs.getInt("total_rooms"));
+                        result.put("availableRooms", rs.getInt("available_rooms"));
+                        result.put("bookedRooms", rs.getInt("booked_rooms"));
+                        result.put("occupiedRooms", rs.getInt("occupied_rooms"));
+                        result.put("maintenanceRooms", rs.getInt("maintenance_rooms"));
                         result.put("totalCustomers", rs.getInt("total_customers"));
-                    }
-                }
-
-                // Query 3 - Tổng số booking tháng này
-                String bookingSql = """
-                    SELECT COUNT(*) AS total_bookings_this_month
-                    FROM Bookings
-                    WHERE MONTH(created_at) = ? AND YEAR(created_at) = ?
-                    """+PropertyController.roomScope(propertyId,"room_id");
-                try (PreparedStatement stmt = conn.prepareStatement(bookingSql)) {
-                    stmt.setInt(1,today.getMonthValue());stmt.setInt(2,today.getYear());
-                    try (ResultSet rs = stmt.executeQuery()) {
-                    if (rs.next()) {
                         result.put("totalBookingsThisMonth", rs.getInt("total_bookings_this_month"));
-                    }
-                    }
-                }
-
-                // Query 4 - Doanh thu tháng này
-                String revenueSql = """
-                    SELECT ISNULL(SUM(grand_total), 0) AS revenue_this_month
-                    FROM Payments
-                    WHERE MONTH(paid_at) = ? AND YEAR(paid_at) = ?
-                      AND payment_status = N'Đã thanh toán'
-                    """+PropertyController.paymentScope(propertyId,"booking_id");
-                try (PreparedStatement stmt = conn.prepareStatement(revenueSql)) {
-                    stmt.setInt(1,today.getMonthValue());stmt.setInt(2,today.getYear());
-                    try (ResultSet rs = stmt.executeQuery()) {
-                    if (rs.next()) {
                         result.put("revenueThisMonth", rs.getLong("revenue_this_month"));
                     }
-                    }
                 }
-
             } catch (SQLException e) {
                 throw ApiErrors.databaseFailure(e);
             }

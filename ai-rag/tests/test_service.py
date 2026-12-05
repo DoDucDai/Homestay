@@ -105,6 +105,32 @@ class ServiceTest(unittest.TestCase):
         self.assertFalse(s.retrieve('swimming'))
         self.call('/documents',{'id':doc['id'],'delete':True})
         self.assertFalse(s.retrieve('pool'))
+
+    def test_document_mutations_reject_invalid_ids(self):
+        self.admin=True
+        original=self.call('/documents')[1]['documents']
+        document={'title':'New title','content':'New content'}
+        for value in (0, -1, True, 1.0, '1', '', [1], {}, 2**63):
+            with self.subTest(id=value):
+                self.assertEqual(self.call('/documents',{**document,'id':value})[0],400)
+                self.assertEqual(self.call('/documents',{'id':value,'delete':True})[0],400)
+        self.assertEqual(self.call('/documents',{'delete':True})[0],400)
+        self.assertEqual(self.call('/documents',{'id':None,'delete':True})[0],400)
+        self.assertEqual(self.call('/documents',{**document,'id':99999})[0],404)
+        self.assertEqual(self.call('/documents',{'id':99999,'delete':True})[0],404)
+        self.assertEqual(self.call('/documents')[1]['documents'],original)
+        self.assertEqual(self.call('/documents',{**document,'id':None})[0],200)
+
+    def test_support_reply_rejects_invalid_ids_without_updating_ticket(self):
+        _, result=self.call('/support',{'subject':'Help','message':'Need help'})
+        self.admin=True
+        original=self.call('/support')[1]
+        for value in (None, 0, True, '1', [], {}, 2**63):
+            with self.subTest(id=value):
+                self.assertEqual(self.call('/support/reply',{'id':value,'reply':'Resolved'})[0],400)
+        self.assertEqual(self.call('/support/reply',{'id':99999,'reply':'Resolved'})[0],404)
+        self.assertEqual(self.call('/support')[1],original)
+        self.assertEqual(self.call('/support/reply',{'id':result['id'],'reply':'Resolved'})[0],200)
     def test_chat_dates_sources_and_minimum_room_data(self):
         with patch.object(s,'answer',return_value='Test answer') as model:
             status,result=self.call('/chat',{'message':'chính sách đặt cọc'})
@@ -134,6 +160,16 @@ class ServiceTest(unittest.TestCase):
         with patch.object(s,'answer',return_value='ok'):
             for _ in range(5):self.assertEqual(self.call('/chat',{'message':'test'})[0],200)
             self.assertEqual(self.call('/chat',{'message':'test'})[0],429)
+
+    def test_invalid_chat_dates_do_not_consume_the_rate_limit(self):
+        with patch.object(s,'answer',return_value='ok') as model:
+            for start,end in [('bad','bad'),(None,''),(0,''),('',[]),('', '2030-01-01'),('20990101','20990102')]:
+                self.assertEqual(self.call('/chat',{'message':'rooms','checkin':start,'checkout':end})[0],400)
+            model.assert_not_called()
+            for _ in range(5):
+                self.assertEqual(self.call('/chat',{'message':'rooms','checkin':'','checkout':''})[0],200)
+            self.assertEqual(model.call_count,5)
+            self.assertEqual(self.call('/chat',{'message':'rooms'})[0],429)
 
     def test_adversarial_input_boundaries(self):
         with patch.object(s,'answer') as model:

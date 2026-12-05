@@ -1,22 +1,29 @@
 // Server still validates units, quantities and service times. Display totals are estimates.
 class GuestServicePicker {
-    constructor(target,selection,changed){this.target=target;this.selection=selection;this.changed=changed;this.items=[];this.rows=new Map();this.version=0;}
+    constructor(target,selection,changed,{single=false}={}){this.target=target;this.selection=selection;this.changed=changed;this.single=single;this.items=[];this.rows=new Map();this.version=0;}
     async load(){
         const version=++this.version;this.items=[];this.rows.clear();this.none=null;this.target.replaceChildren(textNode('p','Đang tải dịch vụ…'));
         try{const choice=this.selection(),items=expectList(await apiGetPublicServices(choice.roomId));if(version!==this.version)return;this.items=items;this.render();}
-        catch(error){if(version!==this.version)return;this.target.replaceChildren(textNode('p',error.message||'Chưa tải được dịch vụ. Bạn có thể tiếp tục không thêm dịch vụ.'));this.rows.clear();const retry=actionButton('Tải lại dịch vụ','btn btn-secondary',()=>this.load());this.target.append(retry);}
+        catch(error){if(version!==this.version)return;this.target.replaceChildren(textNode('p',error.message||'Chưa tải được dịch vụ.'));this.rows.clear();const retry=actionButton('Tải lại dịch vụ','btn btn-secondary',()=>this.load());this.target.append(retry);}
     }
     render(){
         this.rows.clear();this.target.replaceChildren();
-        this.none=document.createElement('input');this.none.type='checkbox';this.none.checked=true;const none=textNode('label','','guest-service-none');none.append(this.none,textNode('span','Không thêm dịch vụ'));
-        this.none.addEventListener('change',()=>{if(this.none.checked){for(const row of this.rows.values())row.check.checked=false;}this.changed();});this.target.append(none);
         const context=this.selection();
         const items=this.items.filter(item=>context.unit!=='Hour'||item.unit!=='night');
-        if(!items.length){this.target.append(textNode('p','Chưa có dịch vụ phù hợp với hình thức lưu trú này. Bạn có thể tiếp tục với tiền phòng.','room-search-note'));return;}
+        if(!this.single){
+            this.none=document.createElement('input');this.none.type='checkbox';this.none.checked=true;const none=textNode('label','','guest-service-none');none.append(this.none,textNode('span','Không thêm dịch vụ'));
+            this.none.addEventListener('change',()=>{if(this.none.checked){for(const row of this.rows.values())row.check.checked=false;}this.changed();});this.target.append(none);
+        }
+        if(!items.length){
+            this.target.append(textNode('p',this.single?'Chưa có dịch vụ phù hợp với lượt lưu trú này.':'Chưa có dịch vụ phù hợp với hình thức lưu trú này. Bạn có thể tiếp tục với tiền phòng.','room-search-note'));
+            if(this.single)this.changed();
+            return;
+        }
         const groups=new Map();
         for(const item of items){
             if(!groups.has(item.group)){const group=document.createElement('section');group.append(textNode('h4',item.group));group.className='guest-service-group';const grid=document.createElement('div');grid.className='guest-service-grid';group.append(grid);this.target.append(group);groups.set(item.group,grid);}
-            const card=document.createElement('article');card.className='guest-service-card';const check=document.createElement('input');check.type='checkbox';check.setAttribute('aria-label','Chọn '+item.serviceName);
+            const card=document.createElement('article');card.className='guest-service-card';const check=document.createElement('input');check.type=this.single?'radio':'checkbox';check.setAttribute('aria-label','Chọn '+item.serviceName);
+            if(this.single)check.name='guest-stay-service';
             const heading=textNode('label','','guest-service-heading');
             heading.append(check,textNode('span',item.serviceName),textNode('strong',formatMoney(item.unitPrice)+' / '+item.unitLabel));
             const quantity=document.createElement('input');quantity.type='number';quantity.min='1';quantity.max=String(item.maxQuantity);quantity.value='1';quantity.setAttribute('aria-label','Số '+item.unitLabel+' · '+item.serviceName);
@@ -30,7 +37,7 @@ class GuestServicePicker {
             const qLabel=textNode('label','Số lượng ('+item.unitLabel+')'),tLabel=textNode('label','Dùng lúc (giờ Việt Nam)');qLabel.append(quantity);tLabel.append(time);
             const total=textNode('p','','guest-service-estimate');
             const updateTotal=()=>{total.textContent='Tạm tính: '+formatMoney(Number(quantity.value)*Number(item.unitPrice));};
-            const update=()=>{this.none.checked=![...this.rows.values()].some(row=>row.check.checked);updateTotal();this.changed();};
+            const update=()=>{if(this.none)this.none.checked=![...this.rows.values()].some(row=>row.check.checked);updateTotal();this.changed();};
             check.addEventListener('change',update);quantity.addEventListener('input',update);time.addEventListener('input',update);
             const fields=textNode('div','','guest-service-fields');fields.append(qLabel,tLabel,total);
             card.append(heading,textNode('p',item.description,'guest-service-description'),fields);
@@ -39,9 +46,10 @@ class GuestServicePicker {
             this.rows.set(item.serviceId,{item,check,quantity,time,updateTotal});
             updateTotal();groups.get(item.group).append(card);
         }
+        if(this.single)this.changed();
     }
     requests(){
-        if(!this.none||this.none.checked)return [];
+        if(!this.single&&(!this.none||this.none.checked))return [];
         const result=[];
         for(const [id,row] of this.rows){if(!row.check.checked)continue;const quantity=Number(row.quantity.value);if(!Number.isInteger(quantity)||quantity<1||quantity>row.item.maxQuantity)throw Error('Số lượng chưa đúng cho '+row.item.serviceName+'.');if(!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(row.time.value))throw Error('Chọn giờ dùng '+row.item.serviceName+'.');result.push({serviceId:id,quantity,serviceAt:row.time.value+'+07:00'});}
         return result;

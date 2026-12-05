@@ -220,6 +220,7 @@ public class CustomerAccountsHttpSqlServerIT {
             require("customer".equals(demo.me().get("role")),"Demo registration did not use customer role");
             System.setProperty("EMAIL_VERIFICATION_ENABLED","true");
             require(Boolean.TRUE.equals(demo.me().get("emailVerificationEnabled")) && Boolean.FALSE.equals(demo.me().get("emailVerified")),"Re-enabling verification trusted the demo email");
+            require(Boolean.FALSE.equals(demo.me().get("emailVerificationAvailable")),"An unconfigured sender was reported ready");
             pass("demo email registration respects customer restrictions and keeps OTP disabled without mail");
         } finally {context.close();}
     }

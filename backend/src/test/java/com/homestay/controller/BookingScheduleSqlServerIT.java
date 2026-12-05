@@ -12,7 +12,7 @@ import java.util.function.Supplier;
 // NOTE KIỂM THỬ: Kiểm tra lịch chồng, mốc nhận/trả sát nhau, bảo trì, hủy đặt, múi giờ Việt Nam và khóa giao dịch đồng thời.
 // File này thuộc src/test, không phải endpoint và không nằm trong mã nghiệp vụ chạy phục vụ người dùng.
 public class BookingScheduleSqlServerIT {
-    private static final java.time.Clock CLOCK = java.time.Clock.fixed(java.time.Instant.parse("2026-10-26T05:00:00Z"), RoomSchedule.ZONE);
+    private static final java.time.Clock CLOCK = java.time.Clock.fixed(java.time.Instant.parse("2026-10-26T07:00:00Z"), RoomSchedule.ZONE);
     private static final java.time.LocalDate TODAY = RoomSchedule.today(CLOCK);
     private static final BookingController controller = new BookingController(CLOCK);
     private static final RoomController rooms = new RoomController(CLOCK);
@@ -46,7 +46,7 @@ public class BookingScheduleSqlServerIT {
                 }
                 CurrentPricingTestSchema.migrate(bootstrap);
                 ProcessBuilder child = new ProcessBuilder(
-                        Path.of(System.getProperty("java.home"), "bin", "java.exe").toString(),
+                        Path.of(System.getProperty("java.home"), "bin", System.getProperty("os.name").startsWith("Windows") ? "java.exe" : "java").toString(),
                         "-cp", System.getProperty("java.class.path"),
                         BookingScheduleSqlServerIT.class.getName(), "--isolated-child");
                 child.environment().put("DB_NAME", database);
@@ -122,6 +122,7 @@ public class BookingScheduleSqlServerIT {
     private static String day(int offset) { return TODAY.plusDays(offset).toString(); }
 
     private static void reset() throws SQLException {
+        CurrentPricingTestSchema.clearOperations();
         sql("DROP TRIGGER IF EXISTS dbo.Core02FailRoom; DELETE FROM Payments; DELETE FROM Booking_Services; "
                 + "DELETE FROM Bookings; DELETE FROM Rooms; DELETE FROM Customers; DELETE FROM Services; "
                 + "SET IDENTITY_INSERT Customers ON; "
@@ -137,7 +138,9 @@ public class BookingScheduleSqlServerIT {
 
     private static int id(Map<String,Object> response) {
         require(success(response), "Expected success: " + response);
-        return ((Number)response.get("bookingId")).intValue();
+        int booking = ((Number)response.get("bookingId")).intValue();
+        try { CurrentPricingTestSchema.prepareArrival(booking,CLOCK); } catch (Exception error) { throw new AssertionError("Arrival fixture failed",error); }
+        return booking;
     }
 
     private static int existing(int start, int end, String status) throws SQLException {
@@ -265,16 +268,15 @@ public class BookingScheduleSqlServerIT {
         reset();
         existing(-3,-1,"CheckedIn");
         require(!available(0,2) && !success(book(0,2)),"Overdue resident not blocking today");
-        require(available(5,7),"Overdue resident incorrectly blocks every future interval");
-        id(book(5,7));
+        require(!available(5,7) && !success(book(5,7)),"An overdue stay with unknown departure must remain blocked");
         int blocked=existing(0,2,"Confirmed"); require(!success(controller.checkIn(blocked)),"Second resident admitted to overdue room");
         require("Đang sử dụng".equals(status()),"Overdue occupancy missing");
-        pass("overdue CheckedIn blocks today's booking and physical check-in, with future dates evaluated separately");
+        pass("overdue CheckedIn blocks today's booking and physical check-in, including future dates until departure is resolved");
 
         reset();
         int departing=existing(-2,0,"CheckedIn");
         existing(0,2,"Confirmed"); // reserved earlier, now waiting for the previous guest
-        require(success(controller.checkOut(departing,Map.of())),"Checkout failed");
+        require(success(controller.checkOut(departing,CurrentPricingTestSchema.settle(controller,departing))),"Checkout failed");
         require("Đã đặt".equals(status()),"Checkout cleared the next current reservation");
         pass("checkout preserves the next Confirmed reservation covering today");
 
@@ -297,7 +299,9 @@ public class BookingScheduleSqlServerIT {
         reset();
         final int previous=existing(-2,0,"CheckedIn");
         final int next=existing(0,2,"Confirmed");
-        results=concurrent(() -> controller.checkOut(previous,Map.of()),() -> controller.checkIn(next));
+        var checkoutBody = CurrentPricingTestSchema.settle(controller,previous);
+        CurrentPricingTestSchema.prepareArrival(next,CLOCK);
+        results=concurrent(() -> controller.checkOut(previous,checkoutBody),() -> controller.checkIn(next));
         require(success(results.get(0)),"Checkout failed during next check-in race");
         require("1".equals(value("SELECT COUNT(*) FROM Payments")),"Race duplicated payment");
         require(Integer.parseInt(value("SELECT COUNT(*) FROM Bookings WHERE status='CheckedIn'"))<=1,"Race double occupied room");
@@ -357,7 +361,7 @@ public class BookingScheduleSqlServerIT {
         int resident=id(book(0,2)); require(success(controller.checkIn(resident)),"Fixture checkin failed");
         require(!success(rooms.updateStatus(1,Map.of("status","Bảo trì"))),"Occupied room entered maintenance");
         require(success(rooms.updateStatus(1,Map.of("status","Trống"))) && "Đang sử dụng".equals(status()),"Activation overwrote actual occupancy");
-        Map<String,Object> paid=controller.checkOut(resident,Map.of("paymentMethod","Tiền mặt"));
+        Map<String,Object> paid=controller.checkOut(resident,CurrentPricingTestSchema.settle(controller,resident));
         require(success(paid),"Fixture checkout failed");
         List<Map<String,Object>> payments=controller.getPayments(resident);
         require(payments.size()==1 && paid.get("paymentId").equals(payments.get(0).get("paymentId")),"Payment reconciliation list mismatch");

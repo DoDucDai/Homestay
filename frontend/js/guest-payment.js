@@ -116,6 +116,8 @@ if(guestPaymentView){
     }else{
         demoCheckout.id=Number(booking);
         paymentEl('booking').href='guest-bookings.html?booking='+booking;
+        paymentEl('back').href=paymentEl('booking').href;
+        paymentEl('back').textContent='← Chi tiết đặt phòng';
         paymentEl('confirm').addEventListener('click',completeDemoCheckout);
         paymentEl('retry').addEventListener('click',()=>loadDemoCheckout());
         loadDemoCheckout(true);

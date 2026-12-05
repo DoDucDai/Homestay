@@ -6,6 +6,7 @@ const e=env('explore');
 const rows=[{roomId:1,roomCode:'P2',roomName:payload,roomType:'Single',price:400000,hourlyPrice:80000,description:payload},
     {roomId:2,roomCode:'P1',roomName:'Family room',roomType:'Family',price:600000,hourlyPrice:null,description:null}];
 assert.equal(e.context.filterExploreRooms(rows,'p2','','code')[0].roomId,1);
+assert.equal(e.context.filterExploreRooms(rows,'p1 family','','code')[0].roomId,2);
 assert.equal(e.context.filterExploreRooms(rows,'','Family','code')[0].roomId,2);
 assert.deepEqual(Array.from(e.context.filterExploreRooms(rows,'','','price-up'),r=>r.roomId),[1,2]);
 assert.deepEqual(rows.map(r=>r.roomId),[1,2]);
@@ -33,3 +34,22 @@ console.log('PASS canonical Room codes retain the matching responsive room image
 e.context.renderExploreDetail({...rows[0],propertyId:1,propertyName:'Cơ sở 1',propertyAddress:'123 Đường Hoa Mai, TP. Hồ Chí Minh'});
 assert.equal(e.el('explore-room-property').textContent,'Cơ sở 1 · 123 Đường Hoa Mai, TP. Hồ Chí Minh');
 assert.equal(e.el('explore-room-property').hidden,false);
+
+
+const catalog = Array.from({length: 53}, (_, id) => ({...rows[0], roomCode: 'P'+id, roomName: 'Phòng '+id}));
+e.el('explore-search').value = '';
+vm.runInContext('exploreRooms='+JSON.stringify(catalog), e.context);
+e.context.renderExploreRooms();
+const grid = e.el('explore-grid'), firstCard = grid.children[0];
+assert.equal(grid.children.length, 24);
+assert.equal(e.el('explore-more').hidden, false);
+e.context.renderExploreRooms(true);
+assert.equal(grid.children.length, 48);
+assert.equal(grid.children[0], firstCard);
+e.context.renderExploreRooms(true);
+assert.equal(grid.children.length, 53);
+assert.equal(e.el('explore-more').hidden, true);
+e.el('explore-search').value = 'P52';
+e.context.renderExploreRooms();
+assert.equal(grid.children.length, 1);
+assert.match(grid.textContent, /Phòng 52/);

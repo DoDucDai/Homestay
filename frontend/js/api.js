@@ -264,6 +264,18 @@ async function apiRequest(endpoint, method = 'GET', data, idempotencyKey) {
 }
 // NOTE API: GET đọc dữ liệu; tự thêm bộ lọc cơ sở vào các danh sách có hỗ trợ.
 function apiGet(endpoint) { return apiRequest(propertyScopedEndpoint(endpoint)); }
+// Dùng cho các màn hình cần toàn bộ lượt đặt trong một khoảng ngày hoặc trạng thái cụ thể.
+async function apiGetBookingPages(filters) {
+    const pageSize = 200;
+    const params = new URLSearchParams({...filters, limit: pageSize});
+    const bookings = [];
+    for (;;) {
+        const page = expectList(await apiGet('/bookings?' + params));
+        bookings.push(...page);
+        if (page.length < pageSize) return bookings;
+        params.set('beforeId', page.at(-1).bookingId);
+    }
+}
 // NOTE API: POST gửi JSON để tạo dữ liệu hoặc thực hiện hành động như đăng nhập/thanh toán.
 function apiPost(endpoint, data, idempotencyKey) { return apiRequest(endpoint, 'POST', data, idempotencyKey); }
 // NOTE API: PUT gửi JSON để cập nhật dữ liệu hoặc chuyển trạng thái như nhận/hủy phòng.
@@ -316,6 +328,18 @@ function closeModal() {
 function formatMoney(amount) { return (typeof amount === 'bigint' ? amount : Number(amount)).toLocaleString('vi-VN') + ' VNĐ'; }
 // NOTE FRONTEND: Tạo chuỗi ngày giờ Việt Nam dùng cho lựa chọn và kiểm tra thời gian ở frontend.
 function vietnamNow() { return new Date(Date.now()+7*3600000).toISOString().slice(0,19); }
+const housekeepingLabels = {
+    Unknown: 'Cần kiểm tra', Ready: 'Đã kiểm tra vệ sinh', Dirty: 'Cần dọn',
+    Cleaning: 'Đang dọn', Buffer: 'Chờ hết thời gian dọn'
+};
+function roomHousekeepingStatus(room) {
+    if (room.housekeepingStatus === 'Ready' && room.cleaningUntil) return 'Buffer';
+    return room.housekeepingStatus || 'Unknown';
+}
+function roomHousekeepingLabel(room) {
+    const label = housekeepingLabels[roomHousekeepingStatus(room)];
+    return room.cleaningUntil ? label + ' · Mốc dọn đến ' + stayTimeLabel(room.cleaningUntil) : label;
+}
 // NOTE FRONTEND: Hiện timestamp thật cho booking giờ, hoặc ngày nhận/trả cho booking đêm.
 function bookingTime(booking,which) {
     const scheduled=booking[which==='checkin'?'scheduledStartAt':'scheduledEndAt'];

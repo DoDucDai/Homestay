@@ -108,10 +108,27 @@ public final class StayTimingSqlServerIT {
         try {StayPolicy.overstay(policy,true,new BigDecimal("999999999999"),end,end.plusHours(5));throw new AssertionError("Money overflow accepted");}catch(ApiProblem expected){}
         pass("minute/second/grace/18:00 boundaries, leap/new-year, browser offsets and money limits");
     }
+    private static void checkHourlyOverview() {
+        Time time = new Time("2031-01-15T08:59:59");
+        book(new BookingController(time), 12, "2031-01-15T09:00", "2031-01-15T11:00");
+        var rooms = new RoomController(time);
+        var stats = new ServiceStatController(time);
+        var start = LocalTime.of(9, 0);
+        var end = LocalTime.of(11, 0);
+        for (var at : List.of(start.minusSeconds(1), start, LocalTime.of(10, 0), end)) {
+            time.at(LocalDate.of(2031, 1, 15).atTime(at).toString());
+            int booked = !at.isBefore(start) && at.isBefore(end) ? 1 : 0;
+            require(rooms.getAllRooms(null, "Đã đặt", null, 1).size() == booked, "Room list at " + at);
+            require(stats.getOverview(1).get("bookedRooms").equals(booked), "Property overview at " + at);
+            require(stats.getOverview().get("bookedRooms").equals(booked), "All-property overview at " + at);
+        }
+        pass("room list and overview agree before, during and at the end of an hourly booking");
+    }
     private static void checks() throws Exception {
         Time time=new Time("2031-01-15T10:00");BookingController app=new BookingController(time);
         sql("INSERT dbo.Rooms(room_code,room_name,room_type,price,hourly_price,hourly_package_2,hourly_package_4,hourly_package_8) SELECT 'T'+CAST(n AS varchar),N'Timing room','Single',400000,80000,250000,350000,550000 FROM (VALUES(2),(3),(4),(5),(6),(7),(8),(9),(10),(11),(12)) numbers(n)");
         OperationsTestSupport.readyAll();
+        checkHourlyOverview();
         var legacy=new BookingController(Clock.fixed(Instant.parse("2031-01-15T07:00:00Z"),RoomSchedule.ZONE)).previewCheckout(1);
         require(ok(legacy)&&money(legacy,"roomTotal")==160000&&legacy.get("stayPolicy")==null,"Legacy booking repriced");
         pass("migration keeps old unknown actual times and old hourly terms unchanged");

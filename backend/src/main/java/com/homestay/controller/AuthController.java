@@ -28,11 +28,13 @@ public class AuthController {
     private final SessionAuthenticationStrategy strategy;
     private final LoginThrottle throttle;
     private final AccountSettings settings;
+    private final AccountEmailActions emailActions;
 
     public AuthController(AuthenticationManager manager,PasswordEncoder encoder,SecurityContextRepository repository,
-                          SessionAuthenticationStrategy strategy,LoginThrottle throttle,AccountSettings settings) {
+                          SessionAuthenticationStrategy strategy,LoginThrottle throttle,AccountSettings settings,AccountEmailActions emailActions) {
         this.manager=manager;this.encoder=encoder;this.repository=repository;this.strategy=strategy;this.throttle=throttle;
         this.settings=settings;
+        this.emailActions=emailActions;
     }
     // NOTE BACKEND: Đọc chuỗi từ JSON an toàn khi body/trường thiếu, dùng chuỗi rỗng để các bước kiểm tra phía sau xử lý.
     private String text(Map<String,Object> body,String key) {
@@ -82,6 +84,7 @@ public class AuthController {
         AppUser user=(AppUser)auth.getPrincipal();
         Map<String,Object> profile=new HashMap<>(user.profile());
         profile.put("emailVerificationEnabled",settings.emailVerificationEnabled());
+        profile.put("emailVerificationAvailable",emailActions.verificationAvailable());
         try(Connection conn=DBConnection.getConnection();PreparedStatement st=conn.prepareStatement(
                 "SELECT full_name,phone,email,birth_date,city,email_verified_at,email_version FROM Users WHERE user_id=?")) {
             st.setInt(1,user.userId());

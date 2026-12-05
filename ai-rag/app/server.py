@@ -171,6 +171,12 @@ def text(body, key, limit):
         raise Problem(400, 'Thông tin thiếu hoặc vượt độ dài cho phép: ' + key)
     return value.strip()
 
+def record_id(body):
+    value = body.get('id')
+    if type(value) is not int or not 0 < value <= 2**63-1:
+        raise Problem(400, 'Mã bản ghi phải là số nguyên dương hợp lệ.')
+    return value
+
 # NOTE MOCHI: Giải lớp XOR che token của Spring nếu có để đối chiếu token gốc giữa hai lần nhận độc lập.
 def csrf_value(value):
     # Spring Security 6 masks CSRF with a fresh XOR pad on every response.
@@ -248,6 +254,15 @@ class Handler(BaseHTTPRequestHandler):
         # NOTE MOCHI: Chat giới hạn 5 câu/phút theo user; nếu có ngày thì tra API phòng trống trước khi truy xuất tài liệu và gọi model.
         if self.path == '/chat' and self.command == 'POST':
             message = text(body, 'message', 1800)
+            start, end = body.get('checkin', ''), body.get('checkout', '')
+            if (start, end) != ('', ''):
+                try:
+                    first, last = dt.date.fromisoformat(start), dt.date.fromisoformat(end)
+                    today = (dt.datetime.now(dt.timezone.utc)+dt.timedelta(hours=7)).date()
+                    if first.isoformat() != start or last.isoformat() != end or first < today or last <= first:
+                        raise ValueError()
+                except (ValueError, TypeError):
+                    raise Problem(400, 'Chọn ngày nhận/trả hợp lệ; ngày trả phải sau ngày nhận.')
             with LOCK:
                 now = time.monotonic()
                 # Bound memory; limit per authenticated account.
@@ -257,14 +272,7 @@ class Handler(BaseHTTPRequestHandler):
                 if len(calls) >= 5: raise Problem(429, 'Tối đa 5 câu hỏi/phút. Vui lòng chờ.')
                 LIMITS[uid] = calls + [now]
             rooms = None
-            start, end = body.get('checkin', ''), body.get('checkout', '')
-            if start or end:
-                try:
-                    first, last = dt.date.fromisoformat(start), dt.date.fromisoformat(end)
-                    today = (dt.datetime.now(dt.timezone.utc)+dt.timedelta(hours=7)).date()
-                    if first < today or last <= first: raise ValueError()
-                except (ValueError, TypeError):
-                    raise Problem(400, 'Chọn ngày nhận/trả hợp lệ; ngày trả phải sau ngày nhận.')
+            if start:
                 try:
                     rows = self.backend('/bookings/available-rooms?' + urllib.parse.urlencode({'checkin': start, 'checkout': end}))
                     rooms = [{k: row.get(k) for k in ('roomId','roomCode','roomName','roomType','price','nightlyPricing','estimatedRoomTotal','nights')} for row in rows][:30]
@@ -296,9 +304,10 @@ class Handler(BaseHTTPRequestHandler):
         # NOTE MOCHI: Chỉ admin được ghi phản hồi; cập nhật trạng thái ticket và xóa cờ chưa đọc.
         if self.path == '/support/reply' and self.command == 'POST':
             if not admin: raise Problem(403, 'Chỉ admin được phản hồi.')
+            ticket_id = record_id(body)
             reply = text(body,'reply',3000)
             with connect() as db:
-                if not db.execute("UPDATE tickets SET reply=?,status='Đã phản hồi',unread=0 WHERE id=?", (reply,body.get('id'))).rowcount:
+                if not db.execute("UPDATE tickets SET reply=?,status='Đã phản hồi',unread=0 WHERE id=?", (reply,ticket_id)).rowcount:
                     raise Problem(404,'Không tìm thấy yêu cầu.')
             return {'success':True}
         # NOTE MOCHI: Chỉ admin đọc/ghi tài liệu; sửa nội dung tăng version để nguồn tham khảo cho biết bản tài liệu nào được dùng.
@@ -307,11 +316,12 @@ class Handler(BaseHTTPRequestHandler):
             with connect() as db:
                 if self.command == 'POST':
                     if body.get('delete'):
-                        db.execute('DELETE FROM documents WHERE id=?',(body.get('id'),))
+                        if not db.execute('DELETE FROM documents WHERE id=?',(record_id(body),)).rowcount:
+                            raise Problem(404,'Không tìm thấy tài liệu.')
                     else:
                         title, content = text(body,'title',150), text(body,'content',15000)
-                        if body.get('id'):
-                            if not db.execute('UPDATE documents SET title=?,content=?,version=version+1,updated_by=? WHERE id=?', (title,content,uid,body['id'])).rowcount:
+                        if body.get('id') is not None:
+                            if not db.execute('UPDATE documents SET title=?,content=?,version=version+1,updated_by=? WHERE id=?', (title,content,uid,record_id(body))).rowcount:
                                 raise Problem(404,'Không tìm thấy tài liệu.')
                         else:
                             db.execute('INSERT INTO documents(title,content,updated_by) VALUES (?,?,?)',(title,content,uid))

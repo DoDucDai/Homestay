@@ -8,7 +8,7 @@ from re import compile as pattern
 import subprocess
 from tempfile import TemporaryDirectory
 from threading import Thread
-from urllib.parse import quote
+from urllib.parse import parse_qs, quote, urlsplit
 from uuid import uuid4
 
 from playwright.sync_api import expect, sync_playwright
@@ -81,6 +81,9 @@ def test_support(guest):
         for lost_response in (True, False):
             if lost_response:
                 page.goto(url)
+                page.locator('#help-search').fill('hoan tien')
+                expect(page.locator('#help-questions')).to_contain_text('hoàn tiền')
+                expect(page.locator('#help-empty')).to_be_hidden()
             else:
                 page.reload()
             page.locator('#support-subject').fill('Kiểm tra gửi lại')
@@ -141,7 +144,12 @@ def test_mochi(page):
     picker.get_by_label('Ngày nhận').fill('2031-01-20')
     picker.get_by_label('Ngày trả').fill('2031-01-22')
     link = 'explore.html?billingUnit=Night&checkinDate=2031-01-20&checkoutDate=2031-01-22&search=1'
+    expect(page.locator('#ai-direct-booking')).to_be_visible()
     expect(page.locator('#ai-direct-booking')).to_have_attribute('href', pattern(link.replace('?', r'\?') + '$'))
+    header_booking = page.locator('.stay-top-nav [data-booking-entry]')
+    destination = urlsplit(header_booking.get_attribute('href'))
+    assert destination.path.endswith('reserve.html')
+    assert parse_qs(destination.query) == parse_qs(urlsplit(link).query)
     page.route('**/api/assistant/chat', lambda route: route.abort('timedout'))
     page.get_by_label('Tin nhắn cho trợ lý').fill('Đặt phòng trực tiếp thế nào?')
     page.locator('.ai-send').click()
@@ -243,25 +251,41 @@ def test_paid_hold(guest, admin, page):
     expect(cancel).to_have_count(0)
 
 
-def test_cross_tab(guest, origin):
+def assert_cross_tab_logout(context, origin, protected_pages):
     tabs = {}
-    for route, selector in {
-        '/pages/guest-bookings.html?booking=2': '#guest-booking-detail h2',
-        '/pages/documents.html?statement=1': '#document-content h1',
-        '/pages/guest-services.html?booking=2': '#guest-stay-summary',
-    }.items():
-        tab = guest.new_page()
+    for route, selector in protected_pages.items():
+        tab = context.new_page()
         tab.goto(BASE + route)
         expect(tab.locator(selector).first).to_be_visible()
         tab.evaluate("""selector => addEventListener('pagehide', () => {
             sessionStorage.setItem('cached-private-dom', String(!!document.querySelector(selector)));
         }, {once:true})""", selector)
         tabs[route] = tab
+    support = context.new_page()
+    support.goto(BASE + '/pages/support.html')
+    expect(support.locator('#account-profile-link')).to_be_visible()
     origin.goto(BASE + '/pages/landing.html')
     origin.evaluate("apiPost('/auth/logout', {})")
     for route, tab in tabs.items():
         tab.wait_for_url(BASE + '/pages/login.html?next=' + quote(route, safe=''))
         assert tab.evaluate("sessionStorage.getItem('cached-private-dom')") == 'false'
+        tab.close()
+    expect(support.get_by_role('link', name='Đăng nhập', exact=True).first).to_be_visible()
+    expect(support.locator('#account-profile-link')).to_have_count(0)
+    support.close()
+
+
+def test_cross_tab(guest, origin, admin, staff):
+    assert_cross_tab_logout(admin, staff, {
+        '/pages/customers.html': '#customers-tbody tr td',
+        '/pages/checkout.html?bookingId=2': '#invoice-state',
+    })
+    assert_cross_tab_logout(guest, origin, {
+        '/pages/guest-bookings.html?booking=2': '#guest-booking-detail h2',
+        '/pages/documents.html?statement=1': '#document-content h1',
+        '/pages/guest-services.html?booking=2': '#guest-stay-summary',
+        '/pages/account.html': '#profile-name',
+    })
     login(origin, 'alice', '/pages/guest-bookings.html?booking=2')
     tab = guest.new_page()
     tab.goto(BASE + '/pages/documents.html?statement=1')
@@ -276,6 +300,30 @@ def test_cross_tab(guest, origin):
     tab.wait_for_url(pattern('/pages/login.html\\?next='))
 
 
+def test_admin_property_navigation(admin, page):
+    properties = admin.request.get(BASE + '/api/public/properties').json()
+    first, second = [str(item['propertyId']) for item in properties[:2]]
+    page.goto(BASE + '/pages/bookings.html?property=' + first)
+    sidebar = page.locator('#app-sidebar')
+    selector = sidebar.locator('#property-select')
+    expect(selector).to_have_value(first)
+    with page.expect_response(lambda response: urlsplit(response.url).path == '/api/operations') as read:
+        sidebar.get_by_role('link', name='Vận hành phòng', exact=True).click()
+    assert parse_qs(urlsplit(read.value.url).query)['propertyId'] == [first]
+    expect(selector).to_have_value(first)
+    sidebar.locator('.property-summary').click()
+    selector.select_option(second)
+    page.wait_for_url(pattern('property=' + second))
+    sidebar.get_by_role('link', name='Lịch đặt phòng', exact=True).click()
+    expect(selector).to_have_value(second)
+    sidebar.get_by_role('link', name='Sổ thanh toán', exact=True).click()
+    expect(sidebar.get_by_role('link', name='Trang chủ', exact=True)).to_be_visible()
+    expect(selector).to_have_value(second)
+    sidebar.locator('.property-summary').click()
+    selector.select_option('all')
+    page.wait_for_url(pattern('property=all'))
+
+
 def main():
     assert (OUT / 'ready').read_text().strip() == BASE, 'Start the disposable browser fixture first.'
     with sync_playwright() as runtime:
@@ -285,15 +333,17 @@ def main():
         page, staff = guest.new_page(), admin.new_page()
         login(page, 'alice', '/pages/guest-bookings.html?booking=2#detail')
         login(staff, 'admin', '/pages/payments.html?booking=2#ledger')
+        test_admin_property_navigation(admin, staff)
         test_mochi(page)
         test_support(guest)
         test_pdf(page)
         test_pager(staff)
         test_calendar_and_desk(admin, staff)
         test_paid_hold(guest, admin, page)
-        test_cross_tab(guest, page)
+        test_cross_tab(guest, page, admin, staff)
         browser.close()
-    checked = ['login destination and role', 'Mochi handoff on timeout', 'support retry across reload',
+    checked = ['login destination and role', 'admin property selection across calendar and operations',
+               'Mochi handoff on timeout', 'support retry across reload',
                'multipage A4 print', 'customer pager at 1440 and 390 px',
                'calendar booking search and CSV, hourly and nightly extension prices, arrival link and zero refund',
                'hold expiry label on reload and partial-payment cancellation race',

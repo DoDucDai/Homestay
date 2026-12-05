@@ -1,26 +1,32 @@
-// This calendar edits the regular search inputs so links and server validation stay in sync.
-function initReservationCalendar() {
-    if(roomPickerPage()!=='reserve.html')return;
-
-    const calendar=searchEl('calendar'),days=searchEl('calendar-days');
-    const monthHeading=searchEl('calendar-month'),hint=searchEl('calendar-hint');
-    const previous=searchEl('calendar-prev'),next=searchEl('calendar-next');
-    const checkin=searchEl('checkin-date'),checkout=searchEl('checkout-date');
-    const startTime=searchEl('start'),endTime=searchEl('end');
-    const mode=searchEl('mode'),now=searchEl('now');
+// The homepage and booking page use the same calendar and submit the dates in their regular inputs.
+function initReservationCalendar(calendar,{checkin,checkout,mode,now,startTime,endTime,onChange}) {
+    const id=calendar.id;
+    calendar.innerHTML=`
+        <div class="reservation-calendar-heading">
+            <button id="${id}-prev" type="button" aria-label="Tháng trước">‹</button>
+            <h2 id="${id}-month" aria-live="polite"></h2>
+            <button id="${id}-next" type="button" aria-label="Tháng sau">›</button>
+        </div>
+        <div class="reservation-calendar-week" aria-hidden="true"><span>T2</span><span>T3</span><span>T4</span><span>T5</span><span>T6</span><span>T7</span><span>CN</span></div>
+        <div id="${id}-days" class="reservation-calendar-days" role="group" aria-labelledby="${id}-month" aria-describedby="${id}-hint"></div>
+        <p id="${id}-hint" class="reservation-calendar-hint" aria-live="polite"></p>`;
+    const find=suffix=>document.getElementById(id+'-'+suffix);
+    const days=find('days'),monthHeading=find('month'),hint=find('hint');
+    const previous=find('prev'),next=find('next');
     const dateLabel=new Intl.DateTimeFormat('vi-VN',{weekday:'long',day:'numeric',month:'numeric',year:'numeric',timeZone:'UTC'});
     const dayMs=86400000;
     let month,focusedDay,selectingCheckout=false;
     const dayDate=key=>new Date(key+'T00:00:00Z');
     const dayKey=date=>date.toISOString().slice(0,10);
     const addDays=(key,count)=>dayKey(new Date(Number(dayDate(key))+count*dayMs));
+    const isHourly=()=>mode?.value==='Hour';
 
     function selection() {
-        return mode.value==='Hour'?[startTime.value.slice(0,10),'']:[checkin.value,checkout.value];
+        return isHourly()?[startTime.value.slice(0,10),'']:[checkin.value,checkout.value];
     }
 
     function paint() {
-        const hourly=mode.value==='Hour',today=vietnamToday();
+        const hourly=isHourly(),today=vietnamToday();
         calendar.hidden=hourly&&now.checked;
         if(calendar.hidden)return;
         const [start,end]=selection();
@@ -68,7 +74,7 @@ function initReservationCalendar() {
     }
 
     function chooseDate(date) {
-        if(mode.value==='Hour'){
+        if(isHourly()){
             const currentDuration=Date.parse(endTime.value+'Z')-Date.parse(startTime.value+'Z');
             const duration=currentDuration>0&&currentDuration<=7*dayMs?currentDuration:2*3600000;
             const nextSlot=new Date(Date.now()+425*60000).toISOString().slice(0,16);
@@ -81,10 +87,9 @@ function initReservationCalendar() {
         }else{
             checkin.value=date;
             checkout.value=addDays(date,1);
-            updateCheckoutMinimum();
             selectingCheckout=true;
         }
-        roomSearchChanged();
+        onChange();
         showDate(date,true);
     }
 
@@ -109,7 +114,7 @@ function initReservationCalendar() {
         const target=addDays(date,offset),today=vietnamToday();
         if(target>=today&&target<='9999-12-31')showDate(target,true);
     });
-    for(const input of [mode,now,checkin,checkout,startTime,endTime]){
+    for(const input of [mode,now,checkin,checkout,startTime,endTime].filter(Boolean)){
         input.addEventListener('input',()=>{
             selectingCheckout=false;
             const today=vietnamToday();

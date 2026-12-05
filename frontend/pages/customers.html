@@ -134,6 +134,11 @@
             <input type="text" id="customer-address" maxlength="200" autocomplete="street-address" aria-describedby="customer-address-error" placeholder="Địa chỉ thường trú">
             <span id="customer-address-error" class="form-error" hidden></span>
         </div>
+        <div class="form-group">
+            <label for="customer-birth-date">Ngày sinh</label>
+            <input type="date" id="customer-birth-date" min="1900-01-01" autocomplete="bday" aria-describedby="customer-birth-date-error">
+            <span id="customer-birth-date-error" class="form-error" hidden></span>
+        </div>
 
         <div class="modal-footer">
             <button type="button" data-modal-close class="btn btn-secondary" onclick="closeCustomerModal()">Hủy</button>
@@ -163,6 +168,7 @@
     </div>
 </div>
 <!-- JS tien ich chung -->
+<script src="../js/private-workspace.js"></script>
 <script src="../js/api.js"></script>
 <script src="../js/shell.js"></script>
 <script src="../js/account.js"></script>

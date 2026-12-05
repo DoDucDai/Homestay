@@ -11,14 +11,13 @@ function roomStayBookings(roomId) {
         .sort((a,b) => (a.status === 'CheckedIn' ? -1 : b.status === 'CheckedIn' ? 1
             : (a.checkinAt || a.checkinDate).localeCompare(b.checkinAt || b.checkinDate)));
 }
-// NOTE FRONTEND: Tính nhãn/kiểu hiển thị thẻ theo bảo trì và các lượt đặt/liên quan, không dùng màu để quyết định nghiệp vụ.
+// Tình trạng lịch lưu trú tách riêng khỏi tình trạng vệ sinh.
 function roomCardStatus(room) {
-    if (room.status === 'Bảo trì') return ['Bảo trì','badge-maintenance'];
-    if(room.roomReadyAt && Date.parse(room.roomReadyAt)>Date.parse(vietnamNow()+'+07:00'))return ['Đang dọn · '+stayTimeLabel(room.roomReadyAt),'badge-maintenance'];
+    if (room.status === 'Bảo trì') return ['Bảo trì','badge-maintenance','Bảo trì'];
     const bookings = roomStayBookings(room.roomId);
-    if (bookings.some(b => b.status === 'CheckedIn') || room.status === 'Đang sử dụng') return ['Có khách đang ở','badge-occupied'];
-    if (bookings.length || room.status === 'Đã đặt') return ['Đã đặt · Chưa nhận phòng','badge-booked'];
-    return ['Còn trống','badge-available'];
+    if (bookings.some(b => b.status === 'CheckedIn') || room.status === 'Đang sử dụng') return ['Có khách đang ở','badge-occupied','Đang sử dụng'];
+    if (bookings.length || room.status === 'Đã đặt') return ['Đã đặt · Chưa nhận phòng','badge-booked','Đã đặt'];
+    return ['Trống theo lịch','badge-available','Trống'];
 }
 // NOTE FRONTEND: Đóng vùng thao tác khi không bận và vô hiệu dữ liệu/yêu cầu còn chờ của lần mở cũ.
 function closeRoomStay() {
@@ -59,11 +58,12 @@ async function openRoomStay(room) {
     stayEl('estimate').textContent = '';stayEl('form').hidden = false;
     openModal('room-stay-modal');lockStay(true);stayMessage('Đang tải lịch phòng và khách hàng…');
     try {
-        const [fresh, bookings, customers] = await Promise.all([apiGet('/rooms/'+room.roomId),apiGet('/bookings'),apiGet('/customers')]);
+        const [fresh, bookings, customers] = await Promise.all([apiGet('/rooms/'+room.roomId),apiGetBookingPages({includeActive:true}),apiGet('/customers')]);
         if (version !== stayVersion) return;
         if (fresh.roomId !== room.roomId) throw new Error('Chưa xác nhận được thông tin phòng.');
         roomBookings = expectList(bookings);stayCustomers = expectList(customers);stayRoom = fresh;stayReady = true;
-        stayEl('summary').textContent = [fresh.propertyName,fresh.propertyAddress,fresh.roomType,roomCardStatus(fresh)[0],fresh.description || 'Chưa có mô tả'].filter(Boolean).join(' · ');
+        stayEl('summary').textContent = [fresh.propertyName,fresh.propertyAddress,fresh.roomType,roomCardStatus(fresh)[0],
+            fresh.status==='Bảo trì'?'':roomHousekeepingLabel(fresh),fresh.description || 'Chưa có mô tả'].filter(Boolean).join(' · ');
         const placeholder = textNode('option','Chọn khách hàng');placeholder.value = '';stayEl('customer').appendChild(placeholder);
         stayCustomers.forEach(c => { const option=textNode('option',c.fullName+' · '+(c.phone || c.cccd || ''));option.value=String(c.customerId);stayEl('customer').appendChild(option); });
         renderStayBookings();renderTable(currentRooms);
@@ -133,7 +133,7 @@ async function saveRoomStay() {
     try {
         const range=stayInput(),customerId=Number(stayEl('customer').value);
         if (!stayCustomers.some(c => c.customerId===customerId)) throw new Error('Hãy chọn khách hàng. Nếu chưa có, thêm tại mục Khách hàng.');
-        data={billingUnit:'Hour',roomId:stayRoom.roomId,customerId,checkinAt:range.start,checkoutAt:range.end,note:validText(stayEl('note').value,'Ghi chú',500,false)};
+        data={billingUnit:'Hour',roomId:stayRoom.roomId,customerId,checkinAt:range.start,checkoutAt:range.end,note:validText(stayEl('note').value,'Ghi chú',500,false),expectedRoomTotal:range.total};
     } catch(err) {stayMessage(err.message,true);return;}
     lockStay(true);stayMessage('Đang ghi nhận đặt phòng…');
     try {

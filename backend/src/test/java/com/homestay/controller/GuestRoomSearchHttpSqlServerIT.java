@@ -121,6 +121,31 @@ public final class GuestRoomSearchHttpSqlServerIT {
             require(rooms(anonymous.get(night+"&maxTotal=499999")).isEmpty(),"Total-stay budget ignored");
             pass("night search respects each property schedule, guest count, amenity provenance and total-stay budget");
 
+            var summaryResponse = anonymous.get("/api/public/rooms/summary");
+            var cardsResponse = anonymous.get("/api/public/rooms?view=cards");
+            var catalogResponse = anonymous.get("/api/public/rooms");
+            status(summaryResponse, 200); status(cardsResponse, 200); status(catalogResponse, 200);
+            var summary = data(summaryResponse);
+            var cards = JSON.readTree(cardsResponse.body());
+            var catalog = JSON.readTree(catalogResponse.body());
+            Set<String> expectedTypes = new HashSet<>();
+            Set<Integer> expectedProperties = new HashSet<>();
+            require(cards.size() == catalog.size() && !cards.isEmpty(), "Incomplete card catalog");
+            for (int i = 0; i < cards.size(); i++) {
+                var full = catalog.get(i);
+                var card = cards.get(i);
+                expectedTypes.add(full.get("roomType").asText());
+                expectedProperties.add(full.get("propertyId").asInt());
+                require(!card.has("photos") && !card.has("stayPolicy"), "Card returned detail payload");
+                for (String key : List.of("roomId","price","hourlyPackages","nightlyPricing","propertyAddress")) {
+                    require(full.get(key).equals(card.get(key)), "Card differs from catalog for " + key);
+                }
+            }
+            require(((Number)summary.get("roomCount")).intValue() == cards.size(), "Summary room count differs");
+            require(((Number)summary.get("propertyCount")).intValue() == expectedProperties.size(), "Summary property count differs");
+            require(expectedTypes.equals(new HashSet<>((List<?>) summary.get("roomTypes"))), "Summary room types differ");
+            pass("compact catalog and anonymous summary agree with the full public inventory");
+
             var maintenance=anonymous.get("/api/public/rooms/4");status(maintenance,200);require(Boolean.FALSE.equals(data(maintenance).get("acceptingGuests")),"Maintenance detail has no explanation state");
             var hidden=data(anonymous.get(availability(4,"13:00","14:00","")));require("MAINTENANCE".equals(child(child(hidden,"room"),"availability").get("reasonCode")),"Maintenance reason not returned");
             var noRate=data(anonymous.get(availability(3,"13:00","14:00","")));require("NO_HOURLY_RATE".equals(child(child(noRate,"room"),"availability").get("reasonCode")),"Missing hourly price not explained");

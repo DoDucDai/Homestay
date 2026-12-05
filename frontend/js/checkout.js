@@ -133,7 +133,7 @@ async function loadCheckedInBookings() {
     const version = ++checkoutListVersion; tableState('checkout-tbody',6,'Đang tải khách đang ở...');
     document.getElementById('stays-result').textContent = 'Đang tải khách đang ở…';
     try {
-        const bookings = expectList(await apiGet('/bookings?status=CheckedIn'));
+        const bookings = await apiGetBookingPages({status: 'CheckedIn'});
         if (version === checkoutListVersion) renderTable(bookings);
     } catch (err) {
         if (version !== checkoutListVersion) return;

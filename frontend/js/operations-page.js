@@ -1,14 +1,17 @@
-const housekeepingLabels={Unknown:'Cần kiểm tra',Ready:'Sẵn sàng',Dirty:'Cần dọn',Cleaning:'Đang dọn'};
 const operationsLabels={Confirmed:'Chờ nhận phòng',CheckedIn:'Đang ở',CheckedOut:'Đã trả phòng',
     PendingPayment:'Chờ thanh toán',Cancelled:'Đã hủy',Expired:'Hết hạn giữ chỗ',NoShow:'Khách không đến'};
 const operationsEl=id=>document.getElementById(id);
 const operationsGroups=[...document.querySelectorAll('[data-work-group]')];
 const operationsPageSize=15;
 let operationsOffset=0,bookingOffset=0,operationsBusy=false,operationsEpoch=0,operationsGroup='',appliedFilters=new URLSearchParams();
+let operationsRead=0,operationsTimer;
+let bookingBoardFingerprint='',roomBoardFingerprint='';
 
 function applyOperationsFilters(){
     const next=new URLSearchParams();
-    for(const [id,name] of [['operations-property','propertyId'],['operations-booking-status','status'],
+    const propertyId=selectedPropertyId();
+    if(propertyId)next.set('propertyId',propertyId);
+    for(const [id,name] of [['operations-booking-status','status'],
         ['operations-date','date'],['operations-search','q']]){
         const value=operationsEl(id).value.trim();
         if(value)next.set(name,value);
@@ -93,8 +96,10 @@ function operationsRoom(room,status){
     const header=textNode('header','','operations-item-heading'),identity=textNode('div','');
     identity.append(textNode('h3',room.roomCode));
     if(room.roomName&&room.roomName!==room.roomCode)identity.append(textNode('p',room.roomName));
-    const chip=textNode('span',housekeepingLabels[room.housekeepingStatus],'work-chip');
-    chip.dataset.housekeeping=room.housekeepingStatus;header.append(identity,chip);item.append(header);
+    const housekeeping=roomHousekeepingStatus(room);
+    const chip=textNode('span',housekeepingLabels[housekeeping],'work-chip');
+    chip.dataset.housekeeping=housekeeping;header.append(identity,chip);item.append(header);
+    if(room.cleaningUntil)item.append(textNode('p','Mốc dọn đến '+stayTimeLabel(room.cleaningUntil),'operations-item-note'));
     if(room.occupiedBooking){
         item.append(textNode('p','Có khách đang ở · BK'+room.occupiedBooking,'operations-item-note'));
         return item;
@@ -133,34 +138,43 @@ function operationsRoom(room,status){
     item.append(details);
     return item;
 }
-async function loadOperations(message='',closedBooking){
-    if(operationsBusy)return;
+function updateOperationsBoard(root, rows, previous, render, empty, countId, countLabel, background){
+    const fingerprint=JSON.stringify(rows);
+    if(background && (previous===fingerprint || root.contains(document.activeElement) || root.querySelector('details[open]')))return previous;
+    root.replaceChildren(...rows.map(render));
+    if(!rows.length)root.append(textNode('p',empty,'operations-empty'));
+    operationsEl(countId).textContent=rows.length+countLabel;
+    return fingerprint;
+}
+async function loadOperations(message='',closedBooking,background=false){
+    if(operationsBusy || (background && (operationsRead || document.hidden)))return;
     const epoch=++operationsEpoch;
+    operationsRead=epoch;
     const status=operationsEl('operations-status'),params=new URLSearchParams(appliedFilters);
     params.set('offset',operationsOffset);
     params.set('bookingOffset',bookingOffset);
     params.set('view',operationsGroup==='history'?'history':'work');
     if(operationsGroup&&operationsGroup!=='history')params.set('group',operationsGroup);
-    status.textContent='Đang tải…';
+    if(!background)status.textContent='Đang tải…';
     try{
         const data=await apiGet('/operations?'+params),bookings=operationsEl('operations-bookings'),rooms=operationsEl('operations-rooms');
         if(epoch!==operationsEpoch)return;
-        bookings.replaceChildren(...data.bookings.map(operationsBooking));
-        if(!data.bookings.length)bookings.append(textNode('p','Không có đơn phù hợp với bộ lọc.','operations-empty'));
-        rooms.replaceChildren(...data.rooms.map(room=>operationsRoom(room,status)));
-        if(!data.rooms.length)rooms.append(textNode('p','Không có phòng trong trang này.','operations-empty'));
-        operationsEl('operations-booking-count').textContent=data.bookings.length+' đơn trên trang';
-        operationsEl('operations-room-count').textContent=data.rooms.length+' phòng trên trang';
+        bookingBoardFingerprint=updateOperationsBoard(bookings,data.bookings,bookingBoardFingerprint,operationsBooking,'Không có đơn phù hợp với bộ lọc.','operations-booking-count',' đơn trên trang',background);
+        roomBoardFingerprint=updateOperationsBoard(rooms,data.rooms,roomBoardFingerprint,room=>operationsRoom(room,status),'Không có phòng trong trang này.','operations-room-count',' phòng trên trang',background);
         operationsEl('operations-prev').disabled=operationsOffset===0;
         operationsEl('operations-next').disabled=!data.hasMore;
         operationsEl('bookings-prev').disabled=bookingOffset===0;
         operationsEl('bookings-next').disabled=!data.bookingHasMore;
         operationsEl('bookings-page').textContent='Trang đơn '+(Math.floor(bookingOffset/operationsPageSize)+1);
         operationsEl('operations-room-page').textContent='Trang phòng '+(Math.floor(operationsOffset/operationsPageSize)+1);
-        status.textContent=message||'Đã tải công việc.';
-        if(closedBooking)status.append(document.createTextNode(' '),operationsLink('Mở sổ tiền','payments.html?booking='+closedBooking));
+        if(!background){
+            status.textContent=message||'Đã tải công việc.';
+            if(closedBooking)status.append(document.createTextNode(' '),operationsLink('Mở sổ tiền','payments.html?booking='+closedBooking));
+        }
     }catch(error){
-        if(epoch===operationsEpoch)status.textContent=error.message;
+        if(epoch===operationsEpoch && !background)status.textContent=error.message;
+    }finally{
+        if(epoch===operationsRead)operationsRead=0;
     }
 }
 operationsEl('operations-filter').addEventListener('submit',event=>{
@@ -186,6 +200,7 @@ for(const [id,delta,rooms] of [['operations-prev',-1,true],['operations-next',1,
     });
 }
 (async()=>{
+    if((await checkLogin())?.role!=='admin')return;
     const query=new URLSearchParams(location.search);
     const requestedSearch=query.get('q');
     if(requestedSearch)operationsEl('operations-search').value=requestedSearch.slice(0,100);
@@ -197,12 +212,14 @@ for(const [id,delta,rooms] of [['operations-prev',-1,true],['operations-next',1,
             if(selected)operationsEl('operations-booking-title').textContent=button.textContent;
         }
     }
-    try{
-        const result=await fetch(API_BASE+'/public/properties',{cache:'no-store'});
-        for(const p of await responseJson(result))operationsEl('operations-property').append(selectOption(p.propertyId,p.propertyName));
-    }catch{}
     applyOperationsFilters();
     await loadOperations();
+    const refresh=()=>loadOperations('',undefined,true);
+    const startPolling=()=>{clearInterval(operationsTimer);operationsTimer=setInterval(refresh,5000);};
+    startPolling();
+    document.addEventListener('visibilitychange',refresh);
+    window.addEventListener('pagehide',()=>clearInterval(operationsTimer));
+    window.addEventListener('pageshow',event=>{if(event.persisted){startPolling();refresh();}});
     const target=Number(query.get('arrival'));
     if(Number.isSafeInteger(target)&&target>0)await showFrontDesk({bookingId:target},{openCancellation:query.get('action')==='cancel'});
     const changeTarget=Number(query.get('changes'));

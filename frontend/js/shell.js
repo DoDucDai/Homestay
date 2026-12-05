@@ -1,18 +1,21 @@
 // NOTE FRONTEND: Khung điều hướng, bộ chọn cơ sở và trợ năng cho menu/modal; hiển thị admin khác với áp quyền ở server.
 // Luồng chung: sự kiện người dùng → kiểm tra dữ liệu/trạng thái → gọi API hoặc dựng giao diện → cập nhật kết quả.
 // Shared authenticated shell. Page modules continue to own all business actions.
-const shellNavigation = [
+const adminNavigation = [
     ['landing.html', 'Trang chủ'],
-    ['bookings.html', 'Lịch đặt phòng'], ['rooms.html','Quản lý phòng'], ['operations.html','Vận hành phòng'], ['payments.html','Sổ thanh toán'], ['customers.html', 'Khách hàng'],
-    ['services.html', 'Dịch vụ'], ['checkin.html', 'Nhận phòng'],
-    ['checkout.html', 'Hóa đơn & trả phòng']
+    ['bookings.html', 'Lịch đặt phòng'],
+    ['rooms.html', 'Quản lý phòng'],
+    ['operations.html', 'Vận hành phòng'],
+    ['checkin.html', 'Nhận phòng'],
+    ['checkout.html', 'Trả phòng và hóa đơn'],
+    ['payments.html', 'Sổ thanh toán'],
+    ['customers.html', 'Quản lý khách hàng'],
+    ['services.html', 'Dịch vụ'],
+    ['statistics.html', 'Thống kê'],
+    ['rag-documents.html', 'Tài liệu RAG'],
+    ['account.html', 'Thông tin tài khoản']
 ];
-const adminNavigation=[['landing.html','Trang chủ'],['bookings.html','Lịch đặt phòng'],['rooms.html','Quản lý phòng'],['operations.html','Vận hành phòng'],['statistics.html','Thống kê'],['customers.html?workspace=admin','Quản lý khách hàng'],['account.html','Thông tin tài khoản'],['rag-documents.html','Tài liệu RAG']];
 const customerNavigation=[['landing.html','Trang chủ'],['reserve.html','Đặt phòng'],['explore.html','Khám phá phòng'],['guest-bookings.html','Đặt phòng của tôi'],['account.html','Tài khoản của tôi'],['assistant.html','Trợ lý AI']];
-// NOTE FRONTEND: Xác định đang ở khu quản trị từ role, trang và query workspace; query đơn lẻ không thể nâng quyền.
-function isAdminWorkspace(user,page,search=''){
-    return user.role==='admin' && (['account.html','statistics.html','rooms.html','rag-documents.html'].includes(page) || page==='customers.html' && new URLSearchParams(search).get('workspace')==='admin');
-}
 // NOTE FRONTEND: Tạo biểu tượng SVG từ bộ icon có sẵn, không chèn dữ liệu người dùng vào HTML.
 function sidebarIcon(symbol){
     const icon=document.createElementNS('http://www.w3.org/2000/svg','svg');
@@ -94,19 +97,15 @@ function initializeShell(user) {
         brandDetails.append(home,subtitle);brand.append(brandDetails,close);
         const list = document.createElement('ul'); list.className = 'sidebar-links';
         const currentPage = window.location.pathname.split('/').pop();
-        const adminWorkspace=isAdminWorkspace(user,currentPage,window.location.search);
-        document.body.classList.toggle('admin-workspace',adminWorkspace);
-        for (const [route, label, admin] of (user.role==='admin'?(adminWorkspace?adminNavigation:shellNavigation):customerNavigation)) {
+        for (const [route, label] of (user.role === 'admin' ? adminNavigation : customerNavigation)) {
             const item = document.createElement('li'), link = document.createElement('a');
             link.href = route;
             const icon = document.createElementNS('http://www.w3.org/2000/svg','svg');
             icon.setAttribute('class','ui-icon'); icon.setAttribute('aria-hidden','true');
             const use = document.createElementNS('http://www.w3.org/2000/svg','use');
-            const routePage=route.split('?')[0];
-            use.setAttribute('href','../css/icons.svg#'+({'account.html':'users','landing.html':'house','rag-documents.html':'print','statistics.html':'chart','bookings.html':'calendar','reserve.html':'calendar','guest-bookings.html':'calendar','rooms.html':'bed','operations.html':'bed','payments.html':'print','customers.html':'users','services.html':'bell','checkin.html':'arrow-right','checkout.html':'print'}[routePage]||'house'));
+            use.setAttribute('href','../css/icons.svg#'+({'account.html':'users','landing.html':'house','rag-documents.html':'print','statistics.html':'chart','bookings.html':'calendar','reserve.html':'calendar','guest-bookings.html':'calendar','rooms.html':'bed','operations.html':'bed','payments.html':'print','customers.html':'users','services.html':'bell','checkin.html':'arrow-right','checkout.html':'print'}[route]||'house'));
             icon.append(use); link.append(icon,textNode('span', label));
-            if (admin) { link.setAttribute('data-admin-only', ''); link.hidden = user.role !== 'admin'; }
-            if (routePage === currentPage) { link.className = 'active'; link.setAttribute('aria-current', 'page'); }
+            if (route === currentPage) { link.className = 'active'; link.setAttribute('aria-current', 'page'); }
             link.addEventListener('click', closeShellMenu); item.append(link); list.append(item);
         }
         const footer = textNode('div', '', 'sidebar-footer');
@@ -126,10 +125,15 @@ function initializeShell(user) {
         propertySelect.addEventListener('change',()=>{
             if(document.querySelector('.modal.show')){propertySelect.value=selectedPropertyId()?String(selectedPropertyId()):'all';showAlert('Đóng cửa sổ đang thao tác trước khi đổi cơ sở.','error');return;}
             setSelectedProperty(propertySelect.value==='all'?null:Number(propertySelect.value));
-            const url=new URL(window.location.href);url.searchParams.set('property',selectedPropertyId() || 'all');url.searchParams.delete('room');url.searchParams.delete('roomId');window.location.href=url.href;
+            const url=new URL(window.location.href);
+            url.searchParams.set('property',selectedPropertyId() || 'all');
+            for (const key of ['room','roomId','booking','bookingId','paymentId','arrival','changes','request','action']) {
+                url.searchParams.delete(key);
+            }
+            window.location.href=url.href;
         });
         property.append(propertySummary,propertyLabel,propertySelect,propertyCaption);
-        sidebar.replaceChildren(brand, property, textNode('p',user.role!=='admin'?'KHÁM PHÁ HOMESTAY':adminWorkspace?'KHU QUẢN TRỊ':'VẬN HÀNH LƯU TRÚ','sidebar-section-label'), list, footer);
+        sidebar.replaceChildren(brand, property, textNode('p',user.role==='admin'?'KHU QUẢN TRỊ':'KHÁM PHÁ HOMESTAY','sidebar-section-label'), list, footer);
         document.querySelectorAll('[data-property-label]').forEach(el=>{el.textContent=propertyCurrent.textContent;});
         loadShellProperties(propertySelect,propertyCurrent,propertyCaption);
         const toggle = actionButton('Menu', 'btn btn-secondary navigation-toggle', () => setShellMenu(!shellMenuOpen));
@@ -166,7 +170,6 @@ function initializeShell(user) {
         observer.observe(document.body, {subtree: true, childList: true, attributes: true, attributeFilter: ['class', 'hidden']});
         setShellMenu(false, false);
     }
-    sidebar.querySelectorAll('[data-admin-only]').forEach(link => { link.hidden = user.role !== 'admin'; });
 }
 
 // NOTE FRONTEND: Ghi phần tử mở modal để sau này trả focus và đóng menu trước khi mở modal.

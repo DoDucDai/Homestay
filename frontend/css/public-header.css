@@ -1,11 +1,36 @@
-.public-header { background:#293e32; color:#fff; }
-#public-account { flex-shrink:0;min-width:104px; }
-#public-account>.stay-button { white-space:nowrap;justify-content:center; }
-.public-header-page .stay-account-menu .account-actions { text-align:left; }
-.public-header-page .stay-top-nav [aria-current] { color:#e4b67a; }
-@media(max-width:767px){
- .public-header-page .stay-header { gap:16px; }
- .public-header-page .stay-top-nav { display:flex;order:3;flex-basis:100%;justify-content:flex-start;gap:10px 18px;padding-top:8px;border-top:1px solid #ffffff20; }
- .public-header-page .stay-top-nav a { font-size:10px;padding:4px 0; }
-}
 .public-header-page { --stay-gold:#e4b67a; }
+.public-header-page .public-header {
+    display:grid;
+    grid-template-columns:auto minmax(0,1fr) auto;
+    gap:16px 24px;
+    padding:20px clamp(18px,4vw,46px);
+    background:#293e32;
+    color:#fff;
+}
+.public-header-page .public-header[hidden] { display:none; }
+.public-header-page .public-header[data-site-header="hero"] { background:transparent; }
+.public-header .stay-top-nav {
+    display:flex;
+    flex-wrap:wrap;
+    justify-content:center;
+    gap:4px clamp(12px,1.5vw,24px);
+}
+.public-header .stay-top-nav a { display:inline-flex; align-items:center; min-height:36px; font-size:12px; }
+.public-header .stay-top-nav a[hidden] { display:none; }
+.public-header .stay-top-nav [aria-current] { color:var(--stay-gold); text-decoration:underline; text-underline-offset:5px; }
+.public-header :is(a,button,summary):focus-visible { outline:2px solid var(--stay-gold); outline-offset:4px; }
+.public-header #public-account { min-width:0; justify-self:end; }
+.public-header #public-account > .stay-button { min-height:44px; padding:10px 15px; white-space:nowrap; }
+.public-header .stay-account-menu .account-actions { text-align:left; }
+.public-header .account-profile[aria-current="page"] { border-color:var(--stay-gold); }
+
+@media(max-width:1020px) {
+    .public-header-page .public-header { grid-template-columns:minmax(0,1fr) auto; row-gap:10px; }
+    .public-header .stay-top-nav { grid-column:1/-1; grid-row:2; justify-content:flex-start; gap:0 16px; padding-top:6px; border-top:1px solid #ffffff26; }
+}
+@media(max-width:600px) {
+    .public-header-page .public-header { column-gap:10px; padding:14px 16px; }
+    .public-header .stay-top-nav { gap:0 14px; }
+    .public-header .stay-top-nav a { min-height:34px; }
+}
+@media print { .public-header { display:none!important; } }

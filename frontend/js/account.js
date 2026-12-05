@@ -4,7 +4,7 @@
 let accountBusy = false;
 let accountOperation = '';
 // NOTE FRONTEND: Nhận biết các trang công khai để không xử lý header như màn hình nghiệp vụ bắt buộc đăng nhập.
-function hasPublicHeader(){return ['/pages/landing.html','/pages/explore.html','/pages/reserve.html','/pages/policies.html','/pages/assistant.html'].includes(window.location.pathname);}
+function hasPublicHeader(){return ['/pages/landing.html','/pages/explore.html','/pages/reserve.html','/pages/policies.html','/pages/assistant.html','/pages/support.html'].includes(window.location.pathname);}
 // NOTE FRONTEND: Nối sự kiện mở/đóng menu, nhấn Escape hoặc bấm ngoài; cập nhật aria-expanded và tránh gắn sự kiện lặp.
 function wireAccountMenu(menu) {
     const summary=menu.querySelector('summary'),actions=menu.querySelector('.account-actions');
@@ -20,21 +20,25 @@ function wireAccountMenu(menu) {
     document.addEventListener('keydown',event=>{if(event.key==='Escape' && menu.open){menu.open=false;summary.focus();}});
     menu.addEventListener('click',event=>{if(event.target.closest('.account-actions a,.account-actions button'))menu.open=false;});
 }
-// NOTE FRONTEND: Header hiển thị tài khoản đã xác nhận hoặc liên kết đăng nhập kèm URL quay lại khi còn là khách chưa đăng nhập.
+// NOTE FRONTEND: Nút đăng nhập trên header mở luồng đăng nhập chung.
 function renderPublicAccount(host,user) {
     if(!host)return;
-    const bookingLink=document.querySelector('[data-booking-entry]');
-    if(bookingLink && user?.role==='admin'){
-        bookingLink.href='bookings.html';
-        bookingLink.textContent='Lịch đặt phòng';
-        bookingLink.removeAttribute('aria-current');
+    const header=host.closest('.stay-header');
+    const bookingLink=header?.querySelector('[data-booking-entry]');
+    if(bookingLink){
+        const isAdmin=user?.role==='admin';
+        bookingLink.href=isAdmin?'bookings.html':'reserve.html';
+        bookingLink.textContent=isAdmin?'Lịch đặt phòng':'Đặt phòng';
+        if(!isAdmin && window.location.pathname==='/pages/reserve.html')bookingLink.setAttribute('aria-current','page');
+        else bookingLink.removeAttribute('aria-current');
     }
-    const guestBookings=document.querySelector('[data-guest-bookings-link]');
+    const guestBookings=header?.querySelector('[data-guest-bookings-link]');
     if(guestBookings)guestBookings.hidden=user?.role!=='customer';
     if(user){
         addAccountControls(user);
         const account=document.getElementById('account-controls');
         host.replaceChildren(account);
+        if(window.location.pathname==='/pages/account.html')account.querySelector('.account-profile')?.setAttribute('aria-current','page');
         const actions=account.querySelector('.account-actions');
         if(actions && !account.querySelector('.stay-account-menu')){
             const menu=document.createElement('details');menu.className='stay-account-menu';
@@ -42,7 +46,7 @@ function renderPublicAccount(host,user) {
             menu.append(summary,actions);account.append(menu);wireAccountMenu(menu);
         }
     }else{
-        const link=textNode('a','Đăng nhập','stay-button stay-button-gold');link.href='login.html?next='+encodeURIComponent(window.location.pathname+window.location.search+window.location.hash);host.replaceChildren(link);
+        const link=textNode('a','Đăng nhập','stay-button stay-button-gold');link.href='login.html';host.replaceChildren(link);
     }
     host.setAttribute('aria-busy','false');
 }
@@ -113,7 +117,7 @@ function addAccountControls(user) {
         event.preventDefault();if(!accountBusy)window.location.href=link.href;
     }));
     actions.append(info,admin,change,logout);bar.append(profile,actions);main.prepend(bar);
-    if(!hasPublicHeader()&&!document.getElementById('public-account')){
+    if(!hasPublicHeader()&&!document.querySelector('.stay-header:not([hidden]) #public-account')){
         const menu=document.createElement('details');menu.className='workspace-account-menu';
         const summary=document.createElement('summary');summary.className='account-profile workspace-account-toggle';summary.id='workspace-account-toggle';
         summary.setAttribute('aria-label','Mở menu tài khoản');summary.append(identity);
@@ -199,6 +203,17 @@ async function logoutAccount(event) {
         showRequestError(error,'Chưa xác nhận được đăng xuất.');
     } finally { accountBusy = false;setAccountBusy(false); }
 }
+function renderAccountLayout(user) {
+    const guestHeader=document.querySelector('[data-customer-header]');
+    if(guestHeader && user.role==='customer'){
+        document.body.classList.add('public-header-page','customer-profile-page');
+        guestHeader.hidden=false;
+        renderPublicAccount(guestHeader.querySelector('#public-account'),user);
+        return;
+    }
+    addAccountControls(user);
+    if(typeof initializeShell==='function')initializeShell(user);
+}
 // NOTE FRONTEND: Đọc lại danh tính từ server và cập nhật khung, quyền hiển thị cùng các điều khiển tài khoản.
 async function refreshAccountSession() {
     const previous = currentUser;
@@ -209,8 +224,7 @@ async function refreshAccountSession() {
         setSessionState(true,'Không xác nhận được phiên đăng nhập. Vui lòng thử lại.');return;
     }
     if (previous && (previous.userId !== user.userId || previous.role !== user.role)) { window.location.reload();return; }
-    addAccountControls(user);
-    if (typeof initializeShell === 'function') initializeShell(user);
+    renderAccountLayout(user);
     setSessionState(false);
 }
 document.addEventListener('DOMContentLoaded',async () => {
@@ -220,12 +234,19 @@ document.addEventListener('DOMContentLoaded',async () => {
         if(hasPublicHeader()) { setSessionState(false); return; }
         setSessionState(true,'Không xác nhận được phiên đăng nhập. Vui lòng thử lại.');return;
     }
-    addAccountControls(user);
-    if (typeof initializeShell === 'function') initializeShell(user);
+    renderAccountLayout(user);
     setSessionState(false);
     const logout = document.getElementById('logout-btn');if (logout) logout.addEventListener('click',logoutAccount);
 });
 window.addEventListener('pageshow',event => { if (event.persisted) return refreshAccountSession(); });
+window.addEventListener('storage', event => {
+    if (event.key !== 'homestay-session-ended' || !event.newValue || !currentUser) return;
+    if (typeof closePrivateWorkspace === 'function') return;
+    // Public pages can also contain a signed-in profile or private support history.
+    resetAuth();
+    document.body.replaceChildren();
+    window.location.reload();
+});
 window.addEventListener('pagehide',() => {
     setSessionState(true);
     resetAccountPasswordForm();

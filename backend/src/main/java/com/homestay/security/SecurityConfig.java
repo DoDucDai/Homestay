@@ -43,24 +43,21 @@ public class SecurityConfig {
         provider.setPasswordEncoder(encoder);
         return new ProviderManager(provider);
     }
-    // NOTE BACKEND: Kiểm tra tài khoản đã dùng chuỗi băm được hỗ trợ; khi prod, từ chối mật khẩu demo trước khi cho hệ thống hoạt động.
+    // NOTE BACKEND: Kiểm tra hash; prod chỉ cho ngoại lệ demo khi bật rõ cấu hình, đúng tên, vai trò và mật khẩu demo đã cấu hình.
     public ApplicationRunner checkAccountMigration() {return checkAccountMigration(new org.springframework.core.env.StandardEnvironment());}
     @Bean("checkAccountMigration")
     ApplicationRunner accountMigrationRunner(org.springframework.core.env.Environment environment) {
         return checkAccountMigration(environment);
     }
-    // NOTE BACKEND: Kiểm tra tài khoản đã dùng chuỗi băm được hỗ trợ; khi prod, từ chối mật khẩu demo trước khi cho hệ thống hoạt động.
+    // NOTE BACKEND: Kiểm tra hash; prod chỉ cho ngoại lệ demo khi bật rõ cấu hình, đúng tên, vai trò và mật khẩu demo đã cấu hình.
     public ApplicationRunner checkAccountMigration(org.springframework.core.env.Environment environment) {
         return args -> {
+            var policy = AccountStartupPolicy.from(environment);
             try(Connection conn=DBConnection.getConnection();PreparedStatement stmt=conn.prepareStatement(
-                    "SELECT password,password_scheme FROM Users");ResultSet rs=stmt.executeQuery()) {
+                    "SELECT username,role,password,password_scheme FROM Users");ResultSet rs=stmt.executeQuery()) {
                 while(rs.next()) {
-                    if (!PasswordHashing.SCHEME.equals(rs.getString("password_scheme")) || !PasswordHashing.validHash(rs.getString("password"))) {
-                        throw new IllegalStateException("Account password migration required. Stop writes and run scripts/migrate-passwords.ps1 after SQL migration 004.");
-                    }
-                    if(environment.acceptsProfiles(org.springframework.core.env.Profiles.of("prod")) && PasswordHashing.encoder().matches("123456",rs.getString("password"))) {
-                        throw new IllegalStateException("Production contains demo credentials. Change demo passwords in a private dev setup before enabling prod.");
-                    }
+                    policy.validate(rs.getString("username"),rs.getString("role"),
+                            rs.getString("password"),rs.getString("password_scheme"));
                 }
             }
         };
@@ -122,7 +119,7 @@ public class SecurityConfig {
             // Ngoại lệ đọc khả dụng và danh mục dịch vụ phải đứng trước /api/bookings/**, /api/services/**.
             .authorizeHttpRequests(c -> c
                 .requestMatchers("/api/me/**","/pages/member-bookings.html").denyAll()
-                .requestMatchers(HttpMethod.GET,"/api/health").permitAll()
+                .requestMatchers(HttpMethod.GET,"/api/health","/api/health/readiness").permitAll()
                 .requestMatchers(HttpMethod.POST,"/api/simulator/callback").permitAll()
                 .requestMatchers(HttpMethod.POST,"/api/simulator/bookings/*/intents/*").hasAnyRole("ADMIN","CUSTOMER")
                 .requestMatchers("/","/pages/landing.html","/pages/explore.html","/pages/reserve.html","/pages/login.html","/pages/policies.html","/pages/support.html","/pages/assistant.html","/css/**","/js/**","/ai/**","/favicon.ico","/error").permitAll()

@@ -29,6 +29,7 @@ public class BookingPriceSnapshotSqlServerIT {
         }
         String database = "HomestayCore01Test_" + UUID.randomUUID().toString().replace("-", "");
         try (Connection bootstrap = DBConnection.getConnection(); Statement stmt = bootstrap.createStatement()) {
+            bootstrap.setAutoCommit(true);
             boolean created = false;
             try {
                 stmt.execute("CREATE DATABASE [" + database + "]");
@@ -36,15 +37,16 @@ public class BookingPriceSnapshotSqlServerIT {
                 stmt.execute("USE [" + database + "]");
                 String schema = Files.readString(Path.of("../database/schema.sql"));
                 schema = schema.substring(schema.indexOf("CREATE TABLE Users"));
+                schema = schema.substring(0,schema.indexOf("-- Additive migration."));
                 // Reconstruct the pre-CORE-01 schema for real migration coverage.
                 schema = schema.lines().filter(line -> !line.contains("snapshot")
                         && !line.contains("Snapshot") && !line.contains("price_per_night")
                         && !line.contains("reconciliation_warning")).reduce("", (a,b) -> a + b + "\n");
                 for (String batch : schema.split("(?im)^\\s*GO\\s*$")) {
-                    if (!batch.isBlank()) stmt.execute(batch);
+                    if (!batch.isBlank()) CurrentPricingTestSchema.execute(stmt,batch);
                 }
                 ProcessBuilder child = new ProcessBuilder(
-                        Path.of(System.getProperty("java.home"), "bin", "java.exe").toString(),
+                        Path.of(System.getProperty("java.home"), "bin", System.getProperty("os.name").startsWith("Windows") ? "java.exe" : "java").toString(),
                         "-cp", System.getProperty("java.class.path"),
                         BookingPriceSnapshotSqlServerIT.class.getName(), "--isolated-child");
                 child.environment().put("DB_NAME", database);
@@ -57,6 +59,8 @@ public class BookingPriceSnapshotSqlServerIT {
                 require(process.exitValue() == 0, "CORE-01 SQL Server checks failed");
             } finally {
                 if (created) {
+                    if (!bootstrap.getAutoCommit()) { bootstrap.rollback(); bootstrap.setAutoCommit(true); }
+                    CurrentPricingTestSchema.execute(stmt,"IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION");
                     stmt.execute("USE [master]");
                     stmt.execute("ALTER DATABASE [" + database + "] SET SINGLE_USER WITH ROLLBACK IMMEDIATE");
                     stmt.execute("DROP DATABASE [" + database + "]");
@@ -104,6 +108,7 @@ public class BookingPriceSnapshotSqlServerIT {
     }
 
     private static void clear() throws SQLException {
+        CurrentPricingTestSchema.clearOperations();
         sql("DROP TRIGGER IF EXISTS dbo.Core01FailSnapshot; DELETE FROM Payments; DELETE FROM Booking_Services; "
                 + "DELETE FROM Bookings; DELETE FROM Rooms; DELETE FROM Customers; DELETE FROM Services; DELETE FROM Users");
         for (String table : List.of("Users","Payments","Booking_Services","Bookings","Rooms","Customers","Services")) {
@@ -159,6 +164,7 @@ public class BookingPriceSnapshotSqlServerIT {
         require(success(booking), "Booking creation failed");
         int bookingId = ((Number) booking.get("bookingId")).intValue();
         sql("UPDATE Rooms SET price=900000");
+        CurrentPricingTestSchema.prepareArrival(bookingId,RoomSchedule.CLOCK);
         require(success(controller.checkIn(bookingId)), "Check-in failed");
         Map<String, Object> preview = controller.previewCheckout(bookingId);
         require(success(preview), "Preview failed");
@@ -177,14 +183,15 @@ public class BookingPriceSnapshotSqlServerIT {
         require(!success(controller.addServiceToBooking(bookingId,Map.of("serviceId",1,"quantity",1.5))), "Fractional quantity accepted");
         pass("service order captures price/name and rejects fractional quantity");
 
+        Map<String,Object> checkoutBody = CurrentPricingTestSchema.settle(controller,bookingId);
         sql("CREATE TRIGGER dbo.Core01FailSnapshot ON dbo.Payments AFTER UPDATE AS BEGIN THROW 51004,'Injected snapshot failure',1; END");
-        require(!success(controller.checkOut(bookingId,Map.of())), "Failed snapshot write committed");
+        require(!success(controller.checkOut(bookingId,checkoutBody)), "Failed snapshot write committed");
         require("0".equals(value("SELECT COUNT(*) FROM Payments")), "Orphan payment after snapshot error");
         require("CheckedIn".equals(value("SELECT status FROM Bookings")), "Booking not rolled back");
         sql("DROP TRIGGER dbo.Core01FailSnapshot");
         pass("snapshot serialization/storage and payment are in the same rollback transaction");
 
-        Map<String,Object> checkout = controller.checkOut(bookingId,Map.of("paymentMethod","Chuyển khoản"));
+        Map<String,Object> checkout = controller.checkOut(bookingId,checkoutBody);
         Map<String,Object> paid = invoice(checkout);
         int paymentId = ((Number) checkout.get("paymentId")).intValue();
         require(paymentId == ((Number) paid.get("paymentId")).intValue(), "Payment ID missing/mismatched");
@@ -199,14 +206,14 @@ public class BookingPriceSnapshotSqlServerIT {
         require("Original room".equals(reread.get("roomName")), "Paid room name changed");
         require("PNEW".equals(reread.get("roomCode")), "Paid room code changed");
         require("Original address".equals(reread.get("customerAddress")), "Paid address changed");
-        require("Chuyển khoản".equals(reread.get("paymentMethod")), "Payment method missing");
+        require("Đối soát sổ thu".equals(reread.get("paymentMethod")), "Payment method missing");
         amount(reread.get("grandTotal"),"700000");
         require(((List<?>)reread.get("services")).size()==1, "Invoice service detail lost");
         require(!success(controller.getPayment(Integer.MAX_VALUE)), "Missing payment accepted");
         pass("payment ID, totals, guest/room/service details remain frozen for reprints");
 
         sql("UPDATE Bookings SET status='CheckedIn',price_per_night=999999999999; DELETE FROM Payments; UPDATE Rooms SET status=N'Đang sử dụng'");
-        require(!success(controller.checkOut(bookingId,Map.of())), "Overflowing amount accepted");
+        require(!success(controller.checkOut(bookingId,checkoutBody)), "Overflowing amount accepted");
         require("0".equals(value("SELECT COUNT(*) FROM Payments")), "Overflow created payment");
         pass("amount overflow rejected without creating payment");
 

@@ -25,7 +25,7 @@ public class AccountProfileSqlServerIT {
                 st.execute("CREATE TABLE Customers(customer_id INT PRIMARY KEY)");
                 com.homestay.db.AccountRegistrationMigration.migrate(conn);
                 st.execute("INSERT INTO Users(user_id,username,full_name,auth_version) VALUES(1,'customer','Staff',0),(2,'admin','Admin',0)");
-                ProcessBuilder child = new ProcessBuilder(Path.of(System.getProperty("java.home"),"bin","java.exe").toString(),
+                ProcessBuilder child = new ProcessBuilder(Path.of(System.getProperty("java.home"),"bin",System.getProperty("os.name").startsWith("Windows")?"java.exe":"java").toString(),
                     "-cp",System.getProperty("java.class.path"),AccountProfileSqlServerIT.class.getName(),"--child");
                 child.environment().put("DB_NAME",database);
                 Process process=child.inheritIO().start();
@@ -44,7 +44,9 @@ public class AccountProfileSqlServerIT {
     // NOTE KIỂM THỬ: Tạo tình huống, gọi code cần kiểm tra rồi đối chiếu kết quả/trạng thái dữ liệu với giá trị mong đợi.
     private static void checks() throws Exception {
         if (!System.getenv("DB_NAME").matches("HomestayProfileTest_[a-f0-9]{32}")) throw new AssertionError("Unsafe test database");
-        AuthController controller=new AuthController(null,null,null,null,null,new com.homestay.security.AccountSettings(new org.springframework.core.env.StandardEnvironment()));
+        var settings=new AccountSettings(new org.springframework.core.env.StandardEnvironment());
+        var gateway=new HttpMailGateway(settings,new com.fasterxml.jackson.databind.ObjectMapper());
+        AuthController controller=new AuthController(null,null,null,null,null,settings,new AccountEmailActions(gateway,settings));
         for (String role:List.of("customer","admin")) {
             int id=role.equals("customer")?1:2;
             AppUser user=new AppUser(id,role,"unused",role,role,0);

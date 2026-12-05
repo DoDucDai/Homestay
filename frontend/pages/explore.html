@@ -4,7 +4,7 @@
     <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="description" content="Khám phá các phòng Homestay, xem thông tin phòng và giá lưu trú.">
     <title>Khám phá phòng — Homestay</title>
-    <link rel="stylesheet" href="../css/style.css"><link rel="stylesheet" href="../css/landing.css"><link rel="stylesheet" href="../css/explore.css">
+    <link rel="stylesheet" href="../css/style.css"><link rel="stylesheet" href="../css/landing.css"><link rel="stylesheet" href="../css/public-header.css"><link rel="stylesheet" href="../css/explore.css">
     <link rel="stylesheet" href="../css/room-photos.css">
     <link rel="stylesheet" href="../css/guest-room-search.css">
     <link rel="stylesheet" href="../css/reservation.css">
@@ -12,13 +12,9 @@
     <link rel="icon" type="image/svg+xml" href="../css/images/homestay-logo.svg">
 <link rel="stylesheet" href="../ai/assistant.css">
 <link rel="stylesheet" href="../css/site-footer.css"></head>
-<body class="explore-page">
+<body class="explore-page public-header-page">
 <a class="skip-link" href="#main-content">Bỏ qua điều hướng</a>
-<header class="stay-header explore-header">
-    <a class="stay-brand" href="landing.html" aria-label="Homestay, trang chủ"><span class="stay-brand-mark"><img src="../css/images/homestay-logo.svg" alt="" width="32" height="32"></span><span>Homestay<span class="stay-brand-tag">A LITTLE TIME FOR YOURSELF</span></span></a>
-    <nav class="stay-top-nav" aria-label="Khám phá Homestay"><a href="landing.html">Trang chủ</a><a href="explore.html">Khám phá phòng</a><a class="stay-booking-entry" href="reserve.html" data-booking-entry>Đặt phòng</a><a href="guest-bookings.html" data-guest-bookings-link hidden>Đặt phòng của tôi</a><a href="policies.html">Bảo mật &amp; điều khoản</a><a href="assistant.html">Trợ lý AI</a></nav>
-    <div id="explore-account" aria-busy="true"></div>
-</header>
+<header class="stay-header public-header" data-site-header></header>
 <main id="main-content" class="explore-main" tabindex="-1">
     <div id="alert-message" class="alert" role="status" style="display:none"></div>
     <section id="explore-list-view" aria-labelledby="explore-title">
@@ -27,16 +23,7 @@
         <form id="room-search-form" class="room-search-form">
             <div class="form-group reservation-field"><label for="room-search-mode">Hình thức lưu trú</label><select id="room-search-mode"><option value="Night">Qua đêm</option><option value="Hour">Theo giờ</option></select></div>
             <div class="form-group reservation-field"><label for="room-search-guests">Số khách</label><input id="room-search-guests" type="number" min="1" max="20" placeholder="Chưa chọn"></div>
-            <section id="room-search-calendar" class="reservation-calendar" aria-label="Lịch chọn ngày lưu trú" hidden>
-                <div class="reservation-calendar-heading">
-                    <button id="room-search-calendar-prev" type="button" aria-label="Tháng trước">‹</button>
-                    <h2 id="room-search-calendar-month" aria-live="polite"></h2>
-                    <button id="room-search-calendar-next" type="button" aria-label="Tháng sau">›</button>
-                </div>
-                <div class="reservation-calendar-week" aria-hidden="true"><span>T2</span><span>T3</span><span>T4</span><span>T5</span><span>T6</span><span>T7</span><span>CN</span></div>
-                <div id="room-search-calendar-days" class="reservation-calendar-days" role="group" aria-labelledby="room-search-calendar-month" aria-describedby="room-search-calendar-hint"></div>
-                <p id="room-search-calendar-hint" class="reservation-calendar-hint" aria-live="polite"></p>
-            </section>
+            <section id="room-search-calendar" class="reservation-calendar" aria-label="Lịch chọn ngày lưu trú" hidden></section>
             <div class="form-group reservation-field reservation-date-field" data-search-night><label for="room-search-checkin-date">Ngày nhận phòng</label><input id="room-search-checkin-date" type="date"></div>
             <div class="form-group reservation-field reservation-date-field" data-search-night><label for="room-search-checkout-date">Ngày trả phòng</label><input id="room-search-checkout-date" type="date"></div>
             <div class="form-group reservation-field reservation-hour-field" data-search-hour hidden><label for="room-search-start">Nhận phòng (giờ VN)</label><input id="room-search-start" type="datetime-local"></div>
@@ -63,7 +50,7 @@
         <div class="reservation-results">
             <p id="explore-count" class="explore-result" tabindex="-1" role="status" aria-live="polite">Đang tải danh mục phòng…</p>
             <div id="explore-grid" class="explore-grid"></div>
-            <div class="room-search-pagination"><button id="room-search-prev" type="button" class="btn btn-secondary" hidden>Trang trước</button><button id="room-search-next" type="button" class="btn btn-secondary" hidden>Trang tiếp</button></div>
+            <div class="room-search-pagination"><button id="explore-more" type="button" class="btn btn-secondary" aria-controls="explore-grid" hidden>Xem thêm phòng</button><button id="room-search-prev" type="button" class="btn btn-secondary" hidden>Trang trước</button><button id="room-search-next" type="button" class="btn btn-secondary" hidden>Trang tiếp</button></div>
         </div>
     </section>
     <section id="explore-detail-view" hidden aria-labelledby="explore-room-title">
@@ -147,7 +134,7 @@
     <section id="explore-error" class="explore-empty" hidden role="status"><h2>Chưa thể hiển thị thông tin phòng</h2><p id="explore-error-message"></p><button id="explore-retry" class="btn btn-primary">Thử lại</button><a id="explore-error-back" href="explore.html">Xem tất cả phòng</a></section>
 </main>
 <footer data-site-footer id="cuoi-trang"></footer>
-<script src="../js/api.js"></script><script src="../js/account.js"></script><script src="../js/room-photos.js"></script><script src="../js/explore.js"></script><script src="../js/guest-room-search.js"></script>
+<script src="../js/api.js"></script><script src="../js/account.js"></script><script src="../js/public-header.js"></script><script src="../js/room-photos.js"></script><script src="../js/explore.js"></script><script src="../js/guest-room-search.js"></script>
 <script src="../js/reservation-calendar.js"></script>
 <script src="../js/guest-service-picker.js"></script>
 <script src="../js/guest-quotes.js"></script><script src="../js/guest-confirmation.js"></script>

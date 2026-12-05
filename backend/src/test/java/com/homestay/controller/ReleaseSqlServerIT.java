@@ -22,7 +22,7 @@ public class ReleaseSqlServerIT {
     private static String quote(String input) {return input.replace("'","''");}
     private static String scalar(Statement stmt,String query) throws SQLException {try(ResultSet rs=stmt.executeQuery(query)){require(rs.next(),"Missing scalar result");return rs.getString(1);}}
     private static void batches(Statement stmt,String script) throws SQLException {
-        for(String batch:script.split("(?im)^\\s*GO\\s*$")) if(!batch.isBlank()) stmt.execute(batch);
+        for(String batch:script.split("(?im)^\\s*GO\\s*$")) if(!batch.isBlank()) CurrentPricingTestSchema.execute(stmt,batch);
     }
     // NOTE KIỂM THỬ: Điểm chạy nhóm kiểm tra; dùng AssertionError/kết thúc khác 0 để báo điều kiện không đạt.
     public static void main(String[] args) throws Exception {
@@ -55,7 +55,7 @@ public class ReleaseSqlServerIT {
                 var productionEnvironment=new org.springframework.core.env.StandardEnvironment();productionEnvironment.setActiveProfiles("prod");
                 boolean demoRejected=false;
                 try {new com.homestay.security.SecurityConfig().checkAccountMigration(productionEnvironment).run(null);}
-                catch(IllegalStateException expected) {demoRejected=expected.getMessage().contains("demo credentials");}
+                catch(IllegalStateException expected) {demoRejected=expected.getMessage().contains("Production contains default credentials");}
                 finally {DBConnection.configure(new org.springframework.core.env.StandardEnvironment());}
                 require(demoRejected,"Production accepted seed demo passwords");
                 pass("RELEASE-01 production refuses seeded demo credentials without changing any password");
@@ -112,7 +112,7 @@ public class ReleaseSqlServerIT {
         return config;
     }
     private static ProcessBuilder process(Path jar,Path directory,int port) {
-        return new ProcessBuilder(Path.of(System.getProperty("java.home"),"bin","java.exe").toString(),"-jar",jar.toString(),"--server.port="+port)
+        return new ProcessBuilder(Path.of(System.getProperty("java.home"),"bin",System.getProperty("os.name").startsWith("Windows")?"java.exe":"java").toString(),"-jar",jar.toString(),"--server.port="+port)
                 .directory(directory.toFile()).redirectErrorStream(true).redirectOutput(directory.resolve("app.log").toFile());
     }
     @SuppressWarnings("unchecked")

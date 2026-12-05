@@ -96,6 +96,8 @@
                                         <include>022_arrival_profiles.sql</include>
                                         <include>023_desk_and_posting.sql</include>
                                         <include>024_booking_no_shows.sql</include>
+                                        <include>025_operations_read_indexes.sql</include>
+                                        <include>026_customer_birth_dates.sql</include>
                                     </includes>
                                     <filtering>false</filtering>
                                 </resource>

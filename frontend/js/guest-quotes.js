@@ -43,7 +43,7 @@ function showGuestQuote(quote,keepAcknowledgement=false){
         if(quote.terms[key])terms.append(quoteText('p',quote.terms[key]));
     }
     content.append(terms);
-    quoteEl('status').textContent=quote.state==='Expired'?'Báo giá đã hết hạn. Bấm Xem giá cho lịch này để lấy bản mới.':quote.state==='Superseded'?'Báo giá đã được thay bằng phiên bản mới. Hãy lấy lại báo giá.':'Đọc lịch ở, giá và điều kiện trước khi giữ phòng.';
+    quoteEl('status').textContent=quote.state==='Expired'?'Báo giá đã hết hạn. Bấm Xem giá cho lịch này để lấy bản mới.':quote.state==='Superseded'?'Báo giá đã được thay bằng phiên bản mới. Hãy lấy lại báo giá.':quote.state==='Open'?'Giá được kiểm tra lại khi giữ phòng. Khi giữ chỗ thành công, giá được chốt trong thời hạn thanh toán.':'Đọc lịch ở, giá và điều kiện của đặt phòng.';
     quoteLink(quote.quoteId);quoteControls();
     if(typeof confirmationQuoteShown==='function')confirmationQuoteShown(quote);
 }

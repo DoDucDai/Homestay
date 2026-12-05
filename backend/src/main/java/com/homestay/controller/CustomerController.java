@@ -4,6 +4,9 @@ import com.homestay.db.DBConnection;
 import com.homestay.api.*;
 import org.springframework.web.bind.annotation.*;
 import java.sql.*;
+import java.time.Clock;
+import java.time.LocalDate;
+import java.time.format.DateTimeParseException;
 import java.util.*;
 
 // NOTE API: Quản lý hồ sơ khách lưu trú trong Customers; đây là hồ sơ nghiệp vụ, không phải tài khoản Users.
@@ -12,7 +15,21 @@ import java.util.*;
 @RestController
 @RequestMapping("/api/customers")
 public class CustomerController {
-    private static final String SELECT="SELECT customer_id,full_name,document_type,cccd,phone,email,address,created_at FROM Customers";
+    private static final String SELECT="SELECT customer_id,full_name,document_type,cccd,phone,email,address,birth_date,created_at FROM Customers";
+    private final Clock clock;
+    public CustomerController() { this(RoomSchedule.CLOCK); }
+    @org.springframework.beans.factory.annotation.Autowired
+    CustomerController(Clock clock) { this.clock=clock; }
+
+    static java.sql.Date birthDate(Map<String,Object> body,Clock clock) {
+        String value=Input.text(body,"birthDate",10,false,"");
+        if(value.isEmpty())return null;
+        try {
+            LocalDate date=LocalDate.parse(value);
+            if(date.getYear()>=1900 && !date.isAfter(RoomSchedule.today(clock)))return java.sql.Date.valueOf(date);
+        } catch(DateTimeParseException ignored) { }
+        throw ApiErrors.invalid("Ngày sinh phải hợp lệ, từ năm 1900 đến hôm nay.");
+    }
     // NOTE BACKEND: Giữ nguyên dữ liệu cũ nếu client không sửa; nếu đổi thì đọc chuỗi theo giới hạn của trường.
     private String retainedText(Map<String,Object> body,String key,int max,String previous) {
         if(body!=null && previous.equals(body.get(key))) return previous;
@@ -24,6 +41,7 @@ public class CustomerController {
         result.put("customerId",rs.getInt("customer_id"));result.put("fullName",rs.getString("full_name"));
         result.put("documentType",rs.getString("document_type"));result.put("cccd",rs.getString("cccd"));
         result.put("phone",rs.getString("phone"));result.put("email",rs.getString("email"));result.put("address",rs.getString("address"));
+        var birth=rs.getDate("birth_date");result.put("birthDate",birth==null?null:birth.toLocalDate().toString());
         result.put("createdAt",rs.getString("created_at"));
         List<String> warnings=new ArrayList<>();
         if(!Input.documentValid(rs.getString("document_type"),rs.getString("cccd"))) warnings.add("Cần xác định lại loại và số giấy tờ.");
@@ -158,10 +176,11 @@ public class CustomerController {
             String phone=Input.phone(Input.text(body,"phone",15,true,null));
             String email=Input.email(Input.text(body,"email",100,false,""));
             String address=Input.text(body,"address",200,false,"");
-            try(Connection conn=DBConnection.getConnection();PreparedStatement stmt=conn.prepareStatement(
-                    "INSERT INTO Customers(full_name,document_type,cccd,phone,email,address) VALUES(?,?,?,?,?,?)")) {
-                stmt.setString(1,name);stmt.setString(2,type);stmt.setString(3,document);stmt.setString(4,phone);stmt.setString(5,email);stmt.setString(6,address);
-                stmt.executeUpdate();return Map.of("success",true,"message","Thêm khách hàng thành công!");
+            var birth=birthDate(body,clock);
+            try(Connection conn=DBConnection.getConnection()) {
+                int id=BookingWork.insert(conn,"INSERT INTO Customers(full_name,document_type,cccd,phone,email,address,birth_date) VALUES(?,?,?,?,?,?,?)",
+                    name,type,document,phone,email,address,birth);
+                return Map.of("success",true,"customerId",id,"message","Thêm khách hàng thành công!");
             } catch(SQLException e) { return ApiErrors.database(e); }
 
 
@@ -192,8 +211,10 @@ public class CustomerController {
                 String email=retainedText(body,"email",100,oldEmail);
                 if(!email.equals(oldEmail)) Input.email(email);
                 String address=Input.text(body,"address",200,false,Objects.toString(existing.get("address"),""));
-                try(PreparedStatement stmt=conn.prepareStatement("UPDATE Customers SET full_name=?,document_type=?,cccd=?,phone=?,email=?,address=? WHERE customer_id=?")) {
-                    stmt.setString(1,name);stmt.setString(2,type);stmt.setString(3,document);stmt.setString(4,phone);stmt.setString(5,email);stmt.setString(6,address);stmt.setInt(7,id);
+                var birth=body.containsKey("birthDate")?birthDate(body,clock):
+                    existing.get("birthDate")==null?null:java.sql.Date.valueOf((String)existing.get("birthDate"));
+                try(PreparedStatement stmt=conn.prepareStatement("UPDATE Customers SET full_name=?,document_type=?,cccd=?,phone=?,email=?,address=?,birth_date=? WHERE customer_id=?")) {
+                    stmt.setString(1,name);stmt.setString(2,type);stmt.setString(3,document);stmt.setString(4,phone);stmt.setString(5,email);stmt.setString(6,address);stmt.setDate(7,birth);stmt.setInt(8,id);
                     if(stmt.executeUpdate()!=1) throw ApiErrors.notFound("Không tìm thấy khách hàng!");
                 }
                 return Map.of("success",true,"message","Cập nhật khách hàng thành công!");

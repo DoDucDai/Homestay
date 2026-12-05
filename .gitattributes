@@ -1,0 +1,2 @@
+# Keep the self-extracting Windows installer byte-for-byte, without huge text diffs.
+setup/*.cmd binary

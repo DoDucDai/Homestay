@@ -18,7 +18,9 @@ final class InternshipAcceptance {
         require(!Boolean.TRUE.equals(data(admin.get(path)).get("verified")),"Auto-verified new booking");
         int revision=((Number)data(admin.get(path)).get("revision")).intValue();
         status(admin.write("PUT","/api/checkin/"+online,null),400);
-        var profile=Map.<String,Object>of("customerId",1,"guests",2,"expectedRevision",revision,"verified",true);
+        var profile=Map.<String,Object>of("customerId",1,"guests",2,"expectedRevision",revision,"verified",true,"birthDate","1992-05-17");
+        var invalidBirth=new LinkedHashMap<>(profile);invalidBirth.put("birthDate","2099-12-31");
+        status(admin.write("POST",path,invalidBirth),400);
         status(alice.write("POST",path,profile),403);status(bob.get("/api/guest/bookings/"+online+"/room-options"),404);
         sql("INSERT dbo.Customers(full_name,cccd,phone) VALUES(N'Demo B','990000000002','0900000002')");
         var other=new LinkedHashMap<>(profile);other.put("customerId",2);
@@ -34,11 +36,21 @@ final class InternshipAcceptance {
         var arrival=data(admin.get(path));
         require(Boolean.TRUE.equals(arrival.get("verified")) && child(arrival,"verification").get("verifiedAt").toString().endsWith("Z"),
             "Missing historical verification after checkin");
+        require("1992-05-17".equals(child(arrival,"verification").get("birthDate")),"Missing verified birth date");
+        require("1992-05-17".equals(data(admin.get("/api/customers/"+arrival.get("customerId"))).get("birthDate")),"Missing birth date in occupant profile");
+        var cancelCheckedIn=admin.write("PUT","/api/bookings/"+online+"/cancel",null);
+        status(cancelCheckedIn,409);require("CHECKOUT_REQUIRED".equals(data(cancelCheckedIn).get("code")),"Checked-in cancellation must direct staff to checkout");
         var customers=data(admin.get("/api/customers/lookup?q=0900000002"));
         var matches=(List<?>)customers.get("customers");
         require(matches.size()==1 && ((Map<?,?>)matches.getFirst()).keySet().equals(Set.of("customerId","fullName","phone")),
             "Customer lookup returned unnecessary profile details");
         status(alice.get("/api/customers/lookup"),403);
+        var walkIn=admin.write("POST","/api/customers",Map.of("fullName","Khách tại quầy","documentType","PASSPORT","cccd","P1234907","phone","0901397521","birthDate","1988-02-29"));
+        status(walkIn,200);var walkInId=data(walkIn).get("customerId");
+        require("1988-02-29".equals(data(admin.get("/api/customers/"+walkInId)).get("birthDate")),"New customer identity or birth date missing");
+        var staleDesk=admin.write("POST","/api/bookings",Map.of("customerId",1,"roomId",8,"billingUnit","Hour",
+            "checkinAt","2031-01-15T18:00","checkoutAt","2031-01-15T20:00","expectedRoomTotal",1));
+        status(staleDesk,409);require("QUOTE_CHANGED".equals(data(staleDesk).get("code")),"Desk price change must be accepted before creating a booking");
         pass("online check-in requires an inspected occupant, blocks stale/concurrent revisions, and preserves ownership");
         String report="/api/statistics/cashflow?month=1&year=2031&propertyId=42";
         status(alice.get(report),403);status(admin.get(report),200);
@@ -101,6 +113,24 @@ final class InternshipAcceptance {
         status(admin.get("/api/bookings/"+last+"/arrival"),200);
         require(((List<?>)data(admin.get(path+"&date=2031-07-01")).get("bookings")).size()==1,"Date filter mismatch");
         pass("101 consecutive reservations are reachable, with independent room pagination and a stay-date filter");
+
+        String list="/api/bookings?propertyId=43&status=Confirmed";
+        var first=admin.get(list+"&limit=20");status(first,200);
+        var firstRows=JSON.readTree(first.body());
+        require(firstRows.size()==20 && firstRows.get(0).get("bookingId").asInt()==last,"Unexpected first booking page");
+        int cursor=firstRows.get(19).get("bookingId").asInt();
+        var second=admin.get(list+"&limit=20&beforeId="+cursor);status(second,200);
+        var secondRows=JSON.readTree(second.body());
+        require(secondRows.size()==20 && secondRows.get(0).get("bookingId").asInt()<cursor,"Booking cursor repeated a record");
+        int expected=secondRows.get(0).get("bookingId").asInt();
+        var search=admin.get(list+"&q=BK"+expected);status(search,200);
+        Set<Integer> found=new HashSet<>();
+        for(var row:JSON.readTree(search.body()))found.add(row.get("bookingId").asInt());
+        require(found.contains(expected),"Booking search missed records on later pages");
+        var dated=admin.get(list+"&from=2031-07-01&to=2031-07-02");status(dated,200);
+        require(JSON.readTree(dated.body()).size()==1,"Booking list returned rows outside the selected dates");
+        status(admin.get(list+"&limit=201"),400);
+        pass("booking list is bounded, cursor pages do not repeat records, and search and date filters work on the server");
     }
     static HttpResponse<String> sendDesk(Client client,String path,Map<String,Object> body,String key)throws Exception{
         var request=HttpRequest.newBuilder(URI.create(base+path)).header("Content-Type","application/json")

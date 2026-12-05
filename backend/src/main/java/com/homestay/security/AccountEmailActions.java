@@ -19,6 +19,12 @@ public class AccountEmailActions {
     public AccountEmailActions(MailGateway mail,AccountSettings settings) { this.mail=mail;this.settings=settings; }
     // NOTE BACKEND: Kiểm tra secret, URL frontend và cấu hình gửi email trước khi tạo yêu cầu cần gửi thư.
     private void ready() { settings.tokenSecret();settings.publicUrl();if(!mail.configured())throw AccountSettings.unavailable(); }
+
+    public boolean verificationAvailable() {
+        if(!settings.emailVerificationEnabled())return false;
+        try { ready();return true; }
+        catch(ApiProblem unavailable) { return false; }
+    }
     // NOTE BACKEND: Tạo HMAC-SHA256 từ mục đích, ID và mã bí mật; database lưu giá trị kiểm tra, không lưu OTP/token thô.
     private String digest(String purpose,String id,String secret) {
         try {

@@ -6,6 +6,7 @@ import com.homestay.booking.BookingOwnership;
 import com.homestay.security.AppUser;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.web.bind.annotation.*;
 import java.sql.*;
 import java.math.BigDecimal;
@@ -61,7 +62,11 @@ public class BookingController {
             try (ResultSet rs = stmt.executeQuery()) {
                 if (!rs.next()) throw ApiErrors.notFound("Không tìm thấy thông tin đặt phòng!");
                 if (rs.getInt("room_id") != roomId) throw new RoomSchedule.Conflict("Phòng đã thay đổi, vui lòng tải lại!");
-                if (!expectedStatus.equals(rs.getString("status"))) {
+                String status=rs.getString("status");
+                if (!expectedStatus.equals(status)) {
+                    if (!requireUsable && "CheckedIn".equals(status)) {
+                        throw new ApiProblem(409,"CHECKOUT_REQUIRED","Khách đã nhận phòng. Mở màn hình trả phòng để xử lý trả sớm và đối soát tiền.");
+                    }
                     throw new RoomSchedule.Conflict("Thao tác yêu cầu booking ở trạng thái " + expectedStatus + "!");
                 }
             }
@@ -94,14 +99,29 @@ public class BookingController {
         }
     }
 
-    // GET /api/bookings?status=Confirmed
-    public List<Map<String, Object>> getBookings(@RequestParam(required = false) String status) {
+    public List<Map<String, Object>> getBookings(String status) {
         return getBookings(status,null);
     }
-    // NOTE API: GET /api/bookings lấy danh sách đặt phòng, có thể lọc status và propertyId.
-    // Trả thông tin lượt đặt kèm khách, phòng và dữ liệu giá cần cho danh sách/lịch lưu trú.
+
+    public List<Map<String,Object>> getBookings(String status,Integer propertyId) {
+        return getBookingsPage(status,propertyId,200,null,"",null,null,false);
+    }
+
+    // Trang tiếp theo dùng bookingId cuối trang hiện tại làm beforeId.
     @GetMapping("/bookings")
-    public List<Map<String,Object>> getBookings(@RequestParam(required=false) String status,@RequestParam(required=false) Integer propertyId) {
+    public List<Map<String,Object>> getBookingsPage(@RequestParam(required=false) String status,
+            @RequestParam(required=false) Integer propertyId, @RequestParam(defaultValue="200") int limit,
+            @RequestParam(required=false) Integer beforeId, @RequestParam(defaultValue="") String q,
+            @RequestParam(required=false) @DateTimeFormat(iso=DateTimeFormat.ISO.DATE) LocalDate from,
+            @RequestParam(required=false) @DateTimeFormat(iso=DateTimeFormat.ISO.DATE) LocalDate to,
+            @RequestParam(defaultValue="false") boolean includeActive) {
+        if(limit<1 || limit>200)throw ApiErrors.invalid("Mỗi trang có từ 1 đến 200 booking.");
+        if(beforeId!=null)Input.id(beforeId);
+        String search=q.strip();
+        if(search.length()>100)throw ApiErrors.invalid("Tìm kiếm tối đa 100 ký tự.");
+        if((from==null)!=(to==null) || from!=null && (!from.isBefore(to) || from.getYear()<1 || to.getYear()>9999)) {
+            throw ApiErrors.invalid("Chọn khoảng ngày hợp lệ. Ngày kết thúc phải sau ngày bắt đầu.");
+        }
         String filter=status==null || status.isBlank() || status.equalsIgnoreCase("all")?null:status.trim();
         if(filter!=null) {
             Input.oneOf(filter,Set.of("Confirmed","CheckedIn","CheckedOut","Cancelled","PendingPayment","Expired","NoShow"),"Trạng thái booking");
@@ -110,7 +130,7 @@ public class BookingController {
         List<Map<String, Object>> result = new ArrayList<>();
 
         StringBuilder sql = new StringBuilder("""
-            SELECT b.booking_id, b.customer_id, b.booker_user_id, b.room_id, b.checkin_date, b.checkout_date, b.status, b.note, b.created_at,b.billing_unit,b.checkin_at,b.checkout_at,b.price_per_hour,b.hourly_packages_snapshot,b.nightly_pricing_snapshot,
+            SELECT TOP (?) b.booking_id, b.customer_id, b.booker_user_id, b.room_id, b.checkin_date, b.checkout_date, b.status, b.note, b.created_at,b.billing_unit,b.checkin_at,b.checkout_at,b.price_per_hour,b.hourly_packages_snapshot,b.nightly_pricing_snapshot,
                    b.scheduled_start_at,b.scheduled_end_at,b.actual_checkin_at,b.actual_checkout_at,b.room_ready_at,b.pricing_policy_snapshot,b.extension_total,b.stay_revision,
                    COALESCE(c.full_name,JSON_VALUE(g.contact_snapshot,'$.fullName')) AS customer_name, COALESCE(c.phone,JSON_VALUE(g.contact_snapshot,'$.phone')) AS phone, c.cccd,
                    b.hold_expires_at,g.reference,g.amount_due,COALESCE(funds.net,0) AS net_received,
@@ -139,21 +159,49 @@ public class BookingController {
             ) funds
             """);
 
+        List<Object> args=new ArrayList<>();
+        args.add(limit);
         if (filter!=null) {
             if("PendingPayment".equals(filter))sql.append(" WHERE b.status=? AND b.hold_expires_at>?");
             else if("Expired".equals(filter))sql.append(" WHERE (b.status=? OR (b.status='PendingPayment' AND b.hold_expires_at<=?))");
             else sql.append(" WHERE b.status = ?");
+            args.add(filter);
+            if(Set.of("PendingPayment","Expired").contains(filter))args.add(Timestamp.valueOf(observed));
         } else sql.append(" WHERE 1=1");
         sql.append(PropertyController.roomScope(propertyId,"b.room_id"));
+        if(beforeId!=null) {
+            sql.append(" AND b.booking_id<?");
+            args.add(beforeId);
+        }
+        if(!search.isEmpty()) {
+            sql.append("""
+                 AND (CHARINDEX(?,CONCAT('BK',b.booking_id) COLLATE Latin1_General_100_CI_AS)>0
+                   OR CHARINDEX(?,COALESCE(c.full_name,JSON_VALUE(g.contact_snapshot,'$.fullName')) COLLATE Latin1_General_100_CI_AS)>0
+                   OR CHARINDEX(?,r.room_code COLLATE Latin1_General_100_CI_AS)>0)
+                """);
+            args.addAll(List.of(search,search,search));
+        }
+        if(from!=null || includeActive) {
+            sql.append(" AND (");
+            if(from!=null) {
+                sql.append("(").append(StayTiming.CHECKIN_START).append("<CAST(? AS date) AND ")
+                    .append(StayTiming.END).append(">=CAST(? AS date))");
+                args.add(java.sql.Date.valueOf(to));
+                args.add(java.sql.Date.valueOf(from));
+            }
+            if(includeActive) {
+                if(from!=null)sql.append(" OR ");
+                sql.append("(b.status IN ('Confirmed','CheckedIn') OR (b.status='PendingPayment' AND b.hold_expires_at>?))");
+                args.add(Timestamp.valueOf(observed));
+            }
+            sql.append(")");
+        }
         sql.append(" ORDER BY b.booking_id DESC");
 
         try (Connection conn = DBConnection.getConnection();
              PreparedStatement stmt = conn.prepareStatement(sql.toString())) {
 
-            if (filter!=null) {
-                stmt.setString(1, filter);
-                if(Set.of("PendingPayment","Expired").contains(filter))stmt.setTimestamp(2,Timestamp.valueOf(observed));
-            }
+            for(int i=0;i<args.size();i++)stmt.setObject(i+1,args.get(i));
 
             try (ResultSet rs = stmt.executeQuery()) {
                 while (rs.next()) {
@@ -301,7 +349,7 @@ public class BookingController {
                 try(var st=conn.prepareStatement("SELECT weekend_price,weekend_days FROM Rooms WHERE room_id=?")) {
                     st.setInt(1,roomId);try(var rs=st.executeQuery()){rs.next();nightly=NightlyPricing.room(rs);}
                 }
-                NightlyPricing.quote(capturedPrice,nightly,range.checkin(),range.checkout());
+                checkDeskPrice(body,NightlyPricing.quote(capturedPrice,nightly,range.checkin(),range.checkout()).total());
                 try (PreparedStatement stmt = conn.prepareStatement("SELECT customer_id FROM Customers WHERE customer_id=?")) {
                     stmt.setInt(1, customerId);
                     try (ResultSet rs = stmt.executeQuery()) {
@@ -341,6 +389,13 @@ public class BookingController {
         });
     }
 
+    private static void checkDeskPrice(Map<String,Object> body,BigDecimal total) {
+        if(body.get("expectedRoomTotal")!=null &&
+            total.compareTo(BigDecimal.valueOf(Input.money(body,"expectedRoomTotal",true)))!=0) {
+            throw new ApiProblem(409,"QUOTE_CHANGED","Giá phòng vừa thay đổi. Kiểm tra giá mới và xác nhận lại với khách.");
+        }
+    }
+
     // NOTE BACKEND: Tạo booking giờ với thời điểm Việt Nam, khóa phòng và kiểm tra chồng lịch; giữ đơn giá/gói tại lúc đặt để tính hóa đơn sau.
     private Map<String,Object> createHourly(Map<String,Object> body) {
         int customerId=Input.integer(body,"customerId",1,Integer.MAX_VALUE);
@@ -365,7 +420,7 @@ public class BookingController {
                     if(rate==null || rate.signum()<=0) throw new RoomSchedule.Conflict("Phòng chưa khai báo giá giờ. Hãy nhờ quản lý nhập giá trước!");
                     rate=BookingInvoiceSnapshot.money(rate);
                     packages=HourlyPricing.packages(rs);
-                    HourlyPricing.quote(rate,packages,range.hours());
+                    checkDeskPrice(body,HourlyPricing.quote(rate,packages,range.hours()).total());
                 }
             }
             StayTiming.requireAvailable(conn,roomId,range.start(),range.end(),policy.buffer(),0,clock);

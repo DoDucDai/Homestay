@@ -41,7 +41,7 @@ def local_environment():
     result.setdefault("APP_PUBLIC_URL", "http://localhost:" + result["SERVER_PORT"])
     result.setdefault("HOMESTAY_BACKEND_URL", "http://127.0.0.1:" + result["SERVER_PORT"])
     result.setdefault("AI_RAG_DB_PATH", str(ROOT / "ai-rag/data/assistant.sqlite3"))
-    # Existing SQL Server schema stays untouched during startup by default.
+    # Full startup migrations stay off by default for the local database.
     result.setdefault("HOMESTAY_DATABASE_MIGRATE_ON_STARTUP", "false")
     return project_environment(result)
 
@@ -73,6 +73,15 @@ def start(env):
         with socket.socket() as probe:
             if probe.connect_ex(("127.0.0.1", candidate)) == 0:
                 raise ValueError(f"Port {candidate} is already in use; stop the existing service first.")
+    profiles = {profile.strip() for profile in env["SPRING_PROFILES_ACTIVE"].split(",")}
+    if ("dev" in profiles and "prod" not in profiles
+            and env["DB_HOST"] in {"127.0.0.1", "localhost", "::1"}
+            and env["DB_NAME"] == "HomestayDB"
+            and env["HOMESTAY_DATABASE_MIGRATE_ON_STARTUP"].lower() == "false"):
+        # Apply the additive desk migrations to the existing local schema.
+        subprocess.run(["java", "-Dloader.main=com.homestay.db.BookingDeskMigration", "-cp", str(JAR),
+                        "org.springframework.boot.loader.launch.PropertiesLauncher"],
+                       cwd=ROOT, env=env, check=True)
     os.environ.update(env)
     # Reuse the deployment importer; changes are confined to local Mochi SQLite.
     spec = importlib.util.spec_from_file_location("homestay_local_seed", ROOT / "docker/start.py")
@@ -108,9 +117,17 @@ def start(env):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=("doctor", "build", "check-db", "start"), nargs="?", default="start")
+    parser.add_argument("action", choices=("doctor", "build", "check-db", "start", "dev", "demo"), nargs="?", default="start")
     parser.add_argument("--no-build", action="store_true", help="Reuse the existing JAR for start/check-db.")
+    parser.add_argument("--port", type=int, default=8080, help="Local port for demo mode only.")
+    parser.add_argument("--tls-cert", help="Optional trusted localhost certificate for demo mode.")
+    parser.add_argument("--tls-key", help="Private key matching --tls-cert.")
     args = parser.parse_args()
+    if args.action == "demo":
+        from demo_proxy import run
+        return run(args.port, args.tls_cert, args.tls_key)
+    if args.port != 8080 or args.tls_cert or args.tls_key:
+        parser.error("--port, --tls-cert and --tls-key apply only to demo mode.")
     tools = ("java", "javac", "mvn", "python3", "node")
     missing = [tool for tool in tools if not shutil.which(tool)]
     if args.action == "doctor":
@@ -125,6 +142,9 @@ def main():
         build(env)
         return 0
     require_database(env)
+    if args.action == "dev":
+        from ubuntu_dev import develop
+        return develop(env)
     if not args.no_build or not JAR.is_file():
         build(env)
     return check_database(env) if args.action == "check-db" else start(env)

@@ -12,9 +12,12 @@ for(const value of ['Abc@12','  Abc@12  ','Password1!'])assert.equal(p.validAcco
 for(const value of ['Ab@12','abc@12','ABC@12','Abcd@!','Abcd12','Abc 12','123456'])assert.equal(p.validAccountPassword(value),false);
 console.log('PASS general email, phone, username and password policy boundaries');
 function authEnv(view='register',token='') {
-    const e=env('profile');e.context.window.location={pathname:'/pages/login.html',search:'?view='+view,hash:token?'#token='+token:'',replace:value=>{e.redirect=value;}};
+    const e=env('profile');e.context.window.location={origin:'http://localhost:8080',href:'http://localhost:8080/pages/login.html',pathname:'/pages/login.html',search:'?view='+view,hash:token?'#token='+token:'',replace:value=>{e.redirect=value;}};
     e.context.window.history={replaceState:(_,__,value)=>{e.cleaned=value;}};e.context.document.querySelector=()=>new Element('section');e.context.document.body.classList.toggle=()=>{};
-    e.context.loginDestination=()=>'/pages/landing.html';e.context.checkLogin=async()=>({role:'customer'});
+    e.context.URL=URL;e.context.checkLogin=async()=>({role:'customer'});
+    const getElement=e.context.document.getElementById;
+    e.context.document.getElementById=id=>id==='login-form'?null:getElement(id);
+    vm.runInContext(fs.readFileSync(path.join(root,'auth.js'),'utf8'),e.context);
     vm.runInContext(fs.readFileSync(path.join(root,'account-auth.js'),'utf8'),e.context);return e;
 }
 (async()=>{
@@ -28,7 +31,7 @@ function authEnv(view='register',token='') {
     let finish;e.context.apiPost=(path,body)=>{calls.push({path,body});return new Promise(resolve=>{finish=resolve;});};
     const submitting=e.el('register-form').events.submit(event);await e.el('register-form').events.submit(event);
     assert.equal(calls.length,1);assert.equal(calls[0].path,'/auth/register');assert.equal(calls[0].body.password,'Abc@12');assert.equal(calls[0].body.role,undefined);
-    finish({success:true});await submitting;assert.equal(e.redirect,'/pages/landing.html');assert.equal(e.el('customer-password').value,'');
+    finish({success:true});await submitting;assert.equal(e.redirect,'landing.html');assert.equal(e.el('customer-password').value,'');
     console.log('PASS registration validates and posts once, never selects role, clears passwords and continues customer session');
     e=authEnv('forgot-password');e.el('recovery-email').value='unknown@example.org';let recovery;
     e.context.apiPost=async(path,body)=>{recovery={path,body};return {success:true,message:'Generic recovery message'};};
@@ -39,6 +42,6 @@ function authEnv(view='register',token='') {
     e.el('reset-password').value='NewPassword@123';e.el('reset-confirm').value='Mismatch';let resets=0;
     e.context.apiPost=async(path,body)=>{resets++;assert.equal(path,'/auth/reset-password');assert.equal(body.token,token);return {success:true};};
     const resetEvent={preventDefault(){},currentTarget:e.el('reset-password-form')};await e.el('reset-password-form').events.submit(resetEvent);assert.equal(resets,0);
-    e.el('reset-confirm').value='NewPassword@123';await e.el('reset-password-form').events.submit(resetEvent);assert.equal(resets,1);assert.equal(e.redirect,'login.html?changed=1');
+    e.el('reset-confirm').value='NewPassword@123';await e.el('reset-password-form').events.submit(resetEvent);assert.equal(resets,1);assert.equal(e.redirect,'/pages/login.html?changed=1');
     console.log('PASS reset removes fragment, checks confirmation and submits a one-use token');
 })().catch(error=>{console.error(error);process.exitCode=1;});

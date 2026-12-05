@@ -59,10 +59,10 @@ function pass(name) { passed++; console.log('PASS ' + name); }
         env.context.window.location.search='?next='+encodeURIComponent(next);
         assert.equal(env.context.loginDestination(),'landing.html');
     }
-    assert.equal(env.context.loginDestination({role:'customer'}),'reserve.html');
+    assert.equal(env.context.loginDestination({role:'customer'}),'landing.html');
     env.context.window.location.search='?next='+encodeURIComponent('/pages/bookings.html');
-    assert.equal(env.context.loginDestination({role:'customer'}),'reserve.html');
-    pass('post-login destination preserves admin context, sends customers to reserve and rejects unsafe redirects');
+    assert.equal(env.context.loginDestination({role:'customer'}),'landing.html');
+    pass('post-login destination preserves admin context, sends customers home by default and rejects unsafe redirects');
 
     const pending = deferred();
     env = environment(async url => url.endsWith('/me') ? pending.promise : response(200, []));
@@ -144,13 +144,13 @@ function pass(name) { passed++; console.log('PASS ' + name); }
     assert.equal(JSON.parse(loginCall.options.body).username, 'customer');
     signedIn = true;
     loginPending.resolve(response(200, { success: true, user })); await first;
-    assert.equal(env.elements.get('password').value, ''); assert.equal(env.redirects[0], 'reserve.html');
+    assert.equal(env.elements.get('password').value, ''); assert.equal(env.redirects[0], 'landing.html');
     pass('login preserves password spaces, prevents double submit and does not store auth in browser storage');
     env = environment(async () => response(200, {success:true,user}), true);
     vm.runInContext(fs.readFileSync(path.join(frontend,'auth.js'),'utf8'),env.context);
     await env.events.DOMContentLoaded();
-    assert.equal(env.redirects[0],'reserve.html');assert.equal(env.calls.filter(c=>c.url.endsWith('/login')).length,0);
-    pass('login with an existing server session redirects to booking without resubmitting credentials');
+    assert.equal(env.redirects[0],'landing.html');assert.equal(env.calls.filter(c=>c.url.endsWith('/login')).length,0);
+    pass('login with an existing server session returns home without resubmitting credentials');
 
     const oldResponse=deferred();
     env=environment(async url=>url.endsWith('/me')?response(200,{success:true,user}):oldResponse.promise);

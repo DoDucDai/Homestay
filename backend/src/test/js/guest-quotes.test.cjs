@@ -42,4 +42,35 @@ const quote={quoteId:'a1234567-abcd-1234-abcd-123456789012',version:1,state:'Ope
     await assert.rejects(e.context.responseJson({ok:false,status:409,json:async()=>({message:'Changed',code:'QUOTE_CHANGED',replacementQuote:quote})}),error=>error.replacementQuote.quoteId===quote.quoteId);
     assert.ok(calls.every(call=>call.endpoint.startsWith('/guest/quotes')));
     console.log('PASS quote display, server request fields, acknowledgement reset, expiry, conflicts, double click, stale responses, network error, reload and safe text');
+
+    const booking=setup();
+    const browser=booking.context.window;
+    const origin='http://localhost:8080';
+    const service={serviceId:7,quantity:2,serviceAt:'2031-01-15T18:00+07:00'};
+    let redirect;
+    browser.location={origin,pathname:'/pages/reserve.html',search:'?room=1',hash:'',replace:url=>{redirect=url;}};
+    browser.history={replaceState:(_state,_title,path)=>Object.assign(browser.location,{search:new URL(path,origin+'/pages/').search})};
+    booking.context.URL=URL;
+    booking.context.checkLogin=async()=>null;
+    vm.runInContext(fs.readFileSync(path.join(root,'guest-service-picker.js'),'utf8'),booking.context);
+    booking.context.picker={requests:()=>[service],restore:lines=>{
+        assert.equal(lines[0].serviceId,service.serviceId);
+        assert.equal(lines[0].serviceAt,service.serviceAt);
+    },estimatedTotal:()=>100000};
+    vm.runInContext('exploreServicePicker=picker',booking.context);
+    await booking.context.createGuestQuote();
+    assert.equal(booking.writes.length,0);
+    const next=new URL(redirect,origin+'/pages/').searchParams.get('next');
+    browser.location={origin,href:origin+'/pages/login.html',pathname:'/pages/login.html',search:'?next='+encodeURIComponent(next)};
+    const getElement=booking.context.document.getElementById;
+    booking.context.document.getElementById=id=>id==='login-form'?null:getElement(id);
+    vm.runInContext(fs.readFileSync(path.join(root,'auth.js'),'utf8'),booking.context);
+    const destination=new URL(booking.context.loginDestination({role:'customer'}),origin);
+    assert.equal(destination.pathname,'/pages/reserve.html');
+    for(const [key,value] of Object.entries({room:'1',checkinDate:'2031-01-15',checkoutDate:'2031-01-16',guests:'2',search:'1'})){
+        assert.equal(destination.searchParams.get(key),value);
+    }
+    assert.equal(booking.context.restoreReservationServices(destination.searchParams),true);
+    assert.equal(booking.context.restoreReservationServices(destination.searchParams),false);
+    console.log('PASS booking login preserves the selected room, dates, guest count and services');
 })().catch(error=>{console.error(error);process.exitCode=1;});

@@ -4,18 +4,27 @@ const loginForm = document.getElementById('login-form');
 let loginSubmitting = false, loginChecking = true, loginRedirecting = false, loginCheckVersion = 0;
 // NOTE FRONTEND: Chỉ nhận URL next cùng origin và thuộc danh sách trang cho phép để quay lại sau đăng nhập.
 function loginDestination(user) {
-    const fallback = user?.role === 'admin' ? 'bookings.html' : user?.role === 'customer' ? 'reserve.html' : 'landing.html';
+    const fallback = user?.role === 'admin' ? 'bookings.html' : 'landing.html';
+    return loginNext(user)||fallback;
+}
+function loginNext(user) {
     const next=new URLSearchParams(window.location.search).get('next');
-    if(!next) return fallback;
+    if(!next)return '';
     try {
         const url=new URL(next,window.location.href);
-        if(url.origin!==window.location.origin || url.username || url.password)return fallback;
-        if(url.pathname==='/pages/landing.html' && !url.search && !url.hash)return fallback;
+        if(url.origin!==window.location.origin || url.username || url.password)return '';
+        if(url.pathname==='/pages/landing.html' && !url.search && !url.hash)return '';
         const accessible=['landing','explore','reserve','account','assistant','policies','support','guest-bookings','guest-services','documents'];
         if(user?.role==='admin')accessible.push('bookings','operations','payments','customers','services','checkin','checkout','rooms','statistics','rag-documents');
         if(accessible.some(page=>url.pathname==='/pages/'+page+'.html'))return url.pathname+url.search+url.hash;
     } catch (_) {}
-    return fallback;
+    return '';
+}
+function authPageUrl(path) {
+    const next=loginNext({role:'admin'});
+    const url=new URL(path,window.location.href);
+    if(next)url.searchParams.set('next',next);
+    return url.pathname+url.search;
 }
 // NOTE FRONTEND: Hiện thông báo đăng nhập bằng textContent, chọn vai trò alert/status cho trình đọc màn hình.
 function loginMessage(message = '', type = 'error') {
@@ -89,6 +98,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     if (!loginForm) return;
     if(['register','forgot-password','reset-password'].includes(new URLSearchParams(window.location.search).get('view')))return;
     if (new URLSearchParams(window.location.search).get('changed') === '1') loginMessage('Đã đổi mật khẩu. Vui lòng đăng nhập lại!', 'success');
+    if (new URLSearchParams(window.location.search).get('registered') === '1') loginMessage('Tài khoản đã được tạo. Hãy đăng nhập để tiếp tục.', 'success');
     await initializeLoginSession();
 });
 window.addEventListener('pagehide', () => {

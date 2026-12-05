@@ -84,9 +84,22 @@ public final class DBConnection {
     }
     // NOTE BACKEND: Tạo URL JDBC và mở kết nối SQL Server bằng Properties chứa thông tin đăng nhập; bên gọi chịu trách nhiệm đóng kết nối.
     public static Connection getConnection() throws SQLException {
+        return openConnection(0);
+    }
+    /** A dedicated probe connection; never changes timeouts of business transactions. */
+    public static Connection getConnection(int timeoutSeconds) throws SQLException {
+        if(timeoutSeconds<1 || timeoutSeconds>15) throw new IllegalArgumentException("Probe timeout must be 1..15 seconds.");
+        return openConnection(timeoutSeconds);
+    }
+    private static Connection openConnection(int timeoutSeconds) throws SQLException {
         Settings cfg=current();
         String url="jdbc:sqlserver://"+cfg.host()+":"+cfg.port()+";databaseName="+cfg.database()+";encrypt="+cfg.encrypt()+";trustServerCertificate="+cfg.trust();
         Properties credentials=new Properties();credentials.setProperty("user",cfg.username());credentials.setProperty("password",cfg.password());
+        if(timeoutSeconds>0) {
+            credentials.setProperty("loginTimeout",Integer.toString(timeoutSeconds));
+            credentials.setProperty("socketTimeout",Integer.toString(timeoutSeconds*1000));
+            credentials.setProperty("connectRetryCount","0");
+        }
         return DriverManager.getConnection(url,credentials);
     }
     // NOTE BACKEND: Công cụ kiểm tra mở kết nối; không đọc, sửa dữ liệu nghiệp vụ hoặc in mật khẩu.

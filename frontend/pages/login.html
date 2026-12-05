@@ -54,15 +54,15 @@
                 </div>
                 <span id="password-error" class="form-error" hidden></span>
             </div>
-            <div class="auth-form-links"><a href="login.html?view=forgot-password">Quên mật khẩu?</a></div>
+            <div class="auth-form-links"><a href="login.html?view=forgot-password" data-auth-view-link>Quên mật khẩu?</a></div>
             <button id="login-submit" type="submit" class="btn btn-primary login-submit" disabled><span id="login-submit-label">Đang kiểm tra...</span></button>
             <p id="login-status" class="login-status" role="status" aria-live="polite">Đang kiểm tra phiên đăng nhập...</p>
         </form>
-        <p class="auth-switch">Chưa có tài khoản? <a href="login.html?view=register">Đăng ký khách hàng</a></p>
+        <p class="auth-switch">Chưa có tài khoản? <a href="login.html?view=register" data-auth-view-link>Đăng ký khách hàng</a></p>
         <p class="login-footnote">Dùng tài khoản khách hàng hoặc quản trị viên Homestay.</p>
         </div>
         <div id="register-view" hidden>
-            <a href="login.html" class="auth-back">← Quay lại đăng nhập</a>
+            <a href="login.html" class="auth-back" data-auth-view-link>← Quay lại đăng nhập</a>
             <p class="login-form-eyebrow">KHÁCH HÀNG HOMESTAY</p>
             <h1 id="register-title">Tạo tài khoản</h1>
             <p class="login-form-description">Đăng ký khách hàng để chuẩn bị cho những lượt đặt phòng của bạn.</p>
@@ -79,10 +79,10 @@
                 <button type="submit" class="btn btn-primary login-submit">Đăng ký khách hàng</button>
                 <p id="register-status" class="auth-preview-result" role="status" aria-live="polite" hidden></p>
             </form>
-            <p class="auth-switch">Đã có tài khoản? <a href="login.html">Đăng nhập</a></p>
+            <p class="auth-switch">Đã có tài khoản? <a href="login.html" data-auth-view-link>Đăng nhập</a></p>
         </div>
         <div id="forgot-password-view" hidden>
-            <a href="login.html" class="auth-back">← Quay lại đăng nhập</a>
+            <a href="login.html" class="auth-back" data-auth-view-link>← Quay lại đăng nhập</a>
             <div class="auth-mail-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="m4 7 8 6 8-6"/></svg></div>
             <p class="login-form-eyebrow">KHÔI PHỤC TÀI KHOẢN</p>
             <h1 id="forgot-password-title">Quên mật khẩu?</h1>
@@ -93,10 +93,10 @@
                 <button type="submit" class="btn btn-primary login-submit">Gửi hướng dẫn đặt lại mật khẩu</button>
                 <p id="recovery-status" class="auth-preview-result" role="status" aria-live="polite" hidden></p>
             </form>
-            <p class="auth-switch">Nhớ mật khẩu rồi? <a href="login.html">Đăng nhập</a></p>
+            <p class="auth-switch">Nhớ mật khẩu rồi? <a href="login.html" data-auth-view-link>Đăng nhập</a></p>
         </div>
         <div id="reset-password-view" hidden>
-            <a href="login.html?view=forgot-password" class="auth-back">← Yêu cầu liên kết mới</a>
+            <a href="login.html?view=forgot-password" class="auth-back" data-auth-view-link>← Yêu cầu liên kết mới</a>
             <h1 id="reset-password-title">Đặt lại mật khẩu</h1>
             <p class="login-form-description">Nhập mật khẩu mới cho tài khoản. Các phiên đăng nhập cũ sẽ được kết thúc.</p>
             <form id="reset-password-form" novalidate>
