@@ -184,6 +184,19 @@ Kiểm tra cú pháp và manifest bằng PowerShell, không cài phần mềm:
 powershell -NoProfile -File installer/windows/test-installer.ps1 -PackageDirectory backend/target/windows-installer/payload
 ```
 
+Để kiểm tra trực tiếp Python, cách truyền tham số cho tiến trình ngoài, mã lỗi và
+timeout, thêm `-PythonExecutable` với đường dẫn tuyệt đối tới Python đang có:
+
+```powershell
+powershell -NoProfile -File installer/windows/test-installer.ps1 -PythonExecutable (Get-Command python.exe).Source -PackageDirectory backend/target/windows-installer/payload
+```
+
+Bộ cài 2.0 kiểm tra runtime bằng file `runtime-probe.py`, ghi nhật ký cài vào
+`logs\setup.log`, lưu trạng thái vào `install-status.json` và chỉ ghi `ready` sau
+khi launcher xác nhận Java, Mochi cùng kết nối database hoạt động. `diagnose.ps1`
+kiểm tra trạng thái hiện tại; không hiển thị mật khẩu. Bộ kiểm thử không cài SQL
+Server lên máy chạy test và không thay thế nghiệm thu trên Windows sạch.
+
 Bộ cài mang theo JAR, frontend, schema, SQL mẫu và kho tài liệu Mochi. Java, Python
 và SQL Server được tải khi cài trên máy đích. Cấu hình `.env`, secret và dữ liệu
 nghiệp vụ của người build không được đưa vào payload.

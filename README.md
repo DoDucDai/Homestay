@@ -21,7 +21,7 @@ và triển khai hệ thống xem phần [Tài liệu kỹ thuật](#7-tài-li�
 | Quyền sử dụng | Tài khoản Windows có quyền Administrator |
 | Kết nối mạng | Internet để tải các thành phần ở lần cài đầu |
 
-Bộ cài tự chuẩn bị Java 25, Python portable và SQL Server 2022 Express. Người dùng
+Bộ cài **2.0** tự chuẩn bị Java 25, Python portable và SQL Server 2022 Express. Người dùng
 bản cài sẵn không cần chuẩn bị Git, Maven, Node.js hoặc VS Code.
 
 Phiên bản bộ cài hiện tại dành cho Windows x64. Windows ARM và Windows Server
@@ -55,7 +55,7 @@ Bộ cài thực hiện các bước sau:
 - Chuẩn bị Java 25 và Python portable trong thư mục ứng dụng.
 - Cài instance SQL Server Express riêng có tên `HOMESTAYLOCAL`.
 - Tạo database `HomestayLocal`, tài khoản ứng dụng và dữ liệu mẫu.
-- Tạo shortcut mở web, dừng web và xem tài khoản trên Desktop.
+- Tạo shortcut mở web, dừng web, xem tài khoản và kiểm tra môi trường trên Desktop.
 - Kiểm tra web, Mochi và kết nối database trước khi mở trình duyệt.
 
 Nếu SQL Server yêu cầu khởi động lại Windows, lưu công việc rồi khởi động lại máy.
@@ -63,7 +63,9 @@ Bộ cài đăng ký tiếp tục ở lần đăng nhập kế tiếp và có th
 
 ### Bước 3 — Đăng nhập vào hệ thống
 
-Khi hoàn tất, bộ cài mở trang web và file thông tin đăng nhập bằng Notepad.
+Chỉ khi kiểm tra web, Mochi và database thành công, bộ cài báo màu xanh
+**CAI DAT HOAN TAT**, mở trang web và file thông tin đăng nhập bằng Notepad.
+Nếu có lỗi, cửa sổ hiển thị bước bị lỗi và đường dẫn log; chạy lại bộ cài mới để tiếp tục.
 
 | Tài khoản | Tên đăng nhập | Nơi xem mật khẩu |
 | --- | --- | --- |
@@ -81,6 +83,14 @@ sử dụng lúc cài, địa chỉ được chọn sẽ được ghi trong file
 - Trang chủ hiển thị danh sách phòng mẫu.
 - Đăng nhập bằng tài khoản được cung cấp, mở được khu vực tương ứng với quyền tài khoản.
 - Tài khoản quản trị xem được danh sách phòng và khách hàng.
+- Mở **Homestay - Kiem tra**: Java/Python/Application là `Present`, SQL Server là
+  `Running`, Web + database và Mochi là `Ready` khi web đang chạy.
+
+Có thể kiểm tra bằng PowerShell:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$env:LOCALAPPDATA\HomestayLocal\diagnose.ps1"
+```
 
 Database mới có **5 phòng** và **2 dịch vụ demo**. Các thông tin này phục vụ kiểm tra
 và làm quen với hệ thống, có thể quản lý tiếp trong giao diện quản trị.
@@ -92,6 +102,7 @@ và làm quen với hệ thống, có thể quản lý tiếp trong giao diện 
 | **Homestay - Mo web** | Khởi động dịch vụ ứng dụng và mở trình duyệt |
 | **Homestay - Dung web** | Dừng Java và Mochi, giữ lại database |
 | **Homestay - Tai khoan** | Mở thông tin tài khoản và địa chỉ web |
+| **Homestay - Kiem tra** | Kiểm tra môi trường, kết nối web/database và xem vị trí log |
 
 Đóng tab trình duyệt không dừng các dịch vụ nền. Dùng shortcut **Homestay - Dung web**
 khi muốn dừng ứng dụng. Dịch vụ SQL Server riêng vẫn được giữ lại và khởi động cùng Windows.
@@ -109,6 +120,8 @@ Thư mục cài đặt mặc định:
 | `DANG-NHAP.txt` | Tài khoản và địa chỉ web của máy hiện tại |
 | `settings.json` | Cấu hình và secret được bảo vệ theo tài khoản Windows cài ứng dụng |
 | `logs\` | Log khởi động và lỗi ứng dụng |
+| `logs\setup.log` | Nhật ký các bước cài đặt và thông báo lỗi |
+| `install-status.json` | Trạng thái lần cài gần nhất: `installing`, `reboot_required`, `failed`, `cancelled`, `ready` |
 | `data\assistant.sqlite3` | Tài liệu Mochi và dữ liệu hỗ trợ cục bộ |
 | Instance `HOMESTAYLOCAL`, database `HomestayLocal` | Tài khoản, phòng, khách hàng và nghiệp vụ lưu trú |
 
@@ -146,13 +159,14 @@ Quy trình cài toàn bộ trên máy Windows sạch chưa được nghiệm thu
 | Tải về một trang HTML thay vì file cài | Tải lại bằng nút **Download raw file** trên GitHub |
 | Bộ cài báo thiếu RAM, dung lượng hoặc sai kiến trúc | Đối chiếu bảng yêu cầu hệ thống trước khi chạy lại |
 | Tải môi trường thất bại | Kiểm tra Internet và thông báo trong cửa sổ, sau đó chạy lại cùng file cài |
-| `Cannot overwrite variable HOME` ở bộ cài cũ | Tải bộ cài mới hoặc chạy [file sửa lỗi Java](installer/windows/repair-runtime-home.ps1) bằng PowerShell Administrator để tiếp tục từ cache |
+| `Cannot overwrite variable HOME` hoặc Python báo `SyntaxError` ở bộ cài cũ | Tải lại bộ cài 2.0 và chạy trên cùng tài khoản Windows; giữ nguyên thư mục HomestayLocal |
 | SQL Server yêu cầu khởi động lại | Lưu công việc, khởi động lại Windows và cho phép bộ cài tiếp tục |
 | Không biết tài khoản hoặc địa chỉ web | Mở shortcut **Homestay - Tai khoan** |
 | Trình duyệt không mở được web | Chạy **Homestay - Mo web**, kiểm tra địa chỉ trong `DANG-NHAP.txt` |
 | Báo cổng đang được sử dụng | Kiểm tra ứng dụng đang dùng cổng web hoặc cổng Mochi `8091`, dừng đúng ứng dụng rồi mở lại Homestay |
 | Báo instance/database không thuộc bộ cài | Giữ dữ liệu hiện tại, kiểm tra nguồn instance `HOMESTAYLOCAL` trước khi cấu hình tiếp |
 | Web dừng khi khởi động | Đọc `logs\web.err.log`, `logs\web.out.log` và các file `logs\mochi.*.log` |
+| Bộ cài báo chưa hoàn tất | Mở `logs\setup.log` và log của bước tương ứng như `python-probe.log`, `sql-setup.log`, `database-pricing.log`, `startup-check.log` |
 
 Log cài SQL Server thường nằm tại:
 

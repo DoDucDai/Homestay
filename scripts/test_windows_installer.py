@@ -27,6 +27,7 @@ class InstallerPackageTest(unittest.TestCase):
         self.assertLess(len(command), 8191)
         bootstrap = base64.b64decode(command.split(b'-EncodedCommand ', 1)[1]).decode('utf-16le')
         self.assertIn(hashlib.sha256(self.payload).hexdigest(), bootstrap)
+        self.assertIn('-NoNewWindow', bootstrap)
         self.assertIn('exit /b %HOMESTAY_SETUP_RESULT%', self.header.decode('ascii'))
 
     def test_exact_payload_and_no_private_data(self):
@@ -59,6 +60,23 @@ class InstallerPackageTest(unittest.TestCase):
         self.assertIn('Get-AuthenticodeSignature', script)
         self.assertIn('schema.Substring($offset)', script)
         self.assertIn('seeded', self.package.read('app/seed-local.sql').decode('utf-8'))
+
+    def test_v2_runtime_probe_and_completion_gate(self):
+        self.assertEqual(self.manifest['installer_version'], '2.0.0')
+        for name in ('runtime-probe.py', 'diagnose.ps1', 'common.ps1', 'run.ps1'):
+            self.assertIn(name, self.package.namelist())
+        setup = self.package.read('setup.ps1').decode('utf-8-sig')
+        launcher = self.package.read('run.ps1').decode('utf-8-sig')
+        self.assertIn("'runtime-probe.py'", setup)
+        self.assertNotRegex(setup, r'(?i)\$home\s*=')
+        self.assertNotRegex(setup, r'(?i)&\s*\$python\s+-c\b')
+        self.assertIn("'-NoPrompt','-NoBrowser'", setup)
+        self.assertLess(setup.index("'-NoPrompt','-NoBrowser'"), setup.index("Set-InstallerStatus $root 'ready'"))
+        self.assertIn("'reboot_required'", setup)
+        self.assertIn("'failed'", setup)
+        self.assertIn("$mochi.success -eq $true", launcher)
+        self.assertIn("$check.status -eq 'ready'", launcher)
+        self.assertNotIn("$mochi.status", launcher)
 
 
 if __name__ == '__main__':

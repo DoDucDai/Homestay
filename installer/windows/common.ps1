@@ -32,8 +32,9 @@ function Set-PrivateDirectory([string]$Path) {
     Set-Acl -LiteralPath $Path -AclObject $acl
 }
 
-function Get-FreeLocalPort([int]$Start) {
+function Get-FreeLocalPort([int]$Start, [int[]]$Exclude = @(8091)) {
     for ($port = $Start; $port -lt ($Start + 100); $port++) {
+        if ($port -in $Exclude) { continue }
         $listener = New-Object Net.Sockets.TcpListener([Net.IPAddress]::Loopback, $port)
         try { $listener.Start(); return $port } catch [Net.Sockets.SocketException] { }
         finally { $listener.Stop() }
@@ -46,8 +47,18 @@ function Get-VerifiedDownload([string]$Url, [string]$Destination, [string]$Sha25
     if (-not (Test-Path -LiteralPath $Destination)) {
         $partial = $Destination + '.partial'
         try {
-            Invoke-WebRequest -Uri $Url -UseBasicParsing -OutFile $partial -TimeoutSec 1800
-            Move-Item -LiteralPath $partial -Destination $Destination -Force
+            for ($attempt = 1; $attempt -le 3; $attempt++) {
+                try {
+                    Invoke-WebRequest -Uri $Url -UseBasicParsing -OutFile $partial -TimeoutSec 1800
+                    if ((Get-Item -LiteralPath $partial).Length -eq 0) { throw 'Empty download' }
+                    Move-Item -LiteralPath $partial -Destination $Destination -Force
+                    break
+                } catch {
+                    if ($attempt -eq 3) { throw }
+                    Write-Host ('Tai chua thanh cong, thu lai ' + ($attempt + 1) + '/3...')
+                    Start-Sleep -Seconds 2
+                }
+            }
         } finally { Remove-Item -LiteralPath $partial -ErrorAction SilentlyContinue }
     }
     if ($Sha256 -and (Get-FileHash -LiteralPath $Destination -Algorithm SHA256).Hash -ne $Sha256) {
@@ -61,6 +72,79 @@ function Get-VerifiedDownload([string]$Url, [string]$Destination, [string]$Sha25
             throw 'Chu ky nha phat hanh khong hop le. Da dung cai dat.'
         }
     }
+}
+
+# Windows CRT quoting, shared by all native tools. No PowerShell -c code strings.
+function ConvertTo-NativeArgument([AllowEmptyString()][string]$Value) {
+    $result = New-Object Text.StringBuilder
+    [void]$result.Append('"')
+    $slashes = 0
+    foreach ($character in $Value.ToCharArray()) {
+        if ($character -eq '\') { $slashes++; continue }
+        if ($character -eq '"') {
+            [void]$result.Append(('\' * ($slashes * 2 + 1)))
+            [void]$result.Append('"')
+        } else {
+            [void]$result.Append(('\' * $slashes))
+            [void]$result.Append($character)
+        }
+        $slashes = 0
+    }
+    [void]$result.Append(('\' * ($slashes * 2)))
+    [void]$result.Append('"')
+    return $result.ToString()
+}
+
+function Invoke-InstallerProcess {
+    param(
+        [string]$FilePath, [string[]]$Arguments = @(), [string]$WorkingDirectory = '',
+        [string]$LogPath = '', [int]$TimeoutSeconds = 120, [int[]]$AllowedExitCodes = @(0)
+    )
+    if (-not (Test-Path -LiteralPath $FilePath)) { throw ('Thieu chuong trinh: ' + $FilePath) }
+    $info = New-Object Diagnostics.ProcessStartInfo
+    $info.FileName = $FilePath
+    $info.Arguments = (($Arguments | ForEach-Object { ConvertTo-NativeArgument $_ }) -join ' ')
+    $info.UseShellExecute = $false
+    $info.CreateNoWindow = $true
+    $info.RedirectStandardOutput = $true
+    $info.RedirectStandardError = $true
+    if ($WorkingDirectory) { $info.WorkingDirectory = $WorkingDirectory }
+    $process = New-Object Diagnostics.Process
+    $process.StartInfo = $info
+    try {
+        [void]$process.Start()
+        $stdoutTask = $process.StandardOutput.ReadToEndAsync()
+        $stderrTask = $process.StandardError.ReadToEndAsync()
+        $started = [DateTime]::UtcNow
+        $nextNotice = $started.AddSeconds(15)
+        while (-not $process.WaitForExit(1000)) {
+            if ($TimeoutSeconds -gt 0 -and ([DateTime]::UtcNow - $started).TotalSeconds -gt $TimeoutSeconds) {
+                $process.Kill()
+                throw ('Qua thoi gian cho: ' + [IO.Path]::GetFileName($FilePath))
+            }
+            if ([DateTime]::UtcNow -ge $nextNotice) {
+                Write-Host ('Dang cho ' + [IO.Path]::GetFileName($FilePath) + ' hoan tat...')
+                $nextNotice = [DateTime]::UtcNow.AddSeconds(15)
+            }
+        }
+        $stdout = $stdoutTask.GetAwaiter().GetResult()
+        $stderr = $stderrTask.GetAwaiter().GetResult()
+        if ($LogPath) { [IO.File]::WriteAllText($LogPath, $stdout + [Environment]::NewLine + $stderr) }
+        if ($process.ExitCode -notin $AllowedExitCodes) {
+            $detail = if ($LogPath) { ' Xem ' + $LogPath } else { ' ' + $stderr.Trim() }
+            throw ([IO.Path]::GetFileName($FilePath) + ' tra ma ' + $process.ExitCode + '.' + $detail)
+        }
+        return [pscustomobject]@{ExitCode=$process.ExitCode; Output=$stdout.Trim(); ErrorOutput=$stderr.Trim()}
+    } finally { $process.Dispose() }
+}
+
+function Set-InstallerStatus([string]$Root, [string]$Status, [string]$Stage, [string]$Detail = '') {
+    $state = [ordered]@{version='2.0.0'; status=$Status; stage=$Stage; installProcessId=$PID;
+        updatedAt=[DateTime]::UtcNow.ToString('o'); detail=$Detail}
+    $file = Join-Path $Root 'install-status.json'
+    $temporary = $file + '.pending'
+    [IO.File]::WriteAllText($temporary, ($state | ConvertTo-Json), (New-Object Text.UTF8Encoding($true)))
+    Move-Item -LiteralPath $temporary -Destination $file -Force
 }
 
 function Assert-Package([string]$Directory) {

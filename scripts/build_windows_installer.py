@@ -33,7 +33,7 @@ def build(output=OUTPUT):
     if stage.exists():
         shutil.rmtree(stage)
     (stage / 'app/database/migrations').mkdir(parents=True)
-    for name in ('setup.ps1', 'common.ps1', 'run.ps1', 'seed-knowledge.py', 'HUONG-DAN.txt'):
+    for name in ('setup.ps1', 'common.ps1', 'run.ps1', 'seed-knowledge.py', 'runtime-probe.py', 'diagnose.ps1', 'HUONG-DAN.txt'):
         # Windows PowerShell 5.1 needs BOM for Vietnamese UTF-8 SQL/text content.
         text = (SOURCE / name).read_text(encoding='utf-8')
         (stage / name).write_text(text.replace('\n', '\r\n'), encoding='utf-8-sig')
@@ -54,7 +54,7 @@ def build(output=OUTPUT):
     subprocess.run([str(Path(environment['JAVA_HOME']) / 'bin/jar'), '--create',
                     '--file', str(stage / 'app/installer-tools.jar'), '-C', str(classes), '.'], check=True, env=environment)
     files = sorted(path for path in stage.rglob('*') if path.is_file())
-    manifest = {'schema': 1, 'app_sha256': sha(jar), 'files': [
+    manifest = {'schema': 1, 'installer_version': '2.0.0', 'app_sha256': sha(jar), 'files': [
         {'path': path.relative_to(stage).as_posix(), 'sha256': sha(path)} for path in files]}
     (stage / 'manifest.json').write_text(json.dumps(manifest, indent=2), encoding='utf-8')
     archive = output / 'Homestay-Windows-Payload.zip'
@@ -82,7 +82,7 @@ try {
   [IO.File]::WriteAllBytes($archive,$bytes)
   Expand-Archive -LiteralPath $archive -DestinationPath $root -Force
   $arguments='-NoProfile -ExecutionPolicy Bypass -File "'+(Join-Path $root 'setup.ps1')+'"'
-  $process=Start-Process powershell.exe -ArgumentList $arguments -Wait -PassThru
+  $process=Start-Process powershell.exe -ArgumentList $arguments -NoNewWindow -Wait -PassThru
   exit $process.ExitCode
 } catch {Write-Host ('Setup error: '+$_.Exception.Message) -ForegroundColor Red; exit 1}
 '''.replace('__CHECKSUM__', checksum).replace('__VERSION__', checksum[:16])
@@ -90,7 +90,7 @@ try {
     destination = output / 'Homestay-Setup-Windows.cmd'
     with destination.open('wb') as setup:
         setup.write(('@echo off\r\nsetlocal\r\nset "HOMESTAY_SETUP_FILE=%~f0"\r\n'
-                     'echo Homestay Local Setup - Windows 10/11 x64\r\n'
+                     'echo Homestay Local Setup 2.0 - Windows 10/11 x64\r\n'
                      'powershell.exe -NoProfile -ExecutionPolicy Bypass -EncodedCommand ' + command + '\r\n'
                      'set "HOMESTAY_SETUP_RESULT=%ERRORLEVEL%"\r\n'
                      'if not "%HOMESTAY_SETUP_RESULT%"=="0" pause\r\n'

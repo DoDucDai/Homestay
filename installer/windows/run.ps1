@@ -1,4 +1,4 @@
-param([ValidateSet('Start','Stop')][string]$Action = 'Start')
+param([ValidateSet('Start','Stop')][string]$Action = 'Start', [switch]$NoPrompt, [switch]$NoBrowser)
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'common.ps1')
 
@@ -14,7 +14,7 @@ function Stop-ManagedProcesses([string]$File) {
     $records = @(Get-Content -LiteralPath $File -Raw | ConvertFrom-Json)
     foreach ($record in $records) {
         $process = Get-ManagedProcess $record
-        if ($process) { Stop-Process -Id $process.Id -Force }
+        if ($process) { Stop-Process -Id $process.Id -Force; [void]$process.WaitForExit(5000) }
     }
     Remove-Item -LiteralPath $File -Force
 }
@@ -40,7 +40,10 @@ function Start-LocalWeb {
             try {
                 $check = Invoke-RestMethod -Uri ($url + '/api/health/readiness') -TimeoutSec 5
                 if ($check.success -eq $true -and $check.status -eq 'ready') {
-                    Start-Process ($url + '/pages/landing.html'); return
+                    $mochi = Invoke-RestMethod -Uri 'http://127.0.0.1:8091/health' -TimeoutSec 4
+                    if ($mochi.success -ne $true) { throw 'Mochi chua san sang' }
+                    if (-not $NoBrowser) { Start-Process ($url + '/pages/landing.html') }
+                    return
                 }
             } catch { }
         }
@@ -67,8 +70,7 @@ function Start-LocalWeb {
     }
     $python = Join-Path $PSScriptRoot 'runtime\python\python.exe'
     $java = Join-Path $PSScriptRoot 'runtime\java\bin\java.exe'
-    & $python (Join-Path $PSScriptRoot 'seed-knowledge.py')
-    if ($LASTEXITCODE -ne 0) { throw 'Khong khoi tao duoc tai lieu Mochi.' }
+    [void](Invoke-InstallerProcess -FilePath $python -Arguments @((Join-Path $PSScriptRoot 'seed-knowledge.py')) -LogPath (Join-Path $PSScriptRoot 'logs\knowledge-import.log'))
     $children = @()
     try {
         foreach ($launch in @(
@@ -88,9 +90,9 @@ function Start-LocalWeb {
             try {
                 $check = Invoke-RestMethod -Uri ($url + '/api/health/readiness') -TimeoutSec 4
                 $mochi = Invoke-RestMethod -Uri 'http://127.0.0.1:8091/health' -TimeoutSec 4
-                if ($check.success -eq $true -and $check.status -eq 'ready' -and $mochi) {
+                if ($check.success -eq $true -and $check.status -eq 'ready' -and $mochi.success -eq $true) {
                     Write-Host ('Web da san sang: ' + $url)
-                    Start-Process ($url + '/pages/landing.html')
+                    if (-not $NoBrowser) { Start-Process ($url + '/pages/landing.html') }
                     return
                 }
             } catch { }
@@ -107,6 +109,6 @@ function Start-LocalWeb {
 
 try { Start-LocalWeb } catch {
     Write-Host $_.Exception.Message -ForegroundColor Red
-    if ($Action -eq 'Start') { [void](Read-Host 'Nhan Enter de dong') }
+    if ($Action -eq 'Start' -and -not $NoPrompt) { [void](Read-Host 'Nhan Enter de dong') }
     exit 1
 }
