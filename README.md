@@ -146,6 +146,7 @@ Quy trình cài toàn bộ trên máy Windows sạch chưa được nghiệm thu
 | Tải về một trang HTML thay vì file cài | Tải lại bằng nút **Download raw file** trên GitHub |
 | Bộ cài báo thiếu RAM, dung lượng hoặc sai kiến trúc | Đối chiếu bảng yêu cầu hệ thống trước khi chạy lại |
 | Tải môi trường thất bại | Kiểm tra Internet và thông báo trong cửa sổ, sau đó chạy lại cùng file cài |
+| `Cannot overwrite variable HOME` ở bộ cài cũ | Tải bộ cài mới hoặc chạy [file sửa lỗi Java](installer/windows/repair-runtime-home.ps1) bằng PowerShell Administrator để tiếp tục từ cache |
 | SQL Server yêu cầu khởi động lại | Lưu công việc, khởi động lại Windows và cho phép bộ cài tiếp tục |
 | Không biết tài khoản hoặc địa chỉ web | Mở shortcut **Homestay - Tai khoan** |
 | Trình duyệt không mở được web | Chạy **Homestay - Mo web**, kiểm tra địa chỉ trong `DANG-NHAP.txt` |

@@ -27,6 +27,11 @@ function Start-LocalWeb {
         Write-Host 'Da dung web. Database va du lieu van duoc giu lai.'
         return
     }
+    foreach ($required in @('runtime\java\bin\java.exe','runtime\python\python.exe','app\homestay.jar')) {
+        if (-not (Test-Path -LiteralPath (Join-Path $PSScriptRoot $required))) {
+            throw ('Bo cai chua hoan tat, thieu ' + $required + '. Hay chay lai file setup moi de tiep tuc.')
+        }
+    }
     $url = 'http://localhost:' + $state.WebPort
     if (Test-Path -LiteralPath $recordsFile) {
         $records = @(Get-Content -LiteralPath $recordsFile -Raw | ConvertFrom-Json)

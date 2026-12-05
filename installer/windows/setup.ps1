@@ -23,11 +23,11 @@ function Install-Runtimes([string]$Root, [string]$Cache) {
         $expanded = Join-Path $Cache 'java-expanded'
         if (Test-Path $expanded) { Remove-Item $expanded -Recurse -Force }
         Expand-Archive -LiteralPath $archive -DestinationPath $expanded
-        $home = @(Get-ChildItem -LiteralPath $expanded -Directory | Where-Object { Test-Path (Join-Path $_.FullName 'bin\java.exe') })
-        if ($home.Count -ne 1) { throw 'Goi Java khong hop le.' }
+        $javaHomes = @(Get-ChildItem -LiteralPath $expanded -Directory | Where-Object { Test-Path (Join-Path $_.FullName 'bin\java.exe') })
+        if ($javaHomes.Count -ne 1) { throw 'Goi Java khong hop le.' }
         $javaRoot = Join-Path $Root 'runtime\java'
         if (Test-Path $javaRoot) { Remove-Item $javaRoot -Recurse -Force }
-        Move-Item -LiteralPath $home[0].FullName -Destination $javaRoot
+        Move-Item -LiteralPath $javaHomes[0].FullName -Destination $javaRoot
     }
     $python = Join-Path $Root 'runtime\python\python.exe'
     if (-not (Test-Path -LiteralPath $python)) {
