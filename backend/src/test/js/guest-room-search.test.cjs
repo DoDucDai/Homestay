@@ -80,6 +80,25 @@ const room={roomId:1,roomCode:'Room 104',roomName:payload,roomType:'Double',pric
     assert.equal(e.el('room-search-next').hidden, true);
     e.context.roomSearchChanged();assert.match(e.el('explore-grid').textContent,/Lựa chọn đã thay đổi/);assert.equal(e.el('room-search-next').hidden,true);
     e.context.roomPublicRead=async()=>{throw Error('Mất kết nối');};await e.context.submitRoomSearch();assert.match(e.el('room-search-status').textContent,/Mất kết nối/);assert.doesNotMatch(e.el('explore-grid').textContent,/Tạm tính cả kỳ/);
+    const alternate=setup();await alternate.context.initRoomSearch(null);
+    alternate.el('explore-property').value='42';alternate.el('room-search-max').value='400000';
+    const alternativeCalls=[];
+    const substitute={...room,propertyName:'Test North',selection:{scheduledStartAt:'2031-01-16T14:00:00+07:00',scheduledEndAt:'2031-01-17T12:00:00+07:00'}};
+    alternate.context.roomPublicRead=async url=>{
+        alternativeCalls.push(url);
+        if(url.includes('/alternatives?'))return {success:true,checkedAt:'2031-01-15T10:00:00+07:00',alternatives:[{room:substitute,shiftMinutes:1440,filters:{billingUnit:'Night',checkinDate:'2031-01-16',checkoutDate:'2031-01-17',maxTotal:'400000',propertyId:'42'}}]};
+        return {success:true,rooms:[],offset:0,hasMore:false,totalMatches:0,checkedAt:'2031-01-15T10:00:00+07:00'};
+    };
+    await alternate.context.submitRoomSearch();
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.equal(alternativeCalls.length,2);
+    assert.match(alternativeCalls[1],/alternatives.*propertyId=42/);
+    assert.match(alternate.el('room-search-alternative-list').textContent,/Muộn hơn 1 ngày/,alternate.el('room-search-alternative-status').textContent);
+    const next=new URLSearchParams(alternate.el('room-search-alternative-list').querySelector('a').href.split('?')[1]);
+    assert.equal(next.get('checkinDate'),'2031-01-16');assert.equal(next.get('maxTotal'),'400000');assert.equal(next.get('from'),'alternative');
+    await alternate.el('room-search-alternative-expand').events.click();
+    assert.match(alternativeCalls.at(-1),/allowOtherProperties=true/);
+    alternate.context.roomSearchChanged();assert.equal(alternate.el('room-search-alternatives').hidden,true);
     const d=setup();await d.context.initRoomSearch(room);d.el('room-search-mode').value='Night';
     d.context.roomPublicRead=async()=>({success:true,room});await d.context.submitRoomSearch();
     assert.match(d.el('explore-detail-estimate').textContent,/400.000/);assert.match(d.el('explore-detail-availability').textContent,/chưa được xác nhận/);

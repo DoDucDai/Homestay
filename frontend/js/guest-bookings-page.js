@@ -81,6 +81,58 @@ function guestBookingFacts(booking){
     }
     return facts;
 }
+function guestStayJourney(booking,payments,ledger,changes){
+    const section=textNode('section','','guest-stay-journey');
+    const title=textNode('h3','Kỳ lưu trú');
+    title.id='guest-stay-journey-title';
+    section.setAttribute('aria-labelledby',title.id);
+    section.append(title);
+    const actions=textNode('div','','work-actions');
+    const addLink=(label,href,style='btn btn-secondary')=>{
+        const link=textNode('a',label,style);
+        link.href=href;
+        actions.append(link);
+    };
+    const status=booking.status;
+    const stage={PendingPayment:0,Confirmed:0,CheckedIn:1,CheckedOut:2}[status];
+    if(stage!==undefined){
+        const steps=textNode('ol','','guest-stay-steps');
+        for(const [index,label] of ['Trước khi đến','Đang lưu trú','Sau khi trả phòng'].entries()){
+            const step=textNode('li',label);
+            if(stage===index)step.setAttribute('aria-current','step');
+            else if(stage>index)step.className='is-complete';
+            steps.append(step);
+        }
+        section.append(steps);
+    }
+    let guidance;
+    if(status==='PendingPayment'){
+        guidance='Kiểm tra hạn giữ chỗ và trạng thái thanh toán trong sổ tiền.';
+        actions.append(actionButton('Đi tới thanh toán','btn btn-primary',()=>focusGuestBookingTarget(ledger)));
+    }else if(status==='Confirmed'){
+        const destination=[booking.propertyName,booking.propertyAddress].filter(Boolean).join(' · ');
+        guidance=(destination?'Đến '+destination:'Đến cơ sở đã đặt')+' vào '+bookingTime(booking,'checkin')+'. Chuẩn bị mã đặt phòng và giấy tờ lưu trú để cơ sở xác minh.';
+        addLink('Liên hệ về lượt nhận phòng','support.html#contact-request');
+    }else if(status==='CheckedIn'){
+        guidance='Giờ trả dự kiến '+bookingTime(booking,'checkout')+'. Bạn có thể gửi yêu cầu dịch vụ hoặc kiểm tra giá gia hạn.';
+        addLink('Dịch vụ trong kỳ lưu trú','guest-services.html?booking='+booking.bookingId,'btn btn-primary');
+        actions.append(actionButton('Gia hạn lưu trú','btn btn-secondary',()=>{
+            const extension=changes.querySelector('.guest-stay-extension');
+            if(extension){extension.open=true;focusGuestBookingTarget(extension.querySelector('summary'));}
+            else focusGuestBookingTarget(changes);
+        }));
+    }else if(status==='CheckedOut'){
+        guidance=payments.length?'Mở bảng kê để xem các khoản tiền phòng và dịch vụ đã chốt.':'Bảng kê chưa hiển thị. Bạn có thể kiểm tra sổ thanh toán hoặc liên hệ cơ sở.';
+        if(payments.length)addLink('Xem bảng kê lưu trú','documents.html?statement='+payments[0].paymentId,'btn btn-primary');
+        actions.append(actionButton('Xem sổ thanh toán','btn btn-secondary',()=>focusGuestBookingTarget(ledger)));
+    }else{
+        guidance=guestBookingLabels[status]||'Xem trạng thái và các giao dịch của lượt đặt này.';
+        addLink('Tìm phòng khác','reserve.html');
+        actions.append(actionButton('Xem sổ thanh toán','btn btn-ghost',()=>focusGuestBookingTarget(ledger)));
+    }
+    section.append(textNode('p',guidance),actions);
+    return section;
+}
 async function openMyBooking(id,{focusDetail=false,cancellationReview=false,afterExpiry=false}={}){
     if(currentGuestLedger?.busy||currentGuestChanges?.busy)return;
     clearTimeout(guestHoldTimer);
@@ -105,15 +157,19 @@ async function openMyBooking(id,{focusDetail=false,cancellationReview=false,afte
         heading.append(textNode('span',booking.reference||'BK'+id,'guest-booking-reference'),guestBookingStatus(booking));
         overview.append(heading,title,textNode('p','Mã phòng '+booking.roomCode,'guest-booking-room-code'),guestBookingFacts(booking));
         if(holdUntil)overview.append(textNode('p','Hạn thanh toán '+stayTimeLabel(holdUntil)+' (giờ Việt Nam)','work-notice'));
-        if(booking.status==='CheckedIn')overview.append(textNode('p','Nếu muốn trả phòng sớm, liên hệ lễ tân để kiểm tra bảng kê và hoàn tất trả phòng.','work-notice'));
         const ledger=textNode('section','','work-section guest-booking-focus');
         ledger.tabIndex=-1;
         ledger.setAttribute('aria-label','Sổ thanh toán');
+        const changes=textNode('section','','work-section guest-booking-focus');
+        changes.tabIndex=-1;
+        changes.setAttribute('aria-label','Thay đổi kỳ lưu trú');
+        overview.append(guestStayJourney(booking,payments,ledger,changes));
+        if(booking.status==='CheckedIn')overview.append(textNode('p','Nếu muốn trả phòng sớm, liên hệ lễ tân để kiểm tra bảng kê và hoàn tất trả phòng.','work-notice'));
         const actions=textNode('div','','work-actions');
         const services=textNode('a','Dịch vụ của đặt phòng','btn btn-secondary');
         services.href='guest-services.html?booking='+id;
-        if(booking.status==='PendingPayment')actions.append(actionButton('Đi tới thanh toán','btn btn-primary',()=>focusGuestBookingTarget(ledger)));
-        actions.append(services,actionButton('Tải lại trạng thái','btn btn-secondary',()=>openMyBooking(id,{focusDetail:true})),guestBookingBackButton(id));
+        if(booking.status!=='CheckedIn')actions.append(services);
+        actions.append(actionButton('Tải lại trạng thái','btn btn-secondary',()=>openMyBooking(id,{focusDetail:true})),guestBookingBackButton(id));
         if(cancellationReview||booking.status==='PendingPayment'&&booking.canCancelHold===false){
             overview.append(textNode('p',guestPaidHoldNotice,'work-notice'));
         }else if(booking.status==='PendingPayment'&&booking.canCancelHold){
@@ -130,12 +186,11 @@ async function openMyBooking(id,{focusDetail=false,cancellationReview=false,afte
         }
         overview.append(actions);
         appendAcceptedTerms(overview,booking.acceptedTerms);
-        for(const payment of payments){
+        for(const payment of booking.status==='CheckedOut'?payments.slice(1):payments){
             const link=textNode('a','Xem bảng kê BK-HD'+payment.paymentId);
             link.href='documents.html?statement='+payment.paymentId;
             overview.append(link);
         }
-        const changes=textNode('section','','work-section');
         root.replaceChildren(overview,ledger,changes);
         if(focusDetail)focusGuestBookingTarget(title);
         currentGuestLedger=new PaymentLedgerView(ledger,id,false);

@@ -105,9 +105,25 @@ public final class GuestRoomSearchHttpSqlServerIT {
             var tooSoon=data(anonymous.get(availability(1,"12:59:59","14:00","&guests=2")));require(!Boolean.TRUE.equals(child(child(tooSoon,"room"),"availability").get("available")),"60-minute buffer ignored");
             var adjacent=data(anonymous.get(availability(1,"13:00","14:00","&guests=2")));require(Boolean.TRUE.equals(child(child(adjacent,"room"),"availability").get("available")),"Exact buffer boundary blocked");
             require(((Number)child(adjacent,"room").get("estimatedRoomTotal")).longValue()==250000,"Server package estimate incorrect");
+            require(ids(rooms(anonymous.get(hour("13:00","14:00","&guests=2&roomCode=GS-A")))).equals(List.of(1)),"Exact room code did not match");
+            require(rooms(anonymous.get(hour("13:00","14:00","&guests=2&roomCode=GS"))).isEmpty(),"Exact room code accepted a prefix");
             var utc=anonymous.get("/api/public/rooms/search?propertyId=42&billingUnit=Hour&checkinAt=2031-01-15T06:00Z&checkoutAt=2031-01-15T07:00Z&guests=2");
             require(ids(rooms(utc)).equals(List.of(1)),"UTC selection differs from Vietnam time");
             pass("hour availability shares booking buffer rules, accepts offsets and computes server package prices");
+
+            String nearby=hour("12:30","13:30","&guests=2&maxTotal=300000").replace("/search?","/alternatives?");
+            var alternativesResponse=anonymous.get(nearby);status(alternativesResponse,200);
+            var alternatives=(List<?>)data(alternativesResponse).get("alternatives");
+            require(!alternatives.isEmpty()&&alternatives.size()<=3,"Missing bounded alternatives after an occupied window");
+            var nearest=(Map<?,?>)alternatives.getFirst();var optionRoom=(Map<?,?>)nearest.get("room");
+            require(Integer.valueOf(30).equals(nearest.get("shiftMinutes"))&&Integer.valueOf(1).equals(optionRoom.get("roomId")),"Nearest capacity-verified room was not chosen");
+            require(((Number)optionRoom.get("estimatedRoomTotal")).longValue()==250000,"Alternative price disagrees with scheduled cost");
+            require(((Map<?,?>)nearest.get("filters")).get("propertyId").equals("42"),"Alternative lost selected property");
+            require(!alternativesResponse.body().contains("PRIVATE_GUEST_NAME"),"Alternative response contains private data");
+            require(((List<?>)data(anonymous.get(nearby.replace("maxTotal=300000","maxTotal=1000"))).get("alternatives")).isEmpty(),"Alternative exceeded budget");
+            status(anonymous.send("POST","/api/assistant/public-chat",Map.of("message","Tìm phòng"),false),403);
+            status(anonymous.get("/api/assistant/support"),401);
+            pass("nearby options respect cleaning buffers, verified capacity, exact price and budget");
 
             String night="/api/public/rooms/search?propertyId=42&billingUnit=Night&checkinDate=2031-01-15&checkoutDate=2031-01-16&guests=4";
             var family=rooms(anonymous.get(night));require(ids(family).equals(List.of(3)),"Night/property/capacity selection wrong");

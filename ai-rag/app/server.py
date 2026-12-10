@@ -171,6 +171,230 @@ def text(body, key, limit):
         raise Problem(400, 'Thông tin thiếu hoặc vượt độ dài cho phép: ' + key)
     return value.strip()
 
+VN_TIME = dt.timezone(dt.timedelta(hours=7))
+PUBLIC_FILTERS = {
+    'billingUnit': 5, 'startMode': 9, 'checkinDate': 10, 'checkoutDate': 10,
+    'checkinAt': 40, 'checkoutAt': 40, 'durationMinutes': 5, 'guests': 2,
+    'propertyId': 10, 'minTotal': 12, 'maxTotal': 12, 'amenities': 250,
+    'includeSuggestions': 5, 'type': 50, 'q': 100, 'roomCode': 50,
+}
+ROOM_CODE = re.compile(r'(?<![a-z0-9-])(?:(?:demo-)?p\d{2,8}|room\s+\d{2,8})(?![a-z0-9-])')
+POLICIES_LINK = {'label': 'Điều khoản đặt phòng', 'href': '/pages/policies.html#dieu-khoan'}
+BOOKING_LINK = {'label': 'Mở trang đặt phòng', 'href': '/pages/reserve.html'}
+MY_BOOKING_LINK = {'label': 'Mở Đặt phòng của tôi', 'href': '/pages/guest-bookings.html'}
+SUPPORT_LINK = {'label': 'Mở Trung tâm trợ giúp', 'href': '/pages/support.html'}
+
+
+def plain_vietnamese(message):
+    normalized = unicodedata.normalize('NFD', message.casefold()).replace('đ', 'd')
+    return re.sub(r'\s+', ' ', ''.join(c for c in normalized if not unicodedata.combining(c))).strip()
+
+
+def public_intent(question):
+    patterns = (
+        ('my_booking', r'\b(?:ma don|ma dat phong|ma booking|tien do don|don.{0,35}cua (?:toi|minh|em)|booking.{0,28}cua (?:toi|minh|em)|(?:don|booking)\s+(?:bk[_ -]?)?\d+)\b'),
+        ('support', r'\b(?:ho tro|lien he|le tan|hotline|so dien thoai|gui yeu cau)\b'),
+        ('cancellation', r'\b(?:huy|hoan tien|hoan coc|hoan phi)\b'),
+        ('noShow', r'\b(?:khong den|den tre|den muon|toi tre|khong toi|no[ -]?show)\b'),
+        ('deposit', r'\b(?:dat coc|thanh toan|chuyen khoan|giu cho)\b'),
+        ('arrival', r'\b(?:giay to|cccd|cmnd|can cuoc|ho chieu|thu tuc|gio nhan phong|gio tra phong)\b'),
+        ('booking_help', r'\b(?:cach dat phong|dat phong (?:nhu the nao|the nao|ra sao|kieu gi)|dat phong o dau|huong dan dat)\b'),
+        ('services', r'\b(?:them dich vu|chon dich vu|dat dich vu|dich vu gi|dich vu kem)\b'),
+        ('search', r'\b(?:phong|hom nay|ngay mai|mai|ngay kia|cuoi tuan|qua dem|qua ngay|qua toi|tieng|\d+\s*h|\d+\s*gio)\b'),
+    )
+    return next((intent for intent, pattern in patterns if re.search(pattern, question)), 'search' if ROOM_CODE.search(question) else 'unknown')
+
+
+def date_in_question(question, today):
+    if re.search(r'\b(?:ngay kia|ngay mot)\b', question):
+        return today + dt.timedelta(days=2)
+    if re.search(r'\bmai\b', question):
+        return today + dt.timedelta(days=1)
+    if re.search(r'\b(?:hom nay|toi nay|chieu nay|sang nay)\b', question):
+        return today
+    weekday = re.search(r'\bthu\s+(hai|ba|tu|nam|sau|bay|[2-7])\b|\bchu nhat\b', question)
+    if weekday:
+        days = ('hai', 'ba', 'tu', 'nam', 'sau', 'bay')
+        value = weekday[1]
+        target = 6 if value is None else int(value) - 2 if value.isdigit() else days.index(value)
+        return today + dt.timedelta(days=(target - today.weekday()) % 7)
+    date = re.search(r'\b(\d{1,2})/(\d{1,2})(?:/(\d{4}))?\b', question)
+    if date:
+        try:
+            return dt.date(int(date[3] or today.year), int(date[2]), int(date[1]))
+        except ValueError:
+            raise Problem(400, 'Ngày trong câu hỏi chưa hợp lệ. Hãy kiểm tra lại ngày nhận và trả phòng.') from None
+    return None
+
+
+def money_in_question(question):
+    amounts = re.finditer(r'\b(?:duoi|toi da|khong qua|ngan sach(?: la)?|tam|khoang)\s+(\d{1,12}(?:[.,]\d{1,3})?)\s*(trieu|nghin|ngan|dong|tr|k|d)?\b', question)
+    for amount in amounts:
+        number, unit = amount.groups()
+        if unit in ('trieu', 'tr', 'nghin', 'ngan', 'k'):
+            whole, _, fraction = number.replace(',', '.').partition('.')
+            multiplier = 1000000 if unit in ('trieu', 'tr') else 1000
+            return str(int(whole) * multiplier + (int(fraction) * multiplier // 10 ** len(fraction) if fraction else 0))
+        if unit in ('d', 'dong') or re.fullmatch(r'\d{1,3}[.,]\d{3}|\d{5,12}', number):
+            return re.sub(r'\D', '', number)
+    return None
+
+
+def clock_in_question(token):
+    match = re.fullmatch(r'(\d{1,2})\s*(?:h\s*(\d{2})?|:(\d{2})|gio)(?:\s*(sang|chieu|toi|trua))?', token.strip())
+    if not match:
+        return None
+    hour_text, first_minute, second_minute, period = match.groups()
+    hour, minute = int(hour_text), int(first_minute or second_minute or 0)
+    if minute > 59 or hour > 23:
+        raise Problem(400, 'Giờ trong câu hỏi chưa hợp lệ. Hãy nhập theo định dạng 24 giờ.')
+    if period in ('chieu', 'toi', 'trua') and hour < 12:
+        hour += 12
+    if period == 'sang' and hour == 12:
+        hour = 0
+    if 1 <= hour <= 12 and not period and not second_minute and not hour_text.startswith('0'):
+        return None  # A bare 2h may mean 02:00 or 14:00.
+    return dt.time(hour, minute)
+
+
+def chat_selection(question, filters, now):
+    selection = dict(filters)
+    selection.setdefault('includeSuggestions', 'false')
+    room_code = ROOM_CODE.search(question)
+    if room_code:
+        selection.setdefault('roomCode', room_code[0])
+    guests = re.search(r'\b(\d{1,2}|mot|hai|ba|bon|nam|sau)\s+(?:nguoi|khach)\b', question)
+    if guests:
+        word = guests[1]
+        selection.setdefault('guests', word if word.isdigit() else str(('mot', 'hai', 'ba', 'bon', 'nam', 'sau').index(word) + 1))
+    budget = money_in_question(question)
+    if budget is not None:
+        selection.setdefault('maxTotal', budget)
+    clock = r'\d{1,2}\s*(?:h\s*\d{2}|h|:\d{2}|gio)(?:\s*(?:sang|chieu|toi|trua))?'
+    time_range = re.search(r'\b(' + clock + r')\s*(?:den|toi|[-–])\s*(' + clock + r')\b', question)
+    duration = re.search(r'\b(?:(?:o|thue|luu tru)(?: trong)?\s+(\d{1,3}|mot|hai|ba|bon|nam|sau)\s*gio|(\d{1,3}|mot|hai|ba|bon|nam|sau)\s*(?:tieng|gio dong ho))\b', question)
+    duration_hours = None
+    if duration:
+        count = duration[1] or duration[2]
+        duration_hours = int(count) if count.isdigit() else ('mot', 'hai', 'ba', 'bon', 'nam', 'sau').index(count) + 1
+    hourly = bool(time_range or duration or re.search(r'\b(?:theo gio|nhan ngay|o ngay|\d{1,2}\s*(?:gio|h|:\d{2}))\b', question))
+    mode = selection.setdefault('billingUnit', 'Hour' if hourly else 'Night')
+    if mode not in ('Hour', 'Night'):
+        raise Problem(400, 'Chọn hình thức lưu trú theo giờ hoặc qua đêm.')
+    day = date_in_question(question, now.date())
+    if day:
+        selection.setdefault('checkinDate', day.isoformat())
+    if mode == 'Night':
+        nights = re.search(r'\b(\d{1,2})\s+dem\b', question)
+        if day and (nights or re.search(r'\b(?:qua dem|mot dem)\b', question)):
+            count = int(nights[1]) if nights else 1
+            selection.setdefault('checkoutDate', (day + dt.timedelta(days=count)).isoformat())
+        ready = selection.get('checkinDate') and selection.get('checkoutDate')
+        return selection, None if ready else 'Bạn chọn ngày nhận và ngày trả phòng giúp mình nhé.'
+    if selection.get('startMode') == 'Now' or re.search(r'\b(?:nhan ngay|o ngay|ngay bay gio)\b', question):
+        selection['startMode'] = 'Now'
+        if duration_hours is not None:
+            selection.setdefault('durationMinutes', str(duration_hours * 60))
+        ready = selection.get('durationMinutes')
+        return selection, None if ready else 'Bạn muốn ở bao lâu? Chọn thời lượng trong bộ lọc hoặc cho mình số tiếng.'
+    if selection.get('checkinAt') and selection.get('checkoutAt'):
+        return selection, None
+    if not day and selection.get('checkinDate'):
+        try:
+            day = dt.date.fromisoformat(selection['checkinDate'])
+        except ValueError:
+            raise Problem(400, 'Chọn ngày nhận phòng hợp lệ.') from None
+    if time_range:
+        start, end = (clock_in_question(value) for value in time_range.groups())
+        if start is None or end is None:
+            return selection, 'Bạn xác nhận giúp mình giờ sáng hay chiều. Có thể nhập theo 24 giờ, ví dụ 14:00–17:00.'
+        if day:
+            if start == end:
+                return selection, 'Giờ trả phòng cần khác giờ nhận phòng. Bạn chọn lại cả hai mốc giúp mình nhé.'
+            selection.setdefault('checkinAt', dt.datetime.combine(day, start, VN_TIME).isoformat())
+            end_day = day + dt.timedelta(days=int(end < start))
+            selection.setdefault('checkoutAt', dt.datetime.combine(end_day, end, VN_TIME).isoformat())
+            return selection, None
+    if duration_hours and day:
+        start_text = re.search(r'\b(?:luc|tu|vao|tam|khoang)\s+(' + clock + r')\b', question)
+        if start_text:
+            start = clock_in_question(start_text[1])
+            if start is not None:
+                beginning = dt.datetime.combine(day, start, VN_TIME)
+                selection.setdefault('checkinAt', beginning.isoformat())
+                selection.setdefault('checkoutAt', (beginning + dt.timedelta(hours=duration_hours)).isoformat())
+                return selection, None
+    if re.search(r'\b\d{1,2}\s*(?:gio|h)\b', question) and not duration:
+        return selection, 'Bạn muốn nhận buổi sáng hay chiều và trả phòng lúc mấy giờ? Hãy chọn giờ trên bộ lọc để mình kiểm tra.'
+    return selection, 'Bạn chọn ngày và giờ nhận/trả phòng theo giờ Việt Nam giúp mình nhé.'
+
+
+def public_room(row):
+    return {key: row.get(key) for key in ('roomId', 'roomCode', 'roomName', 'propertyName', 'propertyId',
+            'estimatedRoomTotal', 'nights', 'billedHours', 'selection', 'availability')}
+
+
+def public_chat(body, lookup, now=None):
+    message = text(body, 'message', 1800)
+    raw = body.get('filters', {})
+    if not isinstance(raw, dict):
+        raise Problem(400, 'Bộ lọc tìm phòng chưa hợp lệ.')
+    filters = {}
+    for key, limit in PUBLIC_FILTERS.items():
+        if key in raw and raw[key] != '':
+            filters[key] = text(raw, key, limit)
+    question = plain_vietnamese(message)
+    intent = public_intent(question)
+    if intent in ('deposit', 'cancellation', 'noShow'):
+        terms = lookup('/public/rooms/booking-terms')
+        if not isinstance(terms, dict) or not all(isinstance(terms.get(key), str) and terms[key] for key in (intent, 'version')):
+            raise Problem(503, 'Chưa đọc được chính sách hiện hành. Bạn thử lại hoặc mở trang điều khoản.')
+        links = [POLICIES_LINK] if intent == 'deposit' else [POLICIES_LINK, MY_BOOKING_LINK]
+        return {'intent': intent, 'answer': terms[intent], 'links': links,
+                'sources': [{'title': 'Điều khoản công khai', 'version': terms['version'], 'href': POLICIES_LINK['href']}]}
+    if intent == 'my_booking':
+        return {'intent': intent, 'answer': 'Mở Đặt phòng của tôi và đăng nhập để xem lịch, trạng thái hoặc sổ thanh toán của đơn thuộc tài khoản bạn.', 'links': [MY_BOOKING_LINK]}
+    if intent == 'support':
+        return {'intent': intent, 'answer': 'Bạn có thể xem hướng dẫn hoặc đăng nhập để gửi yêu cầu đến cơ sở tại Trung tâm trợ giúp.', 'links': [SUPPORT_LINK]}
+    if intent == 'booking_help':
+        return {'intent': intent, 'answer': 'Chọn lịch và phòng, rồi đăng nhập để lấy báo giá. Xem lại tổng tiền và điều khoản trước khi xác nhận giữ chỗ.', 'links': [BOOKING_LINK, POLICIES_LINK]}
+    if intent == 'arrival':
+        return {'intent': intent, 'answer': 'Bạn xem giờ nhận và trả trong chi tiết đơn. Cơ sở sẽ kiểm tra giấy tờ lưu trú khi bạn đến. Hãy liên hệ cơ sở nếu cần xác nhận loại giấy tờ.', 'links': [MY_BOOKING_LINK, SUPPORT_LINK]}
+    if intent == 'services':
+        return {'intent': intent, 'answer': 'Chọn phòng để xem dịch vụ áp dụng. Bạn có thể chọn dịch vụ khi lập báo giá hoặc mở mục dịch vụ của đơn để kiểm tra những lựa chọn còn được phép.', 'links': [BOOKING_LINK, MY_BOOKING_LINK]}
+    if intent == 'unknown' and not filters.get('checkinDate') and not filters.get('checkinAt'):
+        return {'intent': intent, 'answer': 'Mình có thể tìm phòng theo lịch, giải thích cách đặt hoặc hướng dẫn liên hệ hỗ trợ. Bạn muốn ở theo giờ hay qua đêm?', 'links': [BOOKING_LINK, SUPPORT_LINK]}
+
+    selection, clarification = chat_selection(question, filters, now or dt.datetime.now(VN_TIME))
+    result = {'intent': 'search', 'filters': selection, 'links': [BOOKING_LINK]}
+    if clarification:
+        return {**result, 'answer': clarification, 'needsFilters': True}
+    if selection['billingUnit'] == 'Hour':
+        criteria = {key: value for key, value in selection.items() if key not in ('checkinDate', 'checkoutDate')}
+    else:
+        criteria = {key: value for key, value in selection.items() if key not in ('checkinAt', 'checkoutAt', 'startMode', 'durationMinutes')}
+    query = urllib.parse.urlencode({**criteria, 'sort': 'price-up', 'limit': '3'})
+    matched = lookup('/public/rooms/search?' + query)
+    if not isinstance(matched, dict) or matched.get('success') is not True or not isinstance(matched.get('rooms'), list):
+        raise Problem(503, 'Chưa kiểm tra được phòng trống. Hãy thử lại.')
+    rooms = [public_room(row) for row in matched['rooms'][:3]]
+    checked = {'rooms': rooms, 'checkedAt': matched.get('checkedAt')}
+    if rooms:
+        return {**result, **checked, 'answer': 'Đây là các phòng phù hợp theo lịch đã kiểm tra. Giá tạm tính cả kỳ chưa gồm dịch vụ và chưa giữ chỗ.'}
+    try:
+        fallback = lookup('/public/rooms/alternatives?' + query)
+        if not isinstance(fallback, dict) or fallback.get('success') is not True or not isinstance(fallback.get('alternatives'), list):
+            raise Problem(503, 'Không kiểm tra được lịch thay thế.')
+        alternatives = [{**option, 'room': public_room(option['room'])} for option in fallback['alternatives'][:3]]
+    except (OSError, Problem):
+        return {**result, **checked, 'answer': 'Lịch đã chọn chưa có phòng phù hợp. Chưa kiểm tra được lịch gần nhất, bạn có thể thử lại hoặc đổi bộ lọc.'}
+    answer_text = ('Lịch đã chọn chưa có phòng phù hợp. Đây là các lịch gần nhất còn phòng vừa được kiểm tra.' if alternatives else
+                   'Chưa có phòng phù hợp theo lịch và bộ lọc đã chọn, kể cả các lịch gần nhất. Bạn có thể đổi giờ, ngày hoặc ngân sách.')
+    if not alternatives and (matched.get('excluded') or {}).get('CAPACITY_UNCONFIRMED'):
+        answer_text += ' Mở bộ lọc để xem thêm phòng có sức chứa cần xác nhận.'
+    return {**result, **checked, 'answer': answer_text, 'alternatives': alternatives}
+
+
 def record_id(body):
     value = body.get('id')
     if type(value) is not int or not 0 < value <= 2**63-1:
@@ -221,10 +445,42 @@ class Handler(BaseHTTPRequestHandler):
     def backend(self, path):
         return request_json(BACKEND + '/api' + path, headers={'Cookie': self.headers.get('Cookie', '')})
 
+    def public_lookup(self, path):
+        try:
+            return request_json(BACKEND + '/api' + path, timeout=7)
+        except urllib.error.HTTPError as error:
+            if error.code == 400:
+                try:
+                    message = json.load(error).get('message')
+                except (OSError, ValueError, AttributeError):
+                    message = None
+                raise Problem(400, message or 'Kiểm tra lại ngày, giờ và bộ lọc tìm phòng.') from error
+            raise Problem(503, 'Chưa truy cập được dữ liệu Homestay. Bạn thử lại sau nhé.') from error
+        except (OSError, ValueError) as error:
+            raise Problem(503, 'Chưa truy cập được dữ liệu Homestay. Bạn thử lại sau nhé.') from error
+
+    def json_body(self, limit):
+        try:
+            length = int(self.headers.get('Content-Length', '0'))
+        except ValueError:
+            length = 0
+        if not 0 < length <= limit:
+            raise Problem(400, 'Yêu cầu quá lớn hoặc rỗng.')
+        try:
+            body = json.loads(self.rfile.read(length))
+            if not isinstance(body, dict):
+                raise ValueError()
+            return body
+        except (ValueError, UnicodeError) as error:
+            raise Problem(400, 'Dữ liệu JSON không hợp lệ.') from error
+
     # NOTE MOCHI: Phân nhánh theo đường dẫn/phương thức, giới hạn gọi chat, kiểm tra quyền admin và lưu/đọc đúng phạm vi dữ liệu.
     def handle_api(self):
         if self.path == '/health' and self.command == 'GET':
-            return {'success': True, 'model': MODEL, 'configured': bool(os.getenv('OPENROUTER_API_KEY'))}
+            return {'success': True, 'publicChat': 'rules', 'model': MODEL, 'configured': bool(os.getenv('OPENROUTER_API_KEY'))}
+        if self.path == '/public-chat' and self.command == 'POST':
+            # The public bridge verifies CSRF and throttles at the web entry point.
+            return {'success': True, **public_chat(self.json_body(16000), self.public_lookup)}
         try:
             user = self.backend('/auth/me')['user']
         except urllib.error.HTTPError as error:
@@ -241,14 +497,7 @@ class Handler(BaseHTTPRequestHandler):
             import hmac
             if not hmac.compare_digest(csrf_value(csrf), csrf_value(self.headers.get('X-CSRF-TOKEN', ''))):
                 raise Problem(403, 'Phiên xác nhận không hợp lệ. Hãy tải lại trang.')
-            length = int(self.headers.get('Content-Length', '0'))
-            if not 0 < length <= 40000:
-                raise Problem(400, 'Yêu cầu quá lớn hoặc rỗng.')
-            try:
-                body = json.loads(self.rfile.read(length))
-                if not isinstance(body, dict): raise ValueError()
-            except (ValueError, UnicodeError):
-                raise Problem(400, 'Dữ liệu JSON không hợp lệ.')
+            body = self.json_body(40000)
         else:
             body = {}
         # NOTE MOCHI: Chat giới hạn 5 câu/phút theo user; nếu có ngày thì tra API phòng trống trước khi truy xuất tài liệu và gọi model.

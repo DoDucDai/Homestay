@@ -46,6 +46,16 @@
             <button id="room-search-reset" type="button" class="btn btn-ghost">Đặt lại</button>
         </form>
             <p id="room-search-status" class="room-search-status" role="status" aria-live="polite"></p>
+            <section id="room-search-alternatives" class="room-alternatives" aria-labelledby="room-alternatives-title" hidden>
+                <h2 id="room-alternatives-title" tabindex="-1">Lịch còn phòng gần nhất</h2>
+                <p id="room-search-alternative-status" role="status"></p>
+                <div class="room-alternative-actions">
+                    <button id="room-search-alternative-load" type="button" class="btn btn-secondary">Xem lịch gần nhất</button>
+                    <button id="room-search-alternative-expand" type="button" class="btn btn-secondary" hidden>Tìm cả ở cơ sở khác</button>
+                    <button id="room-search-alternative-edit" type="button" class="btn btn-ghost" hidden>Đổi lịch hoặc bộ lọc</button>
+                </div>
+                <ul id="room-search-alternative-list" class="room-alternative-list"></ul>
+            </section>
         </section>
         <div class="reservation-results">
             <p id="explore-count" class="explore-result" tabindex="-1" role="status" aria-live="polite">Đang tải danh mục phòng…</p>

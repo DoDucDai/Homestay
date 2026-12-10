@@ -101,12 +101,14 @@ async function createGuestQuote(){
         const user=await checkLogin();
         if(epoch!==guestQuoteState.epoch)return;
         const query=roomSearchParams();query.set('room',String(request.roomId));query.set('search','1');
+        const alternative=new URLSearchParams(window.location.search).get('from')==='alternative';
+        if(alternative)query.set('from','alternative');
         window.history.replaceState(null,'',roomPickerPage()+'?'+query.toString());
         if(!user){
             try{sessionStorage.setItem('homestay-reservation-services',JSON.stringify({query:query.toString(),services:request.services}));}catch{}
             goToLogin();return;
         }
-        const quote=await apiPost('/guest/quotes',request);if(epoch!==guestQuoteState.epoch)return;showGuestQuote(quote);
+        const quote=await apiPost('/guest/quotes'+(alternative?'?from=alternative':''),request);if(epoch!==guestQuoteState.epoch)return;showGuestQuote(quote);
     }catch(error){if(epoch===guestQuoteState.epoch){quoteEl('status').textContent=error.message||'Chưa lấy được báo giá. Hãy thử lại.';showQuoteRecovery(error);quoteLink(null);quoteEl('title').focus();}}
     finally{if(epoch===guestQuoteState.epoch){guestQuoteState.busy=false;quoteControls();}}
 }

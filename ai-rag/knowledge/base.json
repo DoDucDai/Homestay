@@ -362,7 +362,7 @@
       "Tại sao bị báo gửi quá nhiều câu hỏi hoặc yêu cầu?",
       "Một phút hỏi AI được mấy câu?"
     ],
-    "answer": "Mochi giới hạn tối đa 5 câu hỏi/phút/tài khoản. Yêu cầu Support giới hạn 5 yêu cầu trong khoảng 10 phút cho mỗi người gửi. Khi bị giới hạn, chờ trước khi thử tiếp; không đổi tài khoản để né giới hạn. AI không tự cấp thêm quota hay tăng quyền."
+    "answer": "Chat công khai cho phép tối đa 8 câu hỏi mỗi phút trên mỗi phiên và có giới hạn chung khi đông người. Support giới hạn 5 yêu cầu trong 10 phút cho mỗi người gửi. Hãy chờ khi được báo đã đạt giới hạn."
   },
   {
     "slug": "ai-role",
@@ -376,23 +376,23 @@
   },
   {
     "slug": "ai-dates",
-    "title": "Chọn ngày trên Mochi và giới hạn tra phòng theo giờ",
+    "title": "Tìm phòng theo ngày và theo giờ trên Mochi",
     "source": "ai-rag/app/server.py",
     "questions": [
       "Tôi đã viết ngày trong câu hỏi, sao Mochi vẫn bảo chọn ngày?",
       "Mochi có tra lịch theo từng giờ được không?"
     ],
-    "answer": "Mochi lấy khoảng ngày từ hai ô Ngày nhận/Ngày trả trên giao diện, không tự trích ngày từ câu văn. Chọn và kiểm tra hai ô này để tra phòng theo đêm. Module chat chưa triển khai tra khả dụng theo từng giờ; để đặt vài tiếng hãy mở trang Đặt phòng và dùng lịch theo giờ."
+    "answer": "Mochi tra được phòng theo giờ hoặc qua đêm. Bạn có thể nhập ngày và giờ trong câu hỏi hoặc chọn lịch, số khách và ngân sách trong bộ lọc. Nếu giờ hoặc ngày chưa rõ, Mochi hỏi lại. Khi lịch đã chọn hết phòng, Mochi có thể tra các lịch lân cận."
   },
   {
     "slug": "ai-history",
-    "title": "Lịch sử chat khác trí nhớ nhiều lượt của AI",
+    "title": "Lịch sử và thông tin tìm phòng trên Mochi",
     "source": "ai-rag/README.md",
     "questions": [
       "Mochi có nhớ câu trước và lịch sử có sang điện thoại khác không?",
       "Tại sao tôi đã nói số người mà AI vẫn hỏi lại?"
     ],
-    "answer": "Lịch sử được lưu trên trình duyệt theo tài khoản, tối đa 30 cuộc trò chuyện và 100 tin nhắn gần nhất mỗi cuộc. Lịch sử không đồng bộ thiết bị. Hiện model chỉ nhận câu hỏi hiện tại, chưa nhận toàn bộ câu trước; hãy nhắc lại thông tin quan trọng trong câu hỏi mới. Giá/phòng cũ phải được kiểm tra lại."
+    "answer": "Tài khoản đã đăng nhập lưu tối đa 30 cuộc trò chuyện và 100 tin gần nhất mỗi cuộc trên trình duyệt hiện tại. Khi hỏi lại để làm rõ lịch, Mochi giữ bộ lọc đang nhập. Mở lịch sử cũ rồi tra lại để cập nhật giá và phòng trống."
   },
   {
     "slug": "ai-unavailable",

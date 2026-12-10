@@ -23,3 +23,12 @@
 body:has(#pager-customers) .ai-mascot-wrap { --patrol-distance:0px; }
 body:has(#pager-customers) .ai-mascot-hint { display:none; }
 #pager-customers { padding-inline-end:min(116px, 30%); }
+
+.ai-dates [hidden] { display:none; }
+.ai-dates select,.ai-dates input:not([type=checkbox]) { max-width:100%; min-width:0; }
+.ai-dates input[type=checkbox] { width:auto; }
+.ai-quick-dates[open] { max-height:min(34vh,16rem); overflow:auto; }
+.ai-quick-dates .ai-dates { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px 10px; }
+.ai-filter-search { margin:7px 0 0; }
+.ai-response-link { display:inline-block; margin:7px 10px 0 0; }
+.ai-room .ai-room-note { color:#624b2c; }

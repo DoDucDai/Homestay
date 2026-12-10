@@ -48,7 +48,7 @@ const quote={quoteId:'a1234567-abcd-1234-abcd-123456789012',version:1,state:'Ope
     const origin='http://localhost:8080';
     const service={serviceId:7,quantity:2,serviceAt:'2031-01-15T18:00+07:00'};
     let redirect;
-    browser.location={origin,pathname:'/pages/reserve.html',search:'?room=1',hash:'',replace:url=>{redirect=url;}};
+    browser.location={origin,pathname:'/pages/reserve.html',search:'?room=1&from=alternative',hash:'',replace:url=>{redirect=url;}};
     browser.history={replaceState:(_state,_title,path)=>Object.assign(browser.location,{search:new URL(path,origin+'/pages/').search})};
     booking.context.URL=URL;
     booking.context.checkLogin=async()=>null;
@@ -67,10 +67,20 @@ const quote={quoteId:'a1234567-abcd-1234-abcd-123456789012',version:1,state:'Ope
     vm.runInContext(fs.readFileSync(path.join(root,'auth.js'),'utf8'),booking.context);
     const destination=new URL(booking.context.loginDestination({role:'customer'}),origin);
     assert.equal(destination.pathname,'/pages/reserve.html');
-    for(const [key,value] of Object.entries({room:'1',checkinDate:'2031-01-15',checkoutDate:'2031-01-16',guests:'2',search:'1'})){
+    for(const [key,value] of Object.entries({room:'1',checkinDate:'2031-01-15',checkoutDate:'2031-01-16',guests:'2',search:'1',from:'alternative'})){
         assert.equal(destination.searchParams.get(key),value);
     }
     assert.equal(booking.context.restoreReservationServices(destination.searchParams),true);
     assert.equal(booking.context.restoreReservationServices(destination.searchParams),false);
+    browser.location={...browser.location,pathname:destination.pathname,search:destination.search};
+    booking.context.checkLogin=async()=>({role:'customer'});
+    booking.context.apiPost=async (endpoint,body)=>{
+        assert.equal(endpoint,'/guest/quotes?from=alternative');
+        assert.equal(body.from,undefined);
+        assert.equal(body.checkinDate,'2031-01-15');
+        return {...quote,selection:{billingUnit:'Night',scheduledStartAt:'2031-01-15T14:00+07:00',scheduledEndAt:'2031-01-16T11:00+07:00'}};
+    };
+    await booking.context.createGuestQuote();
+    assert.match(booking.el('guest-quote-content').textContent,/350.000/);
     console.log('PASS booking login preserves the selected room, dates, guest count and services');
 })().catch(error=>{console.error(error);process.exitCode=1;});

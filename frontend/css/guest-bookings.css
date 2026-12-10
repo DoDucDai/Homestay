@@ -89,3 +89,12 @@
 @media(max-width:360px) {
     .guest-booking-facts { grid-template-columns:minmax(0,1fr); }
 }
+
+.guest-stay-journey { margin:16px 0; padding:14px; border:1px solid var(--work-line); border-radius:10px; }
+.guest-stay-journey h3 { font-size:1.05rem; margin:0 0 9px; }
+.guest-stay-journey > p { margin:10px 0; }
+.guest-stay-steps { display:flex; gap:5px 8px; flex-wrap:wrap; margin:0; padding:0; list-style:none; }
+.guest-stay-steps li { padding:5px 8px; border-radius:6px; font-size:.78rem; color:var(--work-muted); background:var(--work-bg); }
+.guest-stay-steps li.is-complete { color:#345a3b; }
+.guest-stay-steps li[aria-current=step] { font-weight:650; background:#e2eedc; color:#23482d; outline:1px solid #81987e; }
+.guest-stay-extension > summary { scroll-margin-top:18px; }

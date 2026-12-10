@@ -1,12 +1,10 @@
 # Mochi
 
-Dịch vụ Python cung cấp chat RAG tiếng Việt, quản lý tài liệu và yêu cầu Support.
-Backend Java chuyển tiếp API với phiên đăng nhập và CSRF của hệ thống.
+Mochi tra cứu lịch và giá phòng qua API Java, đề xuất lịch gần nhất và trả lời các câu hỏi thường gặp. Khách có thể dùng chat công khai trên trang Mochi hoặc qua widget. Báo giá, đơn và yêu cầu hỗ trợ đi qua các trang yêu cầu đăng nhập.
 
 ## Chạy
 
-Cần Python 3.10 trở lên và backend Java đang chạy. Đặt `OPENROUTER_API_KEY`
-trong `.env` hoặc biến môi trường, sau đó chạy từ root dự án:
+Cần Python 3.10 trở lên và backend Java đang chạy. Từ thư mục gốc dự án:
 
 ```powershell
 python ai-rag/app/server.py
@@ -18,26 +16,18 @@ Hoặc chạy `start-mochi.cmd`. Nếu backend dùng cổng khác:
 powershell -File ai-rag/start.ps1 -BackendUrl http://127.0.0.1:8082
 ```
 
-Dịch vụ nghe tại `127.0.0.1:8091`. Giao diện đi qua Java tại
-`/pages/assistant.html`, `/pages/support.html` và `/pages/rag-documents.html`.
+Dịch vụ nghe tại `127.0.0.1:8091`. Giao diện đi qua Java tại `/pages/assistant.html`, `/pages/support.html` và `/pages/rag-documents.html`. Luồng chat công khai dùng `/api/assistant/public-chat` với CSRF và giới hạn lượt gọi theo phiên. Nó chạy được khi biến `OPENROUTER_API_KEY` để trống. Tuyến chat cũ `/api/assistant/chat` giữ hỗ trợ OpenRouter cho các tích hợp cũ đã cấu hình riêng.
 
-## Dữ liệu
+## Dữ liệu và xác minh
 
-- `app/server.py`: dịch vụ HTTP, xác thực, truy xuất và lưu trữ.
-- `web`: giao diện trợ lý, widget, Support và quản lý tài liệu.
-- `knowledge/base.json`: nguồn nội dung hướng dẫn.
-- `knowledge/published.json`: bộ tài liệu đóng gói khi triển khai.
-- `data/assistant.sqlite3`: tài liệu và yêu cầu Support phát sinh; không commit.
-
-Tra phòng dùng API backend. Câu trả lời chat không tự tạo booking;
-thao tác đặt phòng tiếp tục trên luồng nghiệp vụ hiện có.
-
-## Kiểm tra
+- `app/server.py` xử lý truy vấn và quản lý tài liệu, ticket hỗ trợ.
+- `knowledge/base.json` và `knowledge/published.json` chứa hướng dẫn đã duyệt.
+- `data/assistant.sqlite3` giữ tài liệu và yêu cầu hỗ trợ phát sinh trên máy.
+- Lịch, chính sách hiện hành và giá tạm tính lấy từ API Java. Trang Đặt phòng kiểm tra lại khi khách chọn lịch và lập báo giá.
+- Lịch sử lưu trên từng trình duyệt đối với tài khoản đã đăng nhập. Thẻ phòng trong cuộc trò chuyện cũ cần tra lại.
 
 ```powershell
 python -m unittest discover -s ai-rag/tests -v
-python ai-rag/check-model.py
 ```
 
-Lệnh kiểm tra model gọi dịch vụ AI đã cấu hình. Các bài unit test dùng môi trường giả lập.
-Quy trình nguồn kiến thức nằm trong [knowledge/README.md](knowledge/README.md).
+Chỉ dùng `python ai-rag/check-model.py` khi kiểm tra tích hợp OpenRouter cũ. Quy trình kiến thức nằm trong [knowledge/README.md](knowledge/README.md).

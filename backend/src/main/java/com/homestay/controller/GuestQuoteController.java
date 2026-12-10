@@ -11,8 +11,14 @@ import java.util.Map;
 @RequestMapping("/api/guest/quotes")
 public class GuestQuoteController {
     private final GuestQuoteService quotes;
-    public GuestQuoteController(GuestQuoteService quotes){this.quotes=quotes;}
-    @PostMapping public Map<String,Object> create(@AuthenticationPrincipal AppUser actor,@RequestBody Map<String,Object> body){return quotes.create(actor,body);}
+    private final GuestSearchMetrics metrics;
+    public GuestQuoteController(GuestQuoteService quotes,GuestSearchMetrics metrics){this.quotes=quotes;this.metrics=metrics;}
+    @PostMapping public Map<String,Object> create(@AuthenticationPrincipal AppUser actor,@RequestBody Map<String,Object> body,
+            @RequestParam(value="from",required=false) String source){
+        var result=quotes.create(actor,body);
+        if("alternative".equals(source)&&result.get("quoteId")!=null)metrics.alternativeQuote();
+        return result;
+    }
     @GetMapping("/{id}") public Map<String,Object> detail(@AuthenticationPrincipal AppUser actor,@PathVariable String id){return quotes.detail(actor,id);}
     @PostMapping("/{id}/review") public ResponseEntity<Map<String,Object>> review(@AuthenticationPrincipal AppUser actor,@PathVariable String id,@RequestBody Map<String,Object> body){
         var result=quotes.review(actor,id,body);

@@ -16,7 +16,7 @@ public final class GuestRoomSearch {
     public GuestRoomSearch(Clock clock){this.clock=clock;}
     private record Period(LocalDateTime start,LocalDateTime end){}
     private static final class Criteria {
-        final String unit,type,query,sort;final Integer property,guests;final boolean suggestions;
+        final String unit,type,query,sort,roomCode;final Integer property,guests;final boolean suggestions;
         final List<String> amenities;final Long min,max;final int limit,offset;
         final RoomSchedule.Range nights;final HourlyStay.Range hours;
         Criteria(Map<String,String> params,Clock clock) {
@@ -26,6 +26,7 @@ public final class GuestRoomSearch {
             String choice=Input.text(body,"includeSuggestions",5,false,"false");
             Input.oneOf(choice,Set.of("true","false"),"Xem gợi ý");suggestions=Boolean.parseBoolean(choice);
             query=Input.text(body,"q",100,false,"").trim().toLowerCase(Locale.ROOT);
+            roomCode=Input.text(body,"roomCode",50,false,"").trim();
             type=Input.text(body,"type",50,false,"");if(!type.isEmpty())Input.oneOf(type,Set.of("Single","Double","VIP","Family"),"Loại phòng");
             sort=Input.oneOf(Input.text(body,"sort",12,false,"code"),Set.of("code","price-up","price-down"),"Sắp xếp");
             String codes=Input.text(body,"amenities",250,false,"");
@@ -52,6 +53,77 @@ public final class GuestRoomSearch {
     }
     public Map<String,Object> search(Map<String,String> params){return execute(params,null);}
     public Map<String,Object> availability(int roomId,Map<String,String> params){Input.id(roomId);return execute(params,roomId);}
+
+    public Map<String,Object> alternatives(Map<String,String> params) {
+        Clock observation = Clock.fixed(clock.instant(), RoomSchedule.ZONE);
+        // Validate before opening a connection. Every candidate uses the same business clock and read rules.
+        List<AlternativeQuery> queries = alternativeQueries(params, observation);
+        try (var connection = DBConnection.getConnection()) {
+            List<Map<String,Object>> options = new ArrayList<>();
+            for (var query : queries) {
+                var result = execute(connection, query.filters(), null, observation, 0, true);
+                var rooms = (List<?>) result.get("rooms");
+                if (!rooms.isEmpty()) {
+                    options.add(Map.of("room", rooms.getFirst(), "filters", query.filters(),
+                            "shiftMinutes", query.shiftMinutes()));
+                }
+            }
+            options.sort(Comparator.comparingInt((Map<String,Object> option) -> Math.abs((int) option.get("shiftMinutes")))
+                    .thenComparing(option -> (BigDecimal) ((Map<?,?>) option.get("room")).get("estimatedRoomTotal")));
+            return Map.of("success", true, "alternatives", options.stream().limit(3).toList(),
+                    "checkedAt", StayPolicy.iso(HourlyStay.now(observation)));
+        } catch (SQLException error) {
+            throw ApiErrors.databaseFailure(error);
+        }
+    }
+
+    record AlternativeQuery(Map<String,String> filters, int shiftMinutes) {}
+
+    static List<AlternativeQuery> alternativeQueries(Map<String,String> params, Clock observation) {
+        var criteria = new Criteria(params, observation);
+        var common = new LinkedHashMap<String,String>();
+        for (String key : List.of("billingUnit", "propertyId", "guests", "type", "q", "roomCode", "amenities", "minTotal", "maxTotal", "includeSuggestions")) {
+            if (params.containsKey(key)) common.put(key, params.get(key));
+        }
+        common.put("billingUnit", criteria.unit);
+        common.put("sort", "price-up");
+        common.put("limit", "1");
+        String other = Input.oneOf(params.getOrDefault("allowOtherProperties", "false"), Set.of("true","false"), "Mở rộng cơ sở");
+        if ("true".equals(other)) common.remove("propertyId");
+
+        List<AlternativeQuery> candidates = new ArrayList<>();
+        if (criteria.nights != null) {
+            LocalDate today = RoomSchedule.today(observation);
+            for (int shift : List.of(-1, 1, -2, 2)) {
+                var start = criteria.nights.checkin().plusDays(shift);
+                var end = criteria.nights.checkout().plusDays(shift);
+                if (start.isBefore(today) || end.getYear() > 9999) continue;
+                var filters = new LinkedHashMap<>(common);
+                filters.put("checkinDate", start.toString());
+                filters.put("checkoutDate", end.toString());
+                candidates.add(new AlternativeQuery(filters, shift * 1440));
+            }
+            return candidates;
+        }
+
+        boolean now = "Now".equals(params.get("startMode"));
+        var anchor = criteria.hours.start();
+        var duration = Duration.between(anchor, criteria.hours.end());
+        var earliest = HourlyStay.now(observation).truncatedTo(ChronoUnit.MINUTES);
+        for (int shift : now ? List.of(30, 60, 90) : List.of(-30, 30, -60, 60)) {
+            var start = anchor.plusMinutes(shift);
+            // Round up fractional minutes to keep a future slot when "Nhận ngay" is chosen.
+            if (now && anchor.getSecond() != 0) start = start.truncatedTo(ChronoUnit.MINUTES).plusMinutes(1);
+            var end = start.plus(duration);
+            if (start.isBefore(earliest) || end.getYear() > 9998) continue;
+            var filters = new LinkedHashMap<>(common);
+            filters.put("startMode", "Scheduled");
+            filters.put("checkinAt", StayPolicy.iso(start));
+            filters.put("checkoutAt", StayPolicy.iso(end));
+            candidates.add(new AlternativeQuery(filters, shift));
+        }
+        return candidates;
+    }
     private Map<String,Object> execute(Map<String,String> params,Integer requestedRoom) {
         Clock observation=Clock.fixed(clock.instant(),RoomSchedule.ZONE);
         try(var connection=DBConnection.getConnection()) {
@@ -61,8 +133,11 @@ public final class GuestRoomSearch {
     // Quotes use the same rules and the same JDBC transaction for all captured fields.
     Map<String,Object> execute(Connection connection,Map<String,String> params,Integer requestedRoom,Clock observation) throws SQLException {return execute(connection,params,requestedRoom,observation,0);}
     // The pricing maps are created by the typed pricing readers in PublicRoomController.room.
-    @SuppressWarnings("unchecked")
     Map<String,Object> execute(Connection connection,Map<String,String> params,Integer requestedRoom,Clock observation,int excludeBooking) throws SQLException {
+        return execute(connection,params,requestedRoom,observation,excludeBooking,false);
+    }
+    @SuppressWarnings("unchecked")
+    private Map<String,Object> execute(Connection connection,Map<String,String> params,Integer requestedRoom,Clock observation,int excludeBooking,boolean verifiedFirst) throws SQLException {
             Criteria criteria=new Criteria(params,observation);
             Integer roomId=requestedRoom==null?null:RoomCatalogMigration.resolveId(connection,requestedRoom);
             List<Map<String,Object>> candidates=new ArrayList<>();Map<Integer,StayPolicy.Policy> properties=new LinkedHashMap<>();
@@ -111,6 +186,7 @@ public final class GuestRoomSearch {
                     else if(!criteria.amenities.isEmpty() && ((!verified && !criteria.suggestions) || !((List<?>)facts.get("amenities")).containsAll(criteria.amenities)))reason="AMENITY_MISMATCH";
                     else if((criteria.min!=null && estimate.compareTo(BigDecimal.valueOf(criteria.min))<0)||(criteria.max!=null && estimate.compareTo(BigDecimal.valueOf(criteria.max))>0))reason="BUDGET_MISMATCH";
                     else if(!criteria.type.isBlank() && !criteria.type.equals(room.get("roomType")))reason="TYPE_MISMATCH";
+                    else if(!criteria.roomCode.isBlank() && !criteria.roomCode.equalsIgnoreCase((String) room.get("roomCode")))reason="QUERY_MISMATCH";
                     else if(!criteria.query.isBlank() && !String.join(" ",String.valueOf(room.get("roomCode")),String.valueOf(room.get("roomName")),String.valueOf(room.get("propertyName")),String.valueOf(room.get("propertyAddress"))).toLowerCase(Locale.ROOT).contains(criteria.query))reason="QUERY_MISMATCH";
                 }
                 room.put("estimatedRoomTotal",estimate);
@@ -122,6 +198,10 @@ public final class GuestRoomSearch {
             }
             Comparator<Map<String,Object>> order=Comparator.comparing(room->String.valueOf(room.get("roomCode")));
             if(!"code".equals(criteria.sort)){order=Comparator.comparing(room->(BigDecimal)room.get("estimatedRoomTotal"));if("price-down".equals(criteria.sort))order=order.reversed();}
+            if (verifiedFirst) {
+                order = Comparator.<Map<String,Object>,Boolean>comparing(room ->
+                        !Boolean.TRUE.equals(((Map<?,?>) room.get("facts")).get("verified"))).thenComparing(order);
+            }
             matches.sort(order.thenComparingInt(room->((Number)room.get("roomId")).intValue()));
             int start=Math.min(criteria.offset,matches.size()),end=Math.min(start+criteria.limit,matches.size());
             var page=new ArrayList<>(matches.subList(start,end));

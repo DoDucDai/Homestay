@@ -92,7 +92,7 @@ public class SecurityConfig {
                 boolean authenticated=SecurityContextHolder.getContext().getAuthentication()!=null
                         && !(SecurityContextHolder.getContext().getAuthentication() instanceof AnonymousAuthenticationToken);
                 boolean csrfError=error instanceof CsrfException;
-                boolean publicLogin=java.util.Set.of("/api/auth/login","/api/auth/register","/api/auth/forgot-password","/api/auth/reset-password").contains(request.getServletPath());
+                boolean publicLogin=java.util.Set.of("/api/auth/login","/api/auth/register","/api/auth/forgot-password","/api/auth/reset-password","/api/assistant/public-chat").contains(request.getServletPath());
                 if (!authenticated && !publicLogin) SecurityJson.error(response,401,"UNAUTHENTICATED","Vui lòng đăng nhập lại!");
                 else if (!csrfError && request.getServletPath().startsWith("/pages/")) {
                     response.setStatus(403);
@@ -123,6 +123,7 @@ public class SecurityConfig {
                 .requestMatchers(HttpMethod.POST,"/api/simulator/callback").permitAll()
                 .requestMatchers(HttpMethod.POST,"/api/simulator/bookings/*/intents/*").hasAnyRole("ADMIN","CUSTOMER")
                 .requestMatchers("/","/pages/landing.html","/pages/explore.html","/pages/reserve.html","/pages/login.html","/pages/policies.html","/pages/support.html","/pages/assistant.html","/css/**","/js/**","/ai/**","/favicon.ico","/error").permitAll()
+                .requestMatchers(HttpMethod.POST,"/api/assistant/public-chat").permitAll()
                 .requestMatchers("/api/assistant/documents","/api/assistant/support/reply").hasRole("ADMIN")
                 .requestMatchers("/api/assistant/**").hasAnyRole("ADMIN","CUSTOMER")
                 .requestMatchers(HttpMethod.GET,"/api/public/rooms","/api/public/rooms/*","/api/public/rooms/*/availability","/api/public/properties","/api/public/services").permitAll()
