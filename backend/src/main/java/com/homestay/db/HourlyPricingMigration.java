@@ -21,9 +21,14 @@ public final class HourlyPricingMigration {
             boolean seedNightly;
             try(var rs=statement.executeQuery("SELECT CASE WHEN COL_LENGTH('dbo.Rooms','weekend_price') IS NULL THEN 1 ELSE 0 END")){rs.next();seedNightly=rs.getInt(1)==1;}
             statement.execute("IF COL_LENGTH('dbo.Rooms','weekend_price') IS NULL ALTER TABLE dbo.Rooms ADD weekend_price DECIMAL(12,0) NULL, weekend_days VARCHAR(13) NULL;");
-            statement.execute("IF COL_LENGTH('dbo.Bookings','nightly_pricing_snapshot') IS NULL ALTER TABLE dbo.Bookings ADD nightly_pricing_snapshot NVARCHAR(250) NULL;");
+            addHolidayPricing(statement);
             if(seedNightly)statement.execute("UPDATE dbo.Rooms SET price=400000,weekend_price=450000,weekend_days='6,7' WHERE room_code IN ('P101','P102','P103','P201','P202','P301','P401','P402','P403','P404','P405','DEMO-P101','DEMO-P102','DEMO-P103','DEMO-P201','DEMO-P202','DEMO-P301','DEMO-P401','DEMO-P402','DEMO-P403','DEMO-P404','DEMO-P405');");
             conn.commit();
         } catch(SQLException e) {try{conn.rollback();}catch(SQLException rollback){e.addSuppressed(rollback);}throw e;}
+    }
+
+    static void addHolidayPricing(Statement statement) throws SQLException {
+        statement.execute("IF COL_LENGTH('dbo.Bookings','nightly_pricing_snapshot') IS NULL ALTER TABLE dbo.Bookings ADD nightly_pricing_snapshot NVARCHAR(4000) NULL; ELSE IF COL_LENGTH('dbo.Bookings','nightly_pricing_snapshot') BETWEEN 1 AND 7999 ALTER TABLE dbo.Bookings ALTER COLUMN nightly_pricing_snapshot NVARCHAR(4000) NULL;");
+        statement.execute("IF COL_LENGTH('dbo.Rooms','holiday_prices') IS NULL ALTER TABLE dbo.Rooms ADD holiday_prices NVARCHAR(4000) NULL;");
     }
 }

@@ -6,10 +6,18 @@ import java.sql.Connection;
 public final class BookingDeskMigration {
     private BookingDeskMigration() { }
 
-    static void migrate(Connection connection) throws Exception {
+    public static void migrate(Connection connection) throws Exception {
         BookingNoShowMigration.migrate(connection);
         AccountRegistrationMigration.runScript(connection,"/db/025_operations_read_indexes.sql");
         AccountRegistrationMigration.runScript(connection,"/db/026_customer_birth_dates.sql");
+        try (var statement=connection.createStatement()) {
+            HourlyPricingMigration.addHolidayPricing(statement);
+        }
+        AccountRegistrationMigration.runScript(connection,"/db/027_room_availability_watches.sql");
+        AccountRegistrationMigration.runScript(connection,"/db/028_booking_reminders.sql");
+        AccountRegistrationMigration.runScript(connection,"/db/029_front_desk_access.sql");
+        AccountRegistrationMigration.runScript(connection,"/db/030_desk_handover.sql");
+        AccountRegistrationMigration.runScript(connection,"/db/031_vnpay_sandbox.sql");
     }
 
     public static void main(String[] args) throws Exception {

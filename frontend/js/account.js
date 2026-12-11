@@ -27,9 +27,10 @@ function renderPublicAccount(host,user) {
     const bookingLink=header?.querySelector('[data-booking-entry]');
     if(bookingLink){
         const isAdmin=user?.role==='admin';
-        bookingLink.href=isAdmin?'bookings.html':'reserve.html';
-        bookingLink.textContent=isAdmin?'Lịch đặt phòng':'Đặt phòng';
-        if(!isAdmin && window.location.pathname==='/pages/reserve.html')bookingLink.setAttribute('aria-current','page');
+        const isDesk=user?.role==='receptionist';
+        bookingLink.href=isAdmin?'bookings.html':isDesk?'operations.html':'reserve.html';
+        bookingLink.textContent=isAdmin?'Lịch đặt phòng':isDesk?'Vận hành phòng':'Đặt phòng';
+        if(!isAdmin && !isDesk && window.location.pathname==='/pages/reserve.html')bookingLink.setAttribute('aria-current','page');
         else bookingLink.removeAttribute('aria-current');
     }
     const guestBookings=header?.querySelector('[data-guest-bookings-link]');
@@ -87,10 +88,11 @@ function applyAccountPermissions(user) {
 // NOTE FRONTEND: Dựng hồ sơ, menu, nút quản trị, đổi mật khẩu và đăng xuất một lần; nối các hành động với yêu cầu API.
 function addAccountControls(user) {
     applyAccountPermissions(user);
+    const roleLabel={admin:'Quản trị viên',receptionist:'Lễ tân',customer:'Khách hàng'}[user.role];
     let bar = document.getElementById('account-controls');
     if (bar) {
         document.getElementById('account-name').textContent = user.fullName || user.username || '';
-        document.getElementById('account-role').textContent = user.role === 'admin' ? 'Quản trị viên' : 'Khách hàng';
+        document.getElementById('account-role').textContent = roleLabel;
         document.getElementById('account-role').className = 'account-role badge ' + (user.role === 'admin' ? 'badge-info' : 'badge-neutral');
         document.getElementById('account-admin-link').hidden=user.role!=='admin';
         return;
@@ -101,7 +103,7 @@ function addAccountControls(user) {
     const profile = textNode('a','','account-profile');profile.id='account-profile-link';profile.href='account.html';profile.setAttribute('aria-label','Xem thông tin tài khoản');
     const identity = textNode('div','','account-identity');
     const name = textNode('strong',user.fullName || user.username || '','account-name-link');name.id = 'account-name';
-    const role = textNode('span',user.role === 'admin' ? 'Quản trị viên' : 'Khách hàng','account-role badge ' + (user.role === 'admin' ? 'badge-info' : 'badge-neutral'));role.id = 'account-role';
+    const role = textNode('span',roleLabel,'account-role badge ' + (user.role === 'admin' ? 'badge-info' : 'badge-neutral'));role.id = 'account-role';
     identity.append(name,role);
     profile.append(identity);
     const actions = textNode('div','','account-actions');

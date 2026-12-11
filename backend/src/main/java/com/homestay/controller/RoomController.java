@@ -100,6 +100,7 @@ public class RoomController {
     public Map<String, Object> createRoom(@RequestBody Map<String, Object> body) {
         return ApiErrors.guard(() -> {
             Map<String,Object> nightly=NightlyPricing.input(body.get("nightlyPricing"));
+            var holidayRates=HolidayPricing.rates(body.get("holidayRates"));
             String code = Input.text(body,"roomCode",20,true,null);
             String name = Input.text(body,"roomName",100,true,null);
             String type = Input.oneOf(Input.text(body,"roomType",50,true,null),Set.of("Single","Double","VIP","Family"),"Loại phòng");
@@ -118,7 +119,7 @@ public class RoomController {
                 return ApiErrors.bad("Phòng mới chỉ có thể Trống hoặc Bảo trì!");
             }
             try (Connection conn = DBConnection.getConnection(); PreparedStatement stmt = conn.prepareStatement(
-                    "INSERT INTO Rooms(room_code,room_name,room_type,price,status,description,hourly_price,hourly_package_2,hourly_package_4,hourly_package_8,weekend_price,weekend_days,property_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)")) {
+                    "INSERT INTO Rooms(room_code,room_name,room_type,price,status,description,hourly_price,hourly_package_2,hourly_package_4,hourly_package_8,weekend_price,weekend_days,property_id,holiday_prices) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)")) {
                 PropertyController.require(conn,propertyId);
                 stmt.setString(1,code);
                 stmt.setString(2,name);
@@ -131,6 +132,7 @@ public class RoomController {
                 stmt.setObject(11,nightly==null?null:nightly.get("weekendPrice"),Types.DECIMAL);
                 stmt.setString(12,NightlyPricing.days(nightly));
                 stmt.setInt(13,propertyId);
+                stmt.setString(14,HolidayPricing.encode(holidayRates));
                 stmt.executeUpdate();
                 return Map.of("success",true,"message","Thêm phòng thành công!");
             } catch (SQLException e) {
@@ -147,6 +149,7 @@ public class RoomController {
     public Map<String, Object> updateRoom(@PathVariable int id, @RequestBody Map<String, Object> body) {
         return ApiErrors.guard(() -> {
             Map<String,Object> nightly=NightlyPricing.input(body.get("nightlyPricing"));
+            var holidayRates=HolidayPricing.rates(body.get("holidayRates"));
             Input.id(id);
             String code = Input.text(body,"roomCode",20,false,"");
             String name = Input.text(body,"roomName",100,true,null);
@@ -200,6 +203,7 @@ public class RoomController {
                 if(body.containsKey("nightlyPricing"))try(var st=conn.prepareStatement("UPDATE Rooms SET weekend_price=?,weekend_days=? WHERE room_id=?")) {
                     st.setObject(1,nightly==null?null:nightly.get("weekendPrice"),Types.DECIMAL);st.setString(2,NightlyPricing.days(nightly));st.setInt(3,id);st.executeUpdate();
                 }
+                if(body.containsKey("holidayRates"))BookingWork.update(conn,"UPDATE dbo.Rooms SET holiday_prices=? WHERE room_id=?",HolidayPricing.encode(holidayRates),id);
                 if(body.containsKey("propertyId")) {
                     int propertyId=Input.integer(body,"propertyId",1,Integer.MAX_VALUE);PropertyController.require(conn,propertyId);
                     try(var st=conn.prepareStatement("UPDATE dbo.Rooms SET property_id=? WHERE room_id=?")){st.setInt(1,propertyId);st.setInt(2,id);st.executeUpdate();}

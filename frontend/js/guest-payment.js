@@ -3,6 +3,12 @@ const guestPaymentView=new URLSearchParams(window.location.search).get('view')==
 const paymentEl=id=>document.getElementById('guest-payment-'+id);
 const demoCheckout={busy:false,booking:null,ledger:null,user:null,id:null,key:null};
 
+function canPayVnpay(ledger,user){
+    return user?.role==='customer'&&ledger?.vnpayEnabled===true&&ledger.bookingStatus==='PendingPayment'
+        &&Number(ledger.balanceDue)>0&&Number(ledger.credit)===0
+        &&!ledger.intents.some(intent=>intent.method!=='VnpaySandbox'||intent.status==='Review');
+}
+
 function canCompleteDemoPayment(ledger,user){
     return user?.role==='customer'&&ledger?.simulatorEnabled===true&&ledger.bookingStatus==='PendingPayment'
         &&Number(ledger.balanceDue)>0&&Number(ledger.credit)===0
@@ -14,10 +20,17 @@ function isDemoPaymentComplete(ledger){
         &&['Confirmed','CheckedIn','CheckedOut'].includes(ledger.bookingStatus);
 }
 function paymentConfirmationMessage(ledger){
+    if(ledger.vnpaySandbox&&isDemoPaymentComplete(ledger))return 'VNPay Sandbox đã ghi nhận giao dịch thử và đơn đã được xác nhận.';
     if(isDemoPaymentComplete(ledger))return 'Hệ thống đã ghi nhận thanh toán giả lập và xác nhận đặt phòng.';
     if(ledger.bookingStatus==='Expired')return 'Giữ chỗ đã hết hạn. Hãy chọn lịch mới để đặt phòng.';
     if(ledger.bookingStatus==='Cancelled')return 'Đặt phòng này đã được hủy.';
     if(ledger.intents.some(intent=>intent.status==='Review'))return 'Khoản thu đang chờ cơ sở đối soát. Xem sổ thanh toán để theo dõi.';
+    if(ledger.bookingStatus==='PendingPayment'&&canPayVnpay(ledger,demoCheckout.user)){
+        const latest=ledger.intents[0];
+        if(latest?.status==='Failed')return 'Giao dịch VNPay Sandbox không thành công. Bạn có thể thử lại trong hạn giữ phòng.';
+        if(latest?.status==='Pending')return 'Đang chờ thông báo từ VNPay Sandbox. Tải lại trạng thái sau khi thanh toán.';
+        return 'Bạn có thể thanh toán thử qua VNPay Sandbox.';
+    }
     if(ledger.bookingStatus==='PendingPayment')return canCompleteDemoPayment(ledger,demoCheckout.user)
         ?'Đặt phòng đang chờ ghi nhận thanh toán demo.'
         :'Đặt phòng đang chờ thanh toán. Mở chi tiết đơn để xem phương thức của bạn.';
@@ -25,7 +38,7 @@ function paymentConfirmationMessage(ledger){
 }
 function renderDemoCheckout(){
     const {booking,ledger,id,user}=demoCheckout,complete=isDemoPaymentComplete(ledger);
-    const payable=canCompleteDemoPayment(ledger,user),showSample=payable||complete;
+    const payable=canCompleteDemoPayment(ledger,user),payableVnpay=canPayVnpay(ledger,user),showSample=(payable||complete)&&!ledger.vnpaySandbox;
     const reference=booking.reference||'BK'+id;
     paymentEl('content').hidden=false;
     paymentEl('content').classList.toggle('guest-payment-single',!showSample);
@@ -37,6 +50,7 @@ function renderDemoCheckout(){
     paymentEl('amount').textContent=formatMoney(complete?ledger.received:ledger.balanceDue);
     paymentEl('transfer-reference').textContent=reference;
     paymentEl('confirm').hidden=!payable;
+    paymentEl('vnpay').hidden=!payableVnpay;
     const rows=[['Mã đặt phòng',reference],['Phòng',booking.roomName],['Cơ sở',booking.propertyName],
         ['Nhận phòng',bookingTime(booking,'checkin')],['Trả phòng',bookingTime(booking,'checkout')],
         ['Tổng đơn',formatMoney(ledger.total)]];
@@ -46,15 +60,16 @@ function renderDemoCheckout(){
         row.append(textNode('dt',label),textNode('dd',value));
         return row;
     }));
-    const receipt=ledger.entries.find(entry=>entry.kind==='Receipt'&&entry.method==='Simulator'&&!entry.document?.reviewRequired);
+    const receipt=ledger.entries.find(entry=>entry.kind==='Receipt'&&['Simulator','VnpaySandbox'].includes(entry.method)&&!entry.document?.reviewRequired);
     paymentEl('receipt').hidden=!complete||!receipt;
     if(receipt)paymentEl('receipt').href='documents.html?entry='+encodeURIComponent(receipt.entryId);
-    paymentEl('recovery').hidden=!['Expired','Cancelled'].includes(ledger.bookingStatus);
+    paymentEl('recovery').hidden=!['Expired','Cancelled'].includes(ledger.bookingStatus)&&!payableVnpay;
     if(!payable)try{sessionStorage.removeItem(demoCheckout.key);}catch{}
 }
 function busyDemoCheckout(busy){
     demoCheckout.busy=busy;
     paymentEl('confirm').disabled=busy;
+    paymentEl('vnpay').disabled=busy;
     paymentEl('retry').disabled=busy;
 }
 async function readDemoCheckout(){
@@ -106,6 +121,22 @@ async function completeDemoCheckout(){
         }
     }finally{busyDemoCheckout(false);}
 }
+async function startVnpayCheckout(){
+    const {id,ledger,user}=demoCheckout;
+    if(demoCheckout.busy||!canPayVnpay(ledger,user))return;
+    busyDemoCheckout(true);
+    try {
+        const key='homestay-vnpay-'+id+'-'+ledger.total+'-'+(ledger.intents[0]?.intentId||'new');
+        const response=await apiPost('/guest/bookings/'+id+'/vnpay',{expectedTotal:ledger.total},key);
+        const target=new URL(response.url);
+        if(target.origin!=='https://sandbox.vnpayment.vn'||target.pathname!=='/paymentv2/vpcpay.html')throw Error('Liên kết VNPay Sandbox không hợp lệ.');
+        window.location.assign(target.href);
+    } catch(error) {
+        paymentEl('status').textContent=error.message;
+        paymentEl('recovery').hidden=false;
+        busyDemoCheckout(false);
+    }
+}
 if(guestPaymentView){
     document.getElementById('guest-bookings-content').hidden=true;
     paymentEl('view').hidden=false;
@@ -119,6 +150,7 @@ if(guestPaymentView){
         paymentEl('back').href=paymentEl('booking').href;
         paymentEl('back').textContent='← Chi tiết đặt phòng';
         paymentEl('confirm').addEventListener('click',completeDemoCheckout);
+        paymentEl('vnpay').addEventListener('click',startVnpayCheckout);
         paymentEl('retry').addEventListener('click',()=>loadDemoCheckout());
         loadDemoCheckout(true);
     }

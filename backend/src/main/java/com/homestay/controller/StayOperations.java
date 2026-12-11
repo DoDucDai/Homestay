@@ -56,7 +56,7 @@ public final class StayOperations {
                 throw new ApiProblem(409,"STAY_UNAVAILABLE","Cần lịch và chính sách đã chốt còn hiệu lực để xử lý ngoại lệ.");
             if(one(c,"SELECT payment_id FROM dbo.Payments WHERE booking_id=?",booking)!=null)conflict("STAY_CLOSED","Đã có bảng kê cuối; không thể đổi lưu trú.");
             var funds=ledger.summary(c,booking);
-            if(!ledger.simulatorEnabled&&Boolean.TRUE.equals(funds.get("simulated")))conflict("SIMULATION_ONLY","Đơn giả lập chỉ xử lý trong môi trường giả lập.");
+            ledger.requirePaymentEnvironment(funds);
             if("EarlyCheckin".equals(kind)){
                 if(!"Confirmed".equals(stay.get("status"))||!now.isBefore(start))conflict("EARLY_CHECKIN_UNAVAILABLE","Chỉ nhận sớm với đơn đã xác nhận, trước giờ nhận dự kiến.");
                 ArrivalProfiles.requireVerified(c,booking);

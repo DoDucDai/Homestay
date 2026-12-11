@@ -2,7 +2,7 @@
 // Luồng chung: sự kiện người dùng → kiểm tra dữ liệu/trạng thái → gọi API hoặc dựng giao diện → cập nhật kết quả.
 // NOTE FRONTEND: Đổ họ tên, ảnh chữ viết tắt, ID và quyền vào trang; đồng bộ trạng thái email qua profile-email.js nếu đã được nạp.
 function renderAccountProfile(user){
-    const role=user.role==='admin'?'Quản trị viên':'Khách hàng';
+    const role={admin:'Quản trị viên',receptionist:'Lễ tân',customer:'Khách hàng'}[user.role];
     const name=user.fullName?.trim() || user.username;
     document.getElementById('profile-name').textContent=name;
     document.getElementById('profile-avatar').textContent=name.trim().split(/\s+/).slice(-2).map(part=>part[0]).join('').toLocaleUpperCase('vi');
@@ -10,8 +10,8 @@ function renderAccountProfile(user){
     document.getElementById('profile-contact').textContent=user.email || '';
     document.getElementById('profile-username').textContent=user.username;
     document.getElementById('profile-id').textContent='TK'+user.userId;
-    document.getElementById('profile-operation-link').href=user.role==='admin'?'bookings.html':'guest-bookings.html';
-    document.getElementById('profile-operation-label').textContent=user.role==='admin'?'Lịch đặt phòng':'Đặt phòng của tôi';
+    document.getElementById('profile-operation-link').href={admin:'bookings.html',receptionist:'operations.html',customer:'guest-bookings.html'}[user.role];
+    document.getElementById('profile-operation-label').textContent={admin:'Lịch đặt phòng',receptionist:'Vận hành phòng',customer:'Đặt phòng của tôi'}[user.role];
     if(typeof renderEmailVerification==='function')renderEmailVerification(user);
 }
 document.addEventListener('DOMContentLoaded',async()=>{

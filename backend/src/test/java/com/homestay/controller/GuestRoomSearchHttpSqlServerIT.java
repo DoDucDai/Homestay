@@ -46,6 +46,12 @@ public final class GuestRoomSearchHttpSqlServerIT {
         }
         HttpResponse<String> get(String path)throws Exception{return send("GET",path,null,false);}
         HttpResponse<String> write(String method,String path,Object body)throws Exception{return send(method,path,body,true);}
+        HttpResponse<String> writeKey(String path,Object body,String key)throws Exception {
+            var request=HttpRequest.newBuilder(URI.create(base+path)).timeout(Duration.ofSeconds(20))
+                    .header("X-CSRF-TOKEN",token).header("Content-Type","application/json").header("Idempotency-Key",key)
+                    .POST(HttpRequest.BodyPublishers.ofString(JSON.writeValueAsString(body))).build();
+            return http.send(request,HttpResponse.BodyHandlers.ofString());
+        }
         void csrf()throws Exception{var response=get("/api/auth/csrf");status(response,200);token=(String)data(response).get("token");}
         void login(String name)throws Exception{login(name,PASSWORD);}
         void login(String name,String password)throws Exception{csrf();status(write("POST","/api/auth/login",Map.of("username",name,"password",password)),200);csrf();}
@@ -87,7 +93,9 @@ public final class GuestRoomSearchHttpSqlServerIT {
     }
     static void checks()throws Exception {
         var app=new SpringApplication(HomestayApplication.class);app.addInitializers(c->c.getBeanFactory().registerSingleton("searchTestClock",TIME));
-        try(var context=(ServletWebServerApplicationContext)app.run("--server.port=0","--server.address=127.0.0.1","--spring.main.banner-mode=off","--logging.level.root=ERROR","--server.servlet.session.cookie.secure=false")) {
+        try(var context=(ServletWebServerApplicationContext)app.run("--server.port=0","--server.address=127.0.0.1","--spring.main.banner-mode=off","--logging.level.root=ERROR","--server.servlet.session.cookie.secure=false",
+                "--homestay.payment.vnpay-enabled=true","--homestay.payment.vnpay-merchant=FIXTURE1",
+                "--homestay.payment.vnpay-secret=fixture-only-vnpay-key","--APP_PUBLIC_URL=https://example.test","--homestay.reminder.email-enabled=false")) {
             base="http://127.0.0.1:"+context.getWebServer().getPort();OperationsTestSupport.readyAll();Client anonymous=new Client(),admin=new Client(),alice=new Client(),bob=new Client();admin.login("admin");alice.login("alice");bob.login("bob");
             facts(admin,1,2,"wifi","air_conditioning","kitchen");facts(admin,3,4,"wifi","bathtub");facts(admin,4,2,"wifi");facts(admin,6,1,"wifi");facts(admin,7,1,"wifi");facts(admin,8,1,"wifi");
             sql("UPDATE dbo.Rooms SET guest_details=N'{\"maxGuests\":null,\"suggestedGuests\":2,\"bedCount\":1,\"bedType\":\"Double in illustration\",\"amenities\":[\"wifi\",\"balcony\"],\"evidenceNote\":\"Illustration, not verified\"}',guest_details_source='image' WHERE room_id=2; UPDATE dbo.Rooms SET hourly_package_2=250000,hourly_package_4=350000,hourly_package_8=550000 WHERE room_id=1");
@@ -216,7 +224,100 @@ public final class GuestRoomSearchHttpSqlServerIT {
             require("UNAVAILABLE".equals(child(child(late,"room"),"availability").get("reasonCode")),"Overdue occupied room sold into future");
             String count=value("SELECT COUNT(*) FROM dbo.Bookings");anonymous.get(future);anonymous.get(future);require(count.equals(value("SELECT COUNT(*) FROM dbo.Bookings")),"Search created a hold/booking");
             pass("receive-now uses server time; real cleanup and overdue occupancy block search without search creating reservations");
+            roomWatches(context.getBean(RoomAvailabilityWatches.class),anonymous,admin,alice,bob);
+            sandboxCallbacks(anonymous,admin,alice);
+            reminderAndDesk(context.getBean(BookingReminders.class),admin,alice,bob);
             System.out.println("Passed "+passed+" public room search groups.");
         }
+    }
+
+    private static void roomWatches(RoomAvailabilityWatches worker,Client anonymous,Client admin,Client alice,Client bob)throws Exception {
+        String url="/api/guest/room-watches";
+        var hourly=Map.of("billingUnit","Hour","checkinAt","2031-01-15T19:00+07:00","checkoutAt","2031-01-15T22:00+07:00",
+                "propertyId","42","room","7","guests","1","amenities","wifi");
+        int occupied=book(admin,7,"19:00","22:00");
+        status(anonymous.get(url),401);
+        var unauthenticated=alice.send("POST",url,hourly,false);status(unauthenticated,403);
+        var created=alice.write("POST",url,hourly);status(created,200);
+        int id=((Number)data(created).get("watchId")).intValue();
+        require(data(alice.write("POST",url,hourly)).get("watchId").equals(id),"Retry created a duplicate watch");
+        status(bob.write("POST",url+"/"+id+"/cancel",Map.of()),404);
+        require(bob.get(url).body().equals("[]"),"Another guest's watch was disclosed");
+        worker.checkDue();
+        require(value("SELECT state FROM dbo.RoomAvailabilityWatches WHERE watch_id="+id).equals("Watching"),"Unavailable room generated a notice");
+        sql("UPDATE dbo.Bookings SET status='Cancelled' WHERE booking_id="+occupied);
+        TIME.at("2031-01-15T12:13");
+        try(var executor=Executors.newVirtualThreadPerTaskExecutor()){
+            var a=executor.submit(worker::checkDue);var b=executor.submit(worker::checkDue);a.get();b.get();
+        }
+        require(alice.get(url).body().contains("Notified"),"Cancelled booking did not produce a notice");
+        require(value("SELECT COUNT(*) FROM dbo.RoomAvailabilityNotices WHERE watch_id="+id).equals("1"),"Worker produced a duplicate notice");
+        status(bob.write("POST",url+"/"+id+"/read",Map.of()),404);
+        status(alice.write("POST",url+"/"+id+"/read",Map.of()),200);
+        require(Boolean.TRUE.equals(data(alice.write("POST",url,hourly)).get("available")),"A newly available room should open the normal search flow");
+
+        var nightly=Map.of("billingUnit","Night","checkinDate","2031-01-15","checkoutDate","2031-01-16","room","8");
+        var overnight=alice.write("POST",url,nightly);status(overnight,200);
+        int nightId=((Number)data(overnight).get("watchId")).intValue();
+        status(alice.write("POST",url+"/"+nightId+"/cancel",Map.of()),200);
+        TIME.at("2031-01-15T17:01");worker.checkDue();
+        require(value("SELECT state FROM dbo.RoomAvailabilityWatches WHERE watch_id="+nightId).equals("Cancelled"),"Cancelled watch was advanced by the worker");
+        status(alice.write("POST",url,nightly),400);
+        pass("room watch preserves dates and ownership, suppresses duplicate notices and stops cancelled or expired schedules");
+    }
+
+    private static void sandboxCallbacks(Client anonymous,Client admin,Client alice)throws Exception {
+        int booking=book(admin,6,"18:00","19:00");
+        sql("UPDATE dbo.Bookings SET status='PendingPayment',booker_user_id=(SELECT user_id FROM dbo.Users WHERE username='alice'),hold_expires_at='2031-01-15T17:11' WHERE booking_id="+booking);
+        String basePath="/api/guest/bookings/"+booking;
+        Object total=data(alice.get(basePath+"/ledger")).get("total");
+        var request=alice.writeKey(basePath+"/vnpay",Map.of("expectedTotal",total),"fixture-vnpay-order-0001");
+        status(request,200);
+        String redirect=(String)data(request).get("url");
+        require(redirect.startsWith("https://sandbox.vnpayment.vn/paymentv2/vpcpay.html?"),"Wrong sandbox destination");
+        String raw=URI.create(redirect).getRawQuery();
+        String ref=Arrays.stream(raw.split("&")).filter(v->v.startsWith("vnp_TxnRef=")).findFirst().orElseThrow().split("=")[1];
+        var event=new HashMap<>(Map.of("vnp_TmnCode","FIXTURE1","vnp_TxnRef",ref,"vnp_TransactionNo","301",
+                "vnp_ResponseCode","00","vnp_TransactionStatus","00","vnp_Amount",Long.toString(((Number)total).longValue()*100)));
+        String ipn="/api/vnpay/ipn?";
+        status(anonymous.get("/api/vnpay/return?"+signed(event)),303);
+        require("PendingPayment".equals(value("SELECT status FROM dbo.Bookings WHERE booking_id="+booking)),"Browser return confirmed a booking");
+        require("97".equals(data(anonymous.get(ipn+VnpaySandbox.canonical(event))).get("RspCode")),"Unsigned notice accepted");
+        var wrongAmount=new HashMap<>(event);wrongAmount.put("vnp_Amount","100");
+        require("04".equals(data(anonymous.get(ipn+signed(wrongAmount))).get("RspCode")),"Mismatched amount accepted");
+        require("00".equals(data(anonymous.get(ipn+signed(event))).get("RspCode")),"Valid sandbox notice rejected");
+        require("02".equals(data(anonymous.get(ipn+signed(event))).get("RspCode")),"Repeated callback did not report prior receipt");
+        require("Confirmed".equals(value("SELECT status FROM dbo.Bookings WHERE booking_id="+booking)),"IPN did not confirm paid hold");
+        require("1".equals(value("SELECT COUNT(*) FROM dbo.PaymentEntries WHERE booking_id="+booking+" AND method='VnpaySandbox'")),"IPN created duplicate receipts");
+        pass("sandbox redirects to its own host and only a signed exact IPN confirms a booking once");
+    }
+
+    private static String signed(Map<String,String> fields) {
+        String payload=VnpaySandbox.canonical(fields);
+        return payload+"&vnp_SecureHash="+VnpaySandbox.sign(payload,"fixture-only-vnpay-key");
+    }
+
+    private static void reminderAndDesk(BookingReminders reminders,Client admin,Client alice,Client bob)throws Exception {
+        reminders.createDue();reminders.createDue();
+        require("1".equals(value("SELECT COUNT(*) FROM dbo.BookingReminders r JOIN dbo.Bookings b ON b.booking_id=r.booking_id WHERE r.kind='Arrival' AND b.scheduled_start_at='2031-01-15T18:00' AND b.booker_user_id=(SELECT user_id FROM dbo.Users WHERE username='alice')")),"Arrival notice omitted or duplicated");
+        require(alice.get("/api/guest/notices").body().contains("Nhắc nhận phòng"),"Reminder not visible to booker");
+        require(!bob.get("/api/guest/notices").body().contains("Nhắc nhận phòng"),"Reminder disclosed to another account");
+
+        status(admin.write("PUT","/api/desk/assignments",Map.of("username","alice","propertyId",42)),200);
+        status(admin.write("PUT","/api/desk/assignments",Map.of("username","bob","propertyId",43)),200);
+        alice.login("alice");bob.login("bob");
+        status(alice.get("/api/operations?propertyId=42"),200);
+        status(alice.get("/api/operations?propertyId=43"),403);
+        status(alice.get("/api/statistics/overview"),403);
+        status(alice.get("/api/desk/assignments"),403);
+        var handover=alice.writeKey("/api/desk/handover",Map.of("propertyId",42,"note","Kiểm tra phòng trước khi nhận ca."),"fixture-handover-0001");
+        status(handover,200);
+        int id=((Number)data(handover).get("handoverId")).intValue();
+        status(bob.get("/api/desk/handover?propertyId=42"),403);
+        status(bob.write("POST","/api/desk/handover/"+id+"/acknowledge",Map.of()),404);
+        status(alice.write("POST","/api/desk/handover/"+id+"/acknowledge",Map.of()),400);
+        status(admin.write("POST","/api/desk/handover/"+id+"/acknowledge",Map.of()),200);
+        require(alice.get("/api/desk/handover").body().contains("acknowledgedAt"),"Handover acknowledgement was lost");
+        pass("booker reminders and reception activities remain isolated by account and property");
     }
 }

@@ -33,11 +33,16 @@ function exploreWeekendLabel(days) {
 // NOTE FRONTEND: Dựng các dòng giá đêm, cuối tuần, giờ/gói hiện có; không tự suy ra giá còn thiếu.
 function renderExploreRates(room) {
     const night=document.getElementById('explore-night-price');night.replaceChildren();
-    if(room.nightlyPricing) {
+    if(room.nightlyPricing?.weekendPrice) {
         const days=room.nightlyPricing.weekendDays;
         night.append(exploreRate('Ngày thường',room.price,'/ đêm',days.join(',')==='6,7'?'Thứ Hai – thứ Sáu':'Các đêm còn lại','explore-rate-weekday'),
             exploreRate('Cuối tuần',room.nightlyPricing.weekendPrice,'/ đêm',exploreWeekendLabel(days),'explore-rate-weekend'));
     } else night.append(exploreRate('Giá qua đêm',room.price,'/ đêm','','explore-rate-weekday'));
+    for(const rate of room.nightlyPricing?.holidayRates||[]){
+        const date=value=>value.split('-').reverse().join('/');
+        const period=date(rate.startDate)+(rate.endDate===rate.startDate?'':' – '+date(rate.endDate));
+        night.append(exploreRate('Ngày lễ',rate.price,'/ đêm',period,'explore-rate-weekend'));
+    }
     const hour=document.getElementById('explore-hour-price'),extra=document.getElementById('explore-extra-hour'),rule=document.getElementById('explore-hour-rule');
     hour.replaceChildren();extra.hidden=true;rule.hidden=true;
     if(room.hourlyPackages) {
@@ -51,7 +56,7 @@ function renderExploreRates(room) {
 function exploreCardPricing(room) {
     const prices=textNode('div','','explore-card-pricing');
     const checked=room.estimatedRoomTotal!=null;
-    const night=room.nightlyPricing?Math.min(room.price,room.nightlyPricing.weekendPrice):room.price;
+    const night=Math.min(room.price,room.nightlyPricing?.weekendPrice??room.price,...(room.nightlyPricing?.holidayRates||[]).map(rate=>rate.price));
     const row=textNode('p','','explore-card-rate');
     row.append(textNode('span',checked?'Tạm tính cả kỳ':room.nightlyPricing?'Từ / đêm':'Qua đêm'),
         textNode('strong',exploreMoney(checked?room.estimatedRoomTotal:night)));
@@ -132,13 +137,9 @@ function renderExploreFacts(room) {
 // NOTE FRONTEND: Tải danh sách hoặc một phòng theo query room, kiểm tra ID và phân biệt trạng thái lỗi/chi tiết/danh sách.
 async function loadExplore() {
     const id=new URLSearchParams(window.location.search).get('room');
-    const listView = document.getElementById('explore-list-view');
-    const detailView = document.getElementById('explore-detail-view');
-    const detailLoading = document.getElementById('explore-detail-loading');
     document.getElementById('explore-error').hidden=true;
-    listView.hidden=!!id;
-    detailView.hidden=true;
-    detailLoading.hidden=!id;
+    document.getElementById('explore-list-view').hidden=!!id;
+    document.getElementById('explore-detail-view').hidden=true;
     try {
         if(id && (!/^[1-9][0-9]*$/.test(id)||!Number.isSafeInteger(Number(id)))) throw new Error('Mã phòng không hợp lệ.');
         const filters = typeof loadRoomSearchFilters === 'function' ? loadRoomSearchFilters() : undefined;
@@ -148,8 +149,7 @@ async function loadExplore() {
             document.getElementById('room-search-edit').append(document.getElementById('room-search-panel'));
             document.getElementById('room-search-filters').hidden=true;
             renderExploreDetail(data);
-            detailLoading.hidden=true;
-            detailView.hidden=false;
+            document.getElementById('explore-detail-view').hidden=false;
         }
         else {
             exploreRooms=expectList(data);
@@ -164,9 +164,7 @@ async function loadExplore() {
         }
         if(typeof initRoomSearch==='function')await initRoomSearch(id?data:null, filters);
     } catch(error) {
-        listView.hidden=true;
-        detailView.hidden=true;
-        detailLoading.hidden=true;
+        document.getElementById('explore-list-view').hidden=true;
         document.getElementById('explore-error-message').textContent=error.message||'Không tải được danh mục phòng.';
         document.getElementById('explore-error').hidden=false;
     }

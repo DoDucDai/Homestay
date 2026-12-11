@@ -23,6 +23,5 @@ public record AppUser(int userId, String username, String password, String fullN
     @Override public boolean isAccountNonExpired() { return true; }
     @Override public boolean isAccountNonLocked() { return true; }
     @Override public boolean isCredentialsNonExpired() { return true; }
-    // NOTE BACKEND: Chỉ bật đăng nhập với hai quyền đang hỗ trợ; tài khoản còn quyền cũ hoặc quyền lạ không được kích hoạt.
-    @Override public boolean isEnabled() { return Set.of("admin","customer").contains(role); }
+    @Override public boolean isEnabled() { return Set.of("admin","customer","receptionist").contains(role); }
 }

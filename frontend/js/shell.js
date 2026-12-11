@@ -78,7 +78,7 @@ function setShellMenu(open, restoreFocus = true) {
 function closeShellMenu() { if (shellMenuOpen) setShellMenu(false, false); }
 // NOTE FRONTEND: Dựng khung một lần theo tài khoản, nối điều hướng/cơ sở và sự kiện bàn phím/modal dùng chung.
 function initializeShell(user) {
-    if (!user || !['admin', 'customer'].includes(user.role)) return;
+    if (!user || !['admin', 'customer', 'receptionist'].includes(user.role)) return;
     const sidebar = document.getElementById('app-sidebar'), main = document.getElementById('main-content');
     if (!sidebar || !main) return;
     if (!shellInitialized) {
@@ -87,7 +87,8 @@ function initializeShell(user) {
         const logo = textNode('div','','logo');
         const logoMark=textNode('span','','sidebar-logo-mark');const brandImage=document.createElement('img');brandImage.src='../css/images/homestay-logo.svg';brandImage.alt='';brandImage.width=29;brandImage.height=29;logoMark.append(brandImage);
         logo.append(logoMark,textNode('span','Homestay','sidebar-logo-text'));
-        const subtitle = textNode('p', user.role==='admin'?'Quản lý lưu trú':'Không gian của bạn', 'sidebar-subtitle');
+        const desk=user.role==='receptionist';
+        const subtitle = textNode('p', user.role==='admin'?'Quản lý lưu trú':desk?'Lễ tân':'Không gian của bạn', 'sidebar-subtitle');
         const close = actionButton('Đóng menu', 'btn btn-ghost navigation-close', () => setShellMenu(false));
         close.replaceChildren(sidebarIcon('close'));
         close.id = 'navigation-close'; close.setAttribute('aria-label', 'Đóng menu điều hướng');
@@ -97,7 +98,8 @@ function initializeShell(user) {
         brandDetails.append(home,subtitle);brand.append(brandDetails,close);
         const list = document.createElement('ul'); list.className = 'sidebar-links';
         const currentPage = window.location.pathname.split('/').pop();
-        for (const [route, label] of (user.role === 'admin' ? adminNavigation : customerNavigation)) {
+        const navigation=desk?[['operations.html','Vận hành phòng'],['account.html','Thông tin tài khoản']]:user.role==='admin'?adminNavigation:customerNavigation;
+        for (const [route, label] of navigation) {
             const item = document.createElement('li'), link = document.createElement('a');
             link.href = route;
             const icon = document.createElementNS('http://www.w3.org/2000/svg','svg');
@@ -133,9 +135,10 @@ function initializeShell(user) {
             window.location.href=url.href;
         });
         property.append(propertySummary,propertyLabel,propertySelect,propertyCaption);
-        sidebar.replaceChildren(brand, property, textNode('p',user.role==='admin'?'KHU QUẢN TRỊ':'KHÁM PHÁ HOMESTAY','sidebar-section-label'), list, footer);
+        property.hidden=desk;
+        sidebar.replaceChildren(brand, property, textNode('p',user.role==='admin'?'KHU QUẢN TRỊ':desk?'LỄ TÂN':'KHÁM PHÁ HOMESTAY','sidebar-section-label'), list, footer);
         document.querySelectorAll('[data-property-label]').forEach(el=>{el.textContent=propertyCurrent.textContent;});
-        loadShellProperties(propertySelect,propertyCurrent,propertyCaption);
+        if(!desk)loadShellProperties(propertySelect,propertyCurrent,propertyCaption);
         const toggle = actionButton('Menu', 'btn btn-secondary navigation-toggle', () => setShellMenu(!shellMenuOpen));
         toggle.id = 'navigation-toggle'; toggle.setAttribute('aria-label', 'Mở menu');
         toggle.setAttribute('aria-controls', 'app-sidebar');

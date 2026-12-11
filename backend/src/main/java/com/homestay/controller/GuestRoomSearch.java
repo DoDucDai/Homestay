@@ -54,6 +54,40 @@ public final class GuestRoomSearch {
     public Map<String,Object> search(Map<String,String> params){return execute(params,null);}
     public Map<String,Object> availability(int roomId,Map<String,String> params){Input.id(roomId);return execute(params,roomId);}
 
+    static Map<String,String> watchFilters(Map<String,String> params, Clock observation) {
+        if ("Now".equals(params.get("startMode"))) {
+            throw ApiErrors.invalid("Chọn giờ nhận cụ thể để theo dõi phòng.");
+        }
+        var criteria = new Criteria(params, observation);
+        var filters = new LinkedHashMap<String,String>();
+        filters.put("billingUnit", criteria.unit);
+        filters.put("includeSuggestions", String.valueOf(criteria.suggestions));
+        if (criteria.property != null) filters.put("propertyId", criteria.property.toString());
+        if (criteria.guests != null) filters.put("guests", criteria.guests.toString());
+        if (!criteria.type.isEmpty()) filters.put("type", criteria.type);
+        if (!criteria.query.isEmpty()) filters.put("q", criteria.query);
+        if (!criteria.roomCode.isEmpty()) filters.put("roomCode", criteria.roomCode.toLowerCase(Locale.ROOT));
+        if (!criteria.amenities.isEmpty()) filters.put("amenities", String.join(",", new TreeSet<>(criteria.amenities)));
+        if (criteria.min != null) filters.put("minTotal", criteria.min.toString());
+        if (criteria.max != null) filters.put("maxTotal", criteria.max.toString());
+        if (criteria.hours == null) {
+            filters.put("checkinDate", criteria.nights.checkin().toString());
+            filters.put("checkoutDate", criteria.nights.checkout().toString());
+        } else {
+            filters.put("checkinAt", StayPolicy.iso(criteria.hours.start()));
+            filters.put("checkoutAt", StayPolicy.iso(criteria.hours.end()));
+        }
+        return filters;
+    }
+
+    boolean matchesWatch(Connection connection, Map<String,String> filters, Integer roomId, Clock observation) throws SQLException {
+        var params = new HashMap<>(filters);
+        params.put("limit", "1");
+        var result = execute(connection, params, roomId, observation, 0, false, true);
+        return roomId == null ? !((List<?>) result.get("rooms")).isEmpty()
+                : Boolean.TRUE.equals(((Map<?,?>) ((Map<?,?>) result.get("room")).get("availability")).get("available"));
+    }
+
     public Map<String,Object> alternatives(Map<String,String> params) {
         Clock observation = Clock.fixed(clock.instant(), RoomSchedule.ZONE);
         // Validate before opening a connection. Every candidate uses the same business clock and read rules.
@@ -138,6 +172,10 @@ public final class GuestRoomSearch {
     }
     @SuppressWarnings("unchecked")
     private Map<String,Object> execute(Connection connection,Map<String,String> params,Integer requestedRoom,Clock observation,int excludeBooking,boolean verifiedFirst) throws SQLException {
+        return execute(connection,params,requestedRoom,observation,excludeBooking,verifiedFirst,false);
+    }
+    @SuppressWarnings("unchecked")
+    private Map<String,Object> execute(Connection connection,Map<String,String> params,Integer requestedRoom,Clock observation,int excludeBooking,boolean verifiedFirst,boolean futureOnly) throws SQLException {
             Criteria criteria=new Criteria(params,observation);
             Integer roomId=requestedRoom==null?null:RoomCatalogMigration.resolveId(connection,requestedRoom);
             List<Map<String,Object>> candidates=new ArrayList<>();Map<Integer,StayPolicy.Policy> properties=new LinkedHashMap<>();
@@ -155,6 +193,7 @@ public final class GuestRoomSearch {
             // One availability query per property, rather than one query per room.
             for(var entry:properties.entrySet()) {
                 Period period=criteria.period(entry.getValue());
+                if(futureOnly && !period.start().isAfter(HourlyStay.now(observation)))continue;
                 try(var statement=connection.prepareStatement("SELECT r.room_id FROM dbo.Rooms r WHERE r.property_id=?"+(roomId==null?"":" AND r.room_id=?")+" AND r.status<>N'Bảo trì' AND NOT("+StayTiming.unavailable("r.room_id")+")")) {
                     statement.setInt(1,entry.getKey());int index=2;if(roomId!=null)statement.setInt(index++,roomId);StayTiming.bind(statement,index,excludeBooking,period.start(),period.end(),entry.getValue().buffer(),observation);
                     try(var rows=statement.executeQuery()){while(rows.next())available.add(rows.getInt(1));}

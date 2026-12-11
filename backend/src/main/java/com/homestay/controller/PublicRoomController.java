@@ -18,7 +18,7 @@ public class PublicRoomController {
     private static final String CARD_SELECT = """
             SELECT r.room_id, r.room_code, r.room_name, r.room_type, r.property_id,
                    p.property_name, p.address AS property_address, r.price, r.hourly_price,
-                   r.hourly_package_2, r.hourly_package_4, r.hourly_package_8, r.weekend_price, r.weekend_days,
+                   r.hourly_package_2, r.hourly_package_4, r.hourly_package_8, r.weekend_price, r.weekend_days, r.holiday_prices,
                    r.guest_details, r.guest_details_source, r.guest_details_revision, r.guest_details_verified_at_utc
             FROM dbo.Rooms r JOIN dbo.Properties p ON p.property_id = r.property_id
             """;

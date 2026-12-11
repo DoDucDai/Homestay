@@ -38,7 +38,7 @@ public final class ArrivalProfiles {
     @GetMapping
     public Map<String,Object> read(@AuthenticationPrincipal AppUser actor,@PathVariable int booking) {
         return transaction(c -> {
-            var stay=lock(c,booking,actor,true);
+            var stay=DeskAccess.lockStay(c,actor,booking);
             var result=one(c,"""
                 SELECT b.customer_id AS customerId,b.booker_user_id AS bookerId,b.room_id AS roomId,c.full_name AS customerName,
                   CONVERT(char(10),c.birth_date,23) AS customerBirthDate,
@@ -72,16 +72,20 @@ public final class ArrivalProfiles {
 
     @PostMapping
     public Map<String,Object> confirm(@AuthenticationPrincipal AppUser actor,@PathVariable int booking,@RequestBody Map<String,Object> body) {
-        fields(body,"customerId","guests","expectedRevision","verified","guestCountReason","birthDate");
-        int customer=Input.integer(body,"customerId",1,Integer.MAX_VALUE);
+        fields(body,"customerId","guests","expectedRevision","verified","guestCountReason","birthDate","fullName","documentType","documentNumber","phone");
+        boolean staff=DeskAccess.receptionist(actor);
+        Integer selected=staff&&body.get("customerId")==null?null:Input.integer(body,"customerId",1,Integer.MAX_VALUE);
         int guests=Input.integer(body,"guests",1,20);
         int revision=Input.integer(body,"expectedRevision",0,Integer.MAX_VALUE);
         var requestedBirth=CustomerController.birthDate(body,clock);
         if (!Boolean.TRUE.equals(body.get("verified"))) throw ApiErrors.invalid("Cần xác nhận đã đối chiếu hồ sơ người ở.");
         return transaction(c -> {
-            var stay=lock(c,booking,actor,true);
+            var stay=DeskAccess.lockStay(c,actor,booking);
             if (!"Confirmed".equals(stay.get("status")) || number(stay,"stay_revision")!=revision)
                 conflict("STAY_CHANGED","Đơn đã thay đổi. Tải lại trước khi xác nhận hồ sơ.");
+            if (staff && !java.util.Objects.equals(stay.get("customer_id"),selected))
+                throw new ApiProblem(403,"DESK_GUEST_CHANGE","Nhờ quản lý thay đổi hồ sơ người ở của đơn này.");
+            int customer=selected==null?BookingController.deskCustomer(c,body):selected;
             var profile=one(c,"SELECT birth_date FROM dbo.Customers WHERE customer_id=?",customer);
             if (profile==null)
                 throw ApiErrors.invalid("Không tìm thấy hồ sơ người ở.");

@@ -19,8 +19,8 @@ public final class RoomOperations {
         if(previous==null)update(c,"INSERT dbo.RoomHousekeeping(room_id,status,revision,updated_by,updated_at_utc) VALUES(?,?,1,?,?)",room,next,actor,utc(clock));else update(c,"UPDATE dbo.RoomHousekeeping SET status=?,revision=revision+1,updated_by=?,updated_at_utc=? WHERE room_id=?",next,actor,utc(clock),room);
         update(c,"INSERT dbo.RoomHousekeepingEvents(room_id,booking_id,actor_user_id,previous_status,next_status,reason,created_at_utc) VALUES(?,?,?,?,?,?,?)",room,booking,actor,before,next,reason,utc(clock));
     }
-    public Map<String,Object> change(AppUser actor,int room,Map<String,Object> body){admin(actor);Input.id(room);fields(body,"status","expectedRevision","reason");String state=Input.oneOf(Input.text(body,"status",12,true,null),Set.of("Ready","Dirty","Cleaning"),"Tình trạng vệ sinh"),reason=Input.text(body,"reason",500,true,null);int expected=Input.integer(body,"expectedRevision",0,Integer.MAX_VALUE);
-        return transaction(c->{RoomSchedule.lockRoom(c,room);var previous=one(c,"SELECT status,revision FROM dbo.RoomHousekeeping WHERE room_id=?",room);int revision=previous==null?0:number(previous,"revision");String before=previous==null?"Unknown":(String)previous.get("status");if(revision!=expected)conflict("ROOM_CHANGED","Phòng vừa được người khác cập nhật. Tải lại trước khi tiếp tục.");
+    public Map<String,Object> change(AppUser actor,int room,Map<String,Object> body){Input.id(room);fields(body,"status","expectedRevision","reason");String state=Input.oneOf(Input.text(body,"status",12,true,null),Set.of("Ready","Dirty","Cleaning"),"Tình trạng vệ sinh"),reason=Input.text(body,"reason",500,true,null);int expected=Input.integer(body,"expectedRevision",0,Integer.MAX_VALUE);
+        return transaction(c->{RoomSchedule.lockRoom(c,room);DeskAccess.scope(c,actor,number(one(c,"SELECT property_id FROM dbo.Rooms WHERE room_id=?",room),"property_id"));var previous=one(c,"SELECT status,revision FROM dbo.RoomHousekeeping WHERE room_id=?",room);int revision=previous==null?0:number(previous,"revision");String before=previous==null?"Unknown":(String)previous.get("status");if(revision!=expected)conflict("ROOM_CHANGED","Phòng vừa được người khác cập nhật. Tải lại trước khi tiếp tục.");
             if(one(c,"SELECT booking_id FROM dbo.Bookings WHERE room_id=? AND status='CheckedIn'",room)!=null)conflict("ROOM_OCCUPIED","Phòng đang có khách; chỉ xử lý dọn bàn giao sau khi trả phòng.");
             boolean allowed=switch(before){case "Unknown"->Set.of("Ready","Dirty").contains(state);case "Ready"->"Dirty".equals(state);case "Dirty"->"Cleaning".equals(state);case "Cleaning"->Set.of("Ready","Dirty").contains(state);default->false;};if(!allowed)conflict("HOUSEKEEPING_TRANSITION","Cần bắt đầu dọn trước khi xác nhận đã dọn và kiểm tra xong.");record(c,room,null,actor.userId(),state,reason,clock);return Map.of("success",true,"status",state,"revision",revision+1);
         });
@@ -29,7 +29,6 @@ public final class RoomOperations {
 
     public Map<String,Object> board(AppUser actor,Integer property,int offset,int bookingOffset,String status,
             LocalDate date,String view,String group,String search) {
-        admin(actor);
         if(property!=null) Input.id(property);
         if(offset<0 || bookingOffset<0) throw ApiErrors.invalid("Trang không hợp lệ.");
         Input.oneOf(view,Set.of("work","history"),"Danh sách");
@@ -37,6 +36,7 @@ public final class RoomOperations {
         if(status!=null && !status.isBlank()) Input.oneOf(status,STATUSES,"Trạng thái");
         if(search.length()>100) throw ApiErrors.invalid("Tìm theo mã đơn hoặc tên khách (tối đa 100 ký tự).");
         try (var c=DBConnection.getConnection()) {
+            property=DeskAccess.scope(c,actor,property);
             String scope=property==null?"":" AND r.property_id=?";
             var roomArgs=new ArrayList<Object>();
             if(property!=null) roomArgs.add(property);

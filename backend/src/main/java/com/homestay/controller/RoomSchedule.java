@@ -101,7 +101,7 @@ final class RoomSchedule {
     // NOTE BACKEND: Tạo câu SELECT tính trạng thái phòng từ booking; Bảo trì ưu tiên, sau đó Đang sử dụng, Đã đặt hoặc Trống.
     static String selectRooms() {
         return """
-            SELECT r.room_id,r.room_code,r.room_name,r.room_type,r.price,r.weekend_price,r.weekend_days,r.hourly_price,r.hourly_package_2,r.hourly_package_4,r.hourly_package_8,r.description,
+            SELECT r.room_id,r.room_code,r.room_name,r.room_type,r.price,r.weekend_price,r.weekend_days,r.holiday_prices,r.hourly_price,r.hourly_package_2,r.hourly_package_4,r.hourly_package_8,r.description,
                 r.property_id,p.property_name,p.address AS property_address,p.grace_minutes,p.cleaning_minutes,
                 checkout.room_ready_at, h.ready_after_at AS move_ready_after_at, t.observed_start AS observed_at,
                 COALESCE(h.status,'Unknown') AS housekeeping_status,

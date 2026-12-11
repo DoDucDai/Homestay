@@ -125,6 +125,8 @@ function openAddModal() {
     document.getElementById('modal-title').textContent = 'Thêm phòng mới';
     ['id','code','name','type','price','weekend-price','hourly-price','package-2','package-4','package-8','desc'].forEach(key => { document.getElementById('room-'+key).value = ''; });
     document.getElementById('room-weekend-days').value='6,7';
+    document.getElementById('room-holiday-rates').replaceChildren();
+    document.getElementById('room-holidays').open=false;
     roomPropertyOptions(selectedPropertyId() || 1);
     openModal('room-modal');
 }
@@ -141,11 +143,30 @@ function openEditModal(room) {
     document.getElementById('room-hourly-price').focus();
     for(const [hours,key] of [[2,'twoHours'],[4,'fourHours'],[8,'eightHours']])document.getElementById('room-package-'+hours).value=String(room.hourlyPackages?.[key] ?? '');
     document.getElementById('room-weekend-price').value=String(room.nightlyPricing?.weekendPrice ?? '');
-    const days=room.nightlyPricing?.weekendDays.join(',') || '6,7';
+    const days=room.nightlyPricing?.weekendDays?.join(',') || '6,7';
     const select=document.getElementById('room-weekend-days');
     select.replaceChildren(selectOption('6,7','Đêm thứ Bảy và Chủ nhật'),selectOption('5,6','Đêm thứ Sáu và thứ Bảy'));
     if(!['6,7','5,6'].includes(days))select.append(selectOption(days,weekendDaysLabel(room.nightlyPricing.weekendDays)));
     select.value=days;
+    const holidays=room.nightlyPricing?.holidayRates||[];
+    document.getElementById('room-holiday-rates').replaceChildren();
+    document.getElementById('room-holidays').open=holidays.length>0;
+    holidays.forEach(addHolidayRate);
+}
+function addHolidayRate(rate) {
+    const list=document.getElementById('room-holiday-rates');
+    if(list.children.length>=30){showAlert('Mỗi phòng có tối đa 30 khoảng giá ngày lễ.','error');return;}
+    const row=textNode('div','','form-grid');
+    for(const [key,label,type] of [['startDate','Từ ngày','date'],['endDate','Đến hết ngày','date'],['price','Giá mỗi đêm (VNĐ)','number']]){
+        const field=textNode('label',label,'form-group');
+        const input=document.createElement('input');
+        input.type=type;input.dataset.holidayField=key;input.value=rate?.[key]??'';
+        if(type==='number'){input.min='1';input.max='999999999999';input.step='1';}
+        field.append(input);row.append(field);
+    }
+    row.append(actionButton('Bỏ khoảng ngày','btn btn-secondary',()=>row.remove()));
+    list.append(row);
+    if(!rate)row.querySelector('input').focus();
 }
 // NOTE FRONTEND: Đóng form nếu không có thao tác lưu đang chạy; không cho cắt ngang yêu cầu ghi.
 function closeRoomModal() { if (!roomSaving) document.getElementById('room-modal').classList.remove('show'); }
@@ -189,7 +210,11 @@ async function saveRoom() {
         data.hourlyPackages=values.some(Boolean)?{twoHours:validMoney(values[0],'Gói 2 giờ',1),fourHours:validMoney(values[1],'Gói 4 giờ',1),eightHours:validMoney(values[2],'Gói 8 giờ',1)}:null;
         if(data.hourlyPackages)quoteHourly(data.hourlyPrice,data.hourlyPackages,2);
         data.nightlyPricing=get('weekend-price')?{weekendPrice:validMoney(get('weekend-price'),'Giá cuối tuần',1),weekendDays:get('weekend-days').split(',').map(Number)}:null;
-        if(data.nightlyPricing)quoteNightly(data.price,data.nightlyPricing,'2031-01-01','2031-01-08');
+        data.holidayRates=Array.from(document.getElementById('room-holiday-rates').children,row=>{
+            const [start,end,price]=row.querySelectorAll('input');
+            return {startDate:start.value,endDate:end.value,price:validMoney(price.value,'Giá ngày lễ',1)};
+        });
+        if(data.nightlyPricing||data.holidayRates.length)quoteNightly(data.price,{...data.nightlyPricing,holidayRates:data.holidayRates},'2031-01-01','2031-01-02');
     }catch(err){const error=document.getElementById('room-form-error');error.textContent=err.message;error.hidden=false;return;}
     try {
         roomSaving = true;

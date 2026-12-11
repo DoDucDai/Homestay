@@ -208,8 +208,10 @@ async function openMyBooking(id,{focusDetail=false,cancellationReview=false,afte
             guestHoldTimer=setTimeout(refresh,delay());
         }
         await Promise.all([ledgerView.load(),currentGuestChanges.load()]);
-        if(canCompleteDemoPayment(ledgerView.data,await checkLogin())&&epoch===guestDetailEpoch){
-            const checkout=textNode('a','Mở trang thanh toán demo','btn btn-secondary');
+        const customer=await checkLogin();
+        const sandbox=canPayVnpay(ledgerView.data,customer);
+        if((sandbox||canCompleteDemoPayment(ledgerView.data,customer))&&epoch===guestDetailEpoch){
+            const checkout=textNode('a',sandbox?'Thanh toán thử qua VNPay':'Mở trang thanh toán demo','btn btn-secondary');
             checkout.href=guestPaymentPage(id);
             actions.prepend(checkout);
         }
@@ -257,12 +259,77 @@ async function loadMyNotices(){
         root.replaceChildren(textNode('p',error.message),actionButton('Tải lại thông báo','btn btn-secondary',loadMyNotices));
     }
 }
+let roomWatchLoad=0;
+async function loadRoomWatches() {
+    const root=document.getElementById('room-watches-list');
+    if(!root)return;
+    const version=++roomWatchLoad;
+    const count=document.getElementById('room-watches-count');
+    const status=document.getElementById('room-watches-status');
+    const labels={Watching:'Đang theo dõi',Notified:'Đã có phòng phù hợp',Cancelled:'Đã hủy theo dõi',Expired:'Đã hết hạn'};
+    try {
+        const rows=expectList(await apiGet('/guest/room-watches'));
+        if(version!==roomWatchLoad)return;
+        const unread=rows.filter(watch=>watch.notifiedAt&&!watch.readAt).length;
+        count.hidden=!unread;
+        count.textContent=unread+' chưa đọc';
+        const items=rows.map(watch=>{
+            const item=textNode('div','','work-item');
+            const f=watch.filters;
+            const byHour=f.billingUnit==='Hour';
+            const dates=byHour?[f.checkinAt,f.checkoutAt].map(stayTimeLabel):
+                [f.checkinDate,f.checkoutDate].map(date=>date.split('-').reverse().join('/'));
+            item.append(textNode('strong',labels[watch.state]),textNode('p',
+                [byHour?'Theo giờ':'Qua đêm',dates.join(' → '),f.guests?f.guests+' khách':null,f.q||f.roomCode].filter(Boolean).join(' · ')));
+            if(watch.state==='Watching'){
+                const cancel=actionButton('Hủy theo dõi','btn btn-secondary',async()=>{
+                    cancel.disabled=true;
+                    try {
+                        await apiPost('/guest/room-watches/'+watch.watchId+'/cancel',{});
+                        status.textContent='Đã hủy theo dõi.';
+                        await loadRoomWatches();
+                    } catch(error) { status.textContent=error.message;cancel.disabled=false; }
+                });
+                item.append(cancel);
+            } else if(watch.state==='Notified'){
+                const link=textNode('a','Xem phòng trống','btn btn-secondary');
+                link.href='reserve.html?'+new URLSearchParams({...f,search:'1'});
+                if(!watch.readAt)link.addEventListener('click',async event=>{
+                    if(event.ctrlKey||event.metaKey||event.shiftKey||event.altKey)return;
+                    event.preventDefault();
+                    try { await apiPost('/guest/room-watches/'+watch.watchId+'/read',{}); }
+                    catch { /* The search link is usable even if marking the notice fails. */ }
+                    window.location.href=link.href;
+                });
+                item.append(link);
+            }
+            return item;
+        });
+        // A background refresh should preserve focus on the currently displayed actions.
+        const next=JSON.stringify(rows);
+        if(root.dataset.results!==next){
+            root.dataset.results=next;
+            root.replaceChildren(...(items.length?items:[textNode('p','Bạn chưa theo dõi lịch nào.')]));
+        }
+    } catch(error) {
+        if(version!==roomWatchLoad)return;
+        count.hidden=true;
+        status.textContent=error.message;
+        delete root.dataset.results;
+        root.replaceChildren(actionButton('Thử tải lại','btn btn-secondary',()=>{
+            status.textContent='';return loadRoomWatches();
+        }));
+    }
+}
 if(!guestPaymentView){
     document.getElementById('guest-booking-filter').addEventListener('submit',event=>{
         event.preventDefault();loadMyBookings();
     });
     document.getElementById('guest-booking-more').addEventListener('click',()=>loadMyBookings(true));
-    loadMyBookings();loadMyNotices();
+    loadMyBookings();loadMyNotices();loadRoomWatches();
+    const watchPanel=document.getElementById('room-watches');
+    if(watchPanel&&location.hash==='#room-watches')watchPanel.open=true;
+    setInterval(()=>{if(document.visibilityState!=='hidden')loadRoomWatches();},30_000);
     const requestedBooking=Number(new URLSearchParams(location.search).get('booking'));
     if(Number.isSafeInteger(requestedBooking)&&requestedBooking>0)openMyBooking(requestedBooking);
     document.addEventListener('booking-updated',event=>{openMyBooking(event.detail.booking);loadMyBookings();loadMyNotices();});

@@ -9,7 +9,7 @@ let bookingBoardFingerprint='',roomBoardFingerprint='';
 
 function applyOperationsFilters(){
     const next=new URLSearchParams();
-    const propertyId=selectedPropertyId();
+    const propertyId=currentUser?.role==='receptionist'?null:selectedPropertyId();
     if(propertyId)next.set('propertyId',propertyId);
     for(const [id,name] of [['operations-booking-status','status'],
         ['operations-date','date'],['operations-search','q']]){
@@ -81,6 +81,13 @@ function operationsBooking(booking){
 
     const actions=textNode('div','','work-actions');
     const paymentPath='payments.html?booking='+b.bookingId;
+    if(currentUser?.role==='receptionist'){
+        if(b.status==='Confirmed'&&!b.arrivalOverdue)actions.append(actionButton('Chuẩn bị nhận phòng','btn btn-primary',()=>showFrontDesk(b)));
+        if(b.status==='CheckedIn')actions.append(actionButton('Trả phòng','btn btn-primary',()=>showDeskCheckout(b)));
+        if(b.status==='CheckedIn'||b.status==='CheckedOut')actions.append(actionButton('Xem hồ sơ người ở','btn btn-secondary',()=>showFrontDesk(b)));
+        item.append(actions);
+        return item;
+    }
     if(b.status==='CheckedIn')actions.append(operationsLink('Trả phòng','checkout.html?bookingId='+b.bookingId,'btn btn-primary'));
     if(b.status==='Confirmed'&&!b.arrivalOverdue)actions.append(actionButton('Chuẩn bị nhận phòng','btn btn-primary',()=>showFrontDesk(b)));
     if(b.status==='CheckedIn'||b.status==='CheckedOut')actions.append(actionButton('Xem hồ sơ người ở','btn btn-secondary',()=>showFrontDesk(b)));
@@ -100,6 +107,7 @@ function operationsRoom(room,status){
     const chip=textNode('span',housekeepingLabels[housekeeping],'work-chip');
     chip.dataset.housekeeping=housekeeping;header.append(identity,chip);item.append(header);
     if(room.cleaningUntil)item.append(textNode('p','Mốc dọn đến '+stayTimeLabel(room.cleaningUntil),'operations-item-note'));
+    if(currentUser?.role==='receptionist'&&room.inventoryStatus!=='Bảo trì')item.append(actionButton('Đặt phòng tại quầy','btn btn-secondary',()=>showDeskBooking(room)));
     if(room.occupiedBooking){
         item.append(textNode('p','Có khách đang ở · BK'+room.occupiedBooking,'operations-item-note'));
         return item;
@@ -200,7 +208,9 @@ for(const [id,delta,rooms] of [['operations-prev',-1,true],['operations-next',1,
     });
 }
 (async()=>{
-    if((await checkLogin())?.role!=='admin')return;
+    const user=await checkLogin();
+    if(!['admin','receptionist'].includes(user?.role))return;
+    if(typeof initDeskWorkspace==='function')void initDeskWorkspace(user);
     const query=new URLSearchParams(location.search);
     const requestedSearch=query.get('q');
     if(requestedSearch)operationsEl('operations-search').value=requestedSearch.slice(0,100);
@@ -223,6 +233,6 @@ for(const [id,delta,rooms] of [['operations-prev',-1,true],['operations-next',1,
     const target=Number(query.get('arrival'));
     if(Number.isSafeInteger(target)&&target>0)await showFrontDesk({bookingId:target},{openCancellation:query.get('action')==='cancel'});
     const changeTarget=Number(query.get('changes'));
-    if(Number.isSafeInteger(changeTarget)&&changeTarget>0)showOperationsChanges({bookingId:changeTarget});
+    if(user.role==='admin'&&Number.isSafeInteger(changeTarget)&&changeTarget>0)showOperationsChanges({bookingId:changeTarget});
 })();
 document.addEventListener('booking-updated',()=>loadOperations());

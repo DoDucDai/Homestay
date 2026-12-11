@@ -44,6 +44,10 @@ public class BookingController {
 
     // NOTE BACKEND: Khóa phòng trước rồi khóa booking; kiểm tra trạng thái, bảo trì, người đang ở và hóa đơn để các thao tác đồng thời giữ cùng thứ tự khóa.
     private int lockBookingRoom(Connection conn, int bookingId, String expectedStatus, boolean requireUsable) throws SQLException {
+        return lockBookingRoom(conn,bookingId,expectedStatus,requireUsable,null);
+    }
+
+    private int lockBookingRoom(Connection conn, int bookingId, String expectedStatus, boolean requireUsable, AppUser desk) throws SQLException {
         int roomId;
         try (PreparedStatement stmt = conn.prepareStatement("SELECT room_id FROM Bookings WHERE booking_id = ?")) {
             stmt.setInt(1, bookingId);
@@ -53,6 +57,7 @@ public class BookingController {
             }
         }
         RoomSchedule.LockedRoom room = RoomSchedule.lockRoom(conn, roomId);
+        DeskAccess.room(conn,desk,roomId);
         if (requireUsable && "Bảo trì".equals(room.status())) {
             throw new RoomSchedule.Conflict("Phòng đang bảo trì, không thể nhận hoặc trả phòng!");
         }
@@ -318,19 +323,19 @@ public class BookingController {
     // Kiểm tra khách/phòng và trùng lịch trong giao dịch; lưu giá tại lúc đặt và trả bookingId mới.
     @PostMapping("/bookings")
     public Map<String, Object> createBooking(@RequestBody Map<String, Object> body) {
+        return createBooking(body,null);
+    }
+
+    Map<String,Object> createBooking(Map<String,Object> body, AppUser desk) {
         return ApiErrors.guard(() -> {
             String unit=Input.oneOf(Input.text(body,"billingUnit",5,false,"Night"),Set.of("Night","Hour"),"Cách tính tiền");
-            if("Hour".equals(unit)) return createHourly(body);
+            if("Hour".equals(unit)) return createHourly(body,desk);
 
-            int customerId = Input.integer(body,"customerId",1,Integer.MAX_VALUE);
+            Integer existingCustomer=desk==null?Input.integer(body,"customerId",1,Integer.MAX_VALUE):null;
             int roomId = Input.integer(body,"roomId",1,Integer.MAX_VALUE);
             String checkinDate = Input.text(body,"checkinDate",10,true,null);
             String checkoutDate = Input.text(body,"checkoutDate",10,true,null);
             String note = Input.text(body,"note",500,false,"");
-
-            if (customerId <= 0 || roomId <= 0 || checkinDate.isEmpty() || checkoutDate.isEmpty()) {
-                return ApiErrors.bad("Vui lòng chọn khách hàng, phòng và ngày nhận/trả phòng!");
-            }
 
             final RoomSchedule.Range range;
             try {
@@ -341,15 +346,17 @@ public class BookingController {
 
             return inTransaction(conn -> {
                 RoomSchedule.LockedRoom room = RoomSchedule.lockRoom(conn, roomId);
+                DeskAccess.room(conn,desk,roomId);
                 Integer booker=BookingOwnership.requestedBooker(conn,body);
                 StayPolicy.Policy policy=StayPolicy.capture(conn,roomId);
                 StayTiming.requireAvailable(conn,roomId,range.checkin().atTime(policy.checkin()),range.checkout().atTime(policy.checkout()),policy.buffer(),0,clock);
                 BigDecimal capturedPrice = BookingInvoiceSnapshot.money(room.price());
                 Map<String,Object> nightly;
-                try(var st=conn.prepareStatement("SELECT weekend_price,weekend_days FROM Rooms WHERE room_id=?")) {
+                try(var st=conn.prepareStatement("SELECT weekend_price,weekend_days,holiday_prices FROM Rooms WHERE room_id=?")) {
                     st.setInt(1,roomId);try(var rs=st.executeQuery()){rs.next();nightly=NightlyPricing.room(rs);}
                 }
                 checkDeskPrice(body,NightlyPricing.quote(capturedPrice,nightly,range.checkin(),range.checkout()).total());
+                int customerId=desk==null?existingCustomer:deskCustomer(conn,body);
                 try (PreparedStatement stmt = conn.prepareStatement("SELECT customer_id FROM Customers WHERE customer_id=?")) {
                     stmt.setInt(1, customerId);
                     try (ResultSet rs = stmt.executeQuery()) {
@@ -397,13 +404,14 @@ public class BookingController {
     }
 
     // NOTE BACKEND: Tạo booking giờ với thời điểm Việt Nam, khóa phòng và kiểm tra chồng lịch; giữ đơn giá/gói tại lúc đặt để tính hóa đơn sau.
-    private Map<String,Object> createHourly(Map<String,Object> body) {
-        int customerId=Input.integer(body,"customerId",1,Integer.MAX_VALUE);
+    private Map<String,Object> createHourly(Map<String,Object> body, AppUser desk) {
+        Integer existingCustomer=desk==null?Input.integer(body,"customerId",1,Integer.MAX_VALUE):null;
         int roomId=Input.integer(body,"roomId",1,Integer.MAX_VALUE);
         String note=Input.text(body,"note",500,false,"");
         String mode=Input.oneOf(Input.text(body,"startMode",9,false,"Scheduled"),Set.of("Scheduled","Now"),"Giờ nhận phòng");
         return inTransaction(conn -> {
             RoomSchedule.lockRoom(conn,roomId);
+            DeskAccess.room(conn,desk,roomId);
             var start=HourlyStay.now(clock);
             var range="Now".equals(mode)?new HourlyStay.Range(start,start.plusMinutes(Input.integer(body,"durationMinutes",1,10080))):
                 HourlyStay.range(Input.text(body,"checkinAt",40,true,null),Input.text(body,"checkoutAt",40,true,null),clock);
@@ -424,6 +432,7 @@ public class BookingController {
                 }
             }
             StayTiming.requireAvailable(conn,roomId,range.start(),range.end(),policy.buffer(),0,clock);
+            int customerId=desk==null?existingCustomer:deskCustomer(conn,body);
             try(var stmt=conn.prepareStatement("SELECT customer_id FROM Customers WHERE customer_id=?")) {
                 stmt.setInt(1,customerId);try(var rs=stmt.executeQuery()){if(!rs.next())throw ApiErrors.notFound("Khách hàng không tồn tại!");}
             }
@@ -451,35 +460,49 @@ public class BookingController {
         },"Không thể đặt phòng theo giờ. Hãy tải lại lịch phòng!");
     }
 
+    static int deskCustomer(Connection connection, Map<String,Object> body) throws SQLException {
+        String name=Input.text(body,"fullName",100,true,null);
+        String type=Input.oneOf(Input.text(body,"documentType",12,true,null),Set.of("CCCD","PASSPORT"),"Loại giấy tờ");
+        String document=Input.text(body,"documentNumber",20,true,null);
+        Input.document(type,document);
+        String phone=Input.phone(Input.text(body,"phone",15,true,null));
+        var old=BookingWork.one(connection,"SELECT customer_id,document_type,phone FROM dbo.Customers WITH (UPDLOCK,HOLDLOCK) WHERE cccd=?",document);
+        if(old==null)return BookingWork.insert(connection,"INSERT dbo.Customers(full_name,document_type,cccd,phone) VALUES(?,?,?,?)",name,type,document,phone);
+        if(!type.equals(old.get("document_type"))||!phone.equals(old.get("phone"))) {
+            throw new ApiProblem(409,"CUSTOMER_REVIEW","Hồ sơ giấy tờ và số điện thoại chưa khớp. Nhờ quản lý kiểm tra lại.");
+        }
+        return BookingWork.number(old,"customer_id");
+    }
+
     // PUT /api/checkin/{bookingId}
     // NOTE API: PUT /api/checkin/{bookingId} nhận phòng cho lượt đặt Confirmed.
     // Chỉ cho nhận trong thời gian đã đặt, phòng sử dụng được và chưa có hóa đơn; đổi sang CheckedIn.
     @PutMapping("/checkin/{bookingId}")
     public Map<String,Object> checkInEndpoint(@PathVariable int bookingId,@RequestBody(required=false) Map<String,Object> body,@AuthenticationPrincipal AppUser actor) {
         int revision=Input.integer(body,"expectedRevision",0,Integer.MAX_VALUE);
-        return checkIn(bookingId,actor.userId(),revision);
+        return checkIn(bookingId,actor,revision);
     }
     public Map<String,Object> checkInHttp(int bookingId,AppUser actor) {
-        return checkIn(bookingId,actor==null?null:actor.userId(),null);
+        return checkIn(bookingId,actor,null);
     }
     public Map<String,Object> checkIn(int bookingId) { return checkIn(bookingId,null,null); }
-    private Map<String, Object> checkIn(int bookingId,Integer actor,Integer revision) {
+    private Map<String, Object> checkIn(int bookingId,AppUser actor,Integer revision) {
         return ApiErrors.guard(() -> {
             Input.id(bookingId);
             return inTransaction(conn -> {
-                int roomId = lockBookingRoom(conn, bookingId, "Confirmed");
+                int roomId = lockBookingRoom(conn, bookingId, "Confirmed",true,actor);
                 var observed=java.time.Clock.fixed(clock.instant(),RoomSchedule.ZONE);
                 if(!StayTiming.arrivalWindow(conn,bookingId).allows(HourlyStay.now(observed)))
                     throw new RoomSchedule.Conflict("Chỉ nhận phòng trong thời gian dự kiến. Đến muộn không tự dời giờ trả!");
                 if(BookingWork.one(conn,"SELECT booking_id FROM dbo.GuestBookingReservations WHERE booking_id=?",bookingId)!=null){
                     var funds=ledger.summary(conn,bookingId);
                     if(BookingWork.amount(funds,"balanceDue").signum()>0)throw new ApiProblem(409,"BALANCE_DUE","Đặt phòng trả trước chưa thu đủ tiền sau các thay đổi.");
-                    if(!ledger.simulatorEnabled&&Boolean.TRUE.equals(funds.get("simulated")))throw new ApiProblem(409,"SIMULATION_ONLY","Đơn giả lập chỉ xử lý trong môi trường giả lập.");
+                    ledger.requirePaymentEnvironment(funds);
                 }
                 if(revision!=null && BookingWork.number(BookingWork.one(conn,"SELECT stay_revision FROM dbo.Bookings WHERE booking_id=?",bookingId),"stay_revision")!=revision)
                     throw new RoomSchedule.Conflict("Đơn vừa thay đổi. Kiểm tra lại hồ sơ trước khi giao phòng.");
                 ArrivalProfiles.requireVerified(conn,bookingId);
-                StayTiming.checkin(conn,bookingId,roomId,actor,observed);
+                StayTiming.checkin(conn,bookingId,roomId,actor==null?null:actor.userId(),observed);
                 transitionBooking(conn, bookingId, "Confirmed", "CheckedIn");
                 RoomSchedule.refresh(conn, roomId, clock);
 
@@ -608,13 +631,18 @@ public class BookingController {
 
     // NOTE API: GET /api/checkout/preview/{bookingId} lấy hóa đơn tạm tính cho lượt CheckedIn.
     // Tính tiền phòng và các dịch vụ theo giá đã lưu; thao tác này chưa ghi nhận thanh toán.
-    @SuppressWarnings("unchecked")
     @GetMapping("/checkout/preview/{bookingId}")
-    public Map<String, Object> previewCheckout(@PathVariable int bookingId) {
+    public Map<String,Object> previewCheckoutHttp(@PathVariable int bookingId,@AuthenticationPrincipal AppUser actor) {
+        return previewCheckout(bookingId,actor);
+    }
+    public Map<String,Object> previewCheckout(int bookingId) { return previewCheckout(bookingId,null); }
+
+    @SuppressWarnings("unchecked")
+    private Map<String,Object> previewCheckout(int bookingId,AppUser actor) {
         return ApiErrors.guard(() -> {
             Input.id(bookingId);
             return inTransaction(conn -> {
-                lockBookingRoom(conn, bookingId, "CheckedIn");
+                lockBookingRoom(conn, bookingId, "CheckedIn",true,actor);
                 Map<String, Object> preview = BookingInvoiceSnapshot.build(conn, bookingId,clock);
                 preview.put("ledger",ledger.summary(conn,bookingId));
                 var guestRequests = new HashMap<Integer,Integer>();
@@ -641,16 +669,16 @@ public class BookingController {
     // Trả paymentId và invoice; nếu có lỗi thì hoàn tác toàn bộ để tránh ghi nhận thanh toán dở dang.
     @PostMapping("/checkout/{bookingId}")
     public Map<String,Object> checkOutHttp(@PathVariable int bookingId,@RequestBody(required=false) Map<String,Object> body,@AuthenticationPrincipal AppUser actor) {
-        return checkOut(bookingId,body,actor==null?null:actor.userId());
+        return checkOut(bookingId,body,actor);
     }
     public Map<String,Object> checkOut(int bookingId,Map<String,Object> body) { return checkOut(bookingId,body,null); }
-    private Map<String, Object> checkOut(int bookingId,Map<String,Object> body,Integer actor) {
+    private Map<String, Object> checkOut(int bookingId,Map<String,Object> body,AppUser actor) {
         return ApiErrors.guard(() -> {
             Input.id(bookingId);
             Input.oneOf(Input.text(body==null?Map.of():body,"paymentMethod",50,false,"Tiền mặt"),
                     Set.of("Tiền mặt","Chuyển khoản","Thẻ ngân hàng"),"Phương thức thanh toán");
             return inTransaction(conn -> {
-                int roomId = lockBookingRoom(conn, bookingId, "CheckedIn");
+                int roomId = lockBookingRoom(conn, bookingId, "CheckedIn",true,actor);
                 var checkoutClock=java.time.Clock.fixed(clock.instant(),RoomSchedule.ZONE);
                 Map<String, Object> invoice = BookingInvoiceSnapshot.build(conn, bookingId,checkoutClock);
                 if(((Number)invoice.get("pendingServiceRequests")).intValue()>0)throw new ApiProblem(409,"SERVICE_REQUESTS_OPEN","Còn yêu cầu dịch vụ chưa xử lý. Hoàn thành, từ chối hoặc hủy có lý do trước khi trả phòng.");
@@ -663,12 +691,13 @@ public class BookingController {
                         throw new ApiProblem(409,"QUOTE_CHANGED","Tiền hoặc lịch ở vừa thay đổi. Hãy tải lại báo giá để xác nhận!");
                 }
                 ledger.requireSettled(conn,bookingId,invoice);
-                StayTiming.checkout(conn,bookingId,actor,checkoutClock);
+                Integer staff=actor==null?null:actor.userId();
+                StayTiming.checkout(conn,bookingId,staff,checkoutClock);
                 invoice=BookingInvoiceSnapshot.build(conn,bookingId,checkoutClock);
                 ledger.requireSettled(conn,bookingId,invoice);
                 int paymentId = BookingInvoiceSnapshot.store(conn, invoice, "Đối soát sổ thu",java.time.LocalDateTime.now(checkoutClock));
                 transitionBooking(conn, bookingId, "CheckedIn", "CheckedOut");
-                RoomOperations.record(conn,roomId,bookingId,actor,"Dirty","Khách trả phòng; cần dọn và kiểm tra trước khi bàn giao.",checkoutClock);
+                RoomOperations.record(conn,roomId,bookingId,staff,"Dirty","Khách trả phòng; cần dọn và kiểm tra trước khi bàn giao.",checkoutClock);
                 BookingNotices.add(conn,bookingId,"Đã trả phòng và phát hành bảng kê lưu trú. Bạn có thể xem/in lại chứng từ.",checkoutClock);
                 RoomSchedule.refresh(conn, roomId, clock);
                 return Map.of("success", true, "message", "Đã trả phòng và lưu bảng kê sau đối soát!",

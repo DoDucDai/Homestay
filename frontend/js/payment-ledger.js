@@ -1,5 +1,5 @@
 /* The server computes totals. Stable operation keys survive uncertain responses and reloads. */
-const paymentLabels={Cash:'Tiền mặt',ManualTransfer:'Chuyển khoản thủ công',Simulator:'Giả lập',Pending:'Chờ xử lý',Succeeded:'Đã ghi nhận',Cancelled:'Đã hủy',Failed:'Không thành công',Review:'Cần đối soát',Receipt:'Phiếu thu',Refund:'Phiếu hoàn',Deposit:'Thu một phần / cọc',Balance:'Thu số còn lại'};
+const paymentLabels={Cash:'Tiền mặt',ManualTransfer:'Chuyển khoản thủ công',Simulator:'Giả lập',VnpaySandbox:'VNPay Sandbox',Pending:'Chờ xử lý',Succeeded:'Đã ghi nhận',Cancelled:'Đã hủy',Failed:'Không thành công',Review:'Cần đối soát',Receipt:'Phiếu thu',Refund:'Phiếu hoàn',Deposit:'Thu một phần / cọc',Balance:'Thu số còn lại'};
 class PaymentLedgerView {
     constructor(root,booking,operations=false){this.root=root;this.booking=booking;this.operations=operations;this.path=(operations?'/bookings/':'/guest/bookings/')+booking;this.busy=false;this.epoch=0;this.storage='homestay-payment-attempt-'+booking+'-'+operations;try{this.attempt=JSON.parse(sessionStorage.getItem(this.storage));}catch{} }
     persist(){try{if(this.attempt)sessionStorage.setItem(this.storage,JSON.stringify(this.attempt));else sessionStorage.removeItem(this.storage);}catch{} }
@@ -8,6 +8,8 @@ class PaymentLedgerView {
     field(form,label,name,type='text',options){const wrap=textNode('label',label),input=document.createElement(options?'select':'input');input.name=name;input.id='payment-'+this.booking+'-'+name+'-'+this.epoch;if(options)for(const [value,title] of options)input.append(selectOption(value,title));else input.type=type;wrap.append(input);form.append(wrap);return input;}
     render(){
         const d=this.data;this.root.replaceChildren(textNode('h2','Sổ thanh toán'));
+        const sandbox=d.vnpaySandbox||d.intents.some(intent=>intent.method==='VnpaySandbox');
+        if(sandbox)this.root.append(textNode('p','Đơn sử dụng VNPay Sandbox. Số liệu trong đơn là giao dịch thử.','work-notice'));
         if(d.simulated||d.simulatorEnabled)this.root.append(textNode('p','Môi trường giả lập. Các giao dịch ghi “Giả lập” không phải tiền thật.','work-notice'));
         if(d.noShow){
             const info=textNode('section','','work-item');
@@ -20,7 +22,7 @@ class PaymentLedgerView {
         const totals=document.createElement('dl');totals.className='work-totals';for(const [label,key] of [['Tổng hiện tại','total'],['Đã thu','received'],['Đã hoàn','refunded'],['Còn phải thu','balanceDue'],['Cần hoàn / đối soát','credit']]){const pair=document.createElement('div');pair.append(textNode('dt',label),textNode('dd',formatMoney(d[key])));totals.append(pair);}this.root.append(totals);
         this.message=textNode('p','','work-status');this.message.setAttribute('role','status');this.message.setAttribute('aria-live','polite');this.root.append(this.message);
         if(this.attempt){this.root.append(textNode('p','Có yêu cầu trước chưa nhận được kết quả. Kiểm tra lại cùng mã để tránh tạo trùng.','work-notice'),actionButton('Kiểm tra yêu cầu trước','btn btn-primary',()=>this.submitAttempt()));}
-        else if(d.balanceDue>0&&['PendingPayment','Confirmed','CheckedIn'].includes(d.bookingStatus)){
+        else if(!sandbox&&d.balanceDue>0&&['PendingPayment','Confirmed','CheckedIn'].includes(d.bookingStatus)){
             const form=document.createElement('form');form.className='work-form';
             const methods=this.operations?[['Cash',paymentLabels.Cash],['ManualTransfer',paymentLabels.ManualTransfer]]:[['ManualTransfer',paymentLabels.ManualTransfer]];if(d.simulatorEnabled)methods.push(['Simulator',paymentLabels.Simulator]);
             const method=this.field(form,'Phương thức','method','text',methods);
@@ -34,7 +36,7 @@ class PaymentLedgerView {
         if(!d.intents.length)intents.append(textNode('p','Chưa có yêu cầu thanh toán.'));
         for(const intent of d.intents){const item=textNode('article','','work-item');item.append(textNode('h3',formatMoney(intent.amount)+' — '+paymentLabels[intent.method]),textNode('span',paymentLabels[intent.status]||intent.status,'work-chip'));
             if(intent.status==='Pending'){
-                if(this.operations&&intent.method!=='Simulator'){
+                if(this.operations&&!['Simulator','VnpaySandbox'].includes(intent.method)){
                     const details=document.createElement('details');details.append(textNode('summary','Ghi nhận thực thu'));const form=document.createElement('form');form.className='work-form';
                     const reference=this.field(form,'Mã giao dịch ngân hàng / biên nhận','reference');reference.maxLength=100;reference.required=intent.method==='ManualTransfer';
                     const reason=this.field(form,'Nội dung xác nhận','reason');reason.required=true;reason.maxLength=500;
@@ -50,12 +52,12 @@ class PaymentLedgerView {
             const form=document.createElement('form');form.className='work-form';const reason=this.field(form,'Kết luận đối soát','reconcileReason');reason.required=true;reason.maxLength=500;const button=textNode('button','Hoàn tất đối soát','btn btn-secondary');button.type='submit';form.append(button,textNode('p','Đơn đã hết hạn hoặc hủy không được xác nhận lại. Khoản dư phải được hoàn trước.'));form.addEventListener('submit',e=>{e.preventDefault();this.run(()=>apiPost(this.path+'/reconcile',{reason:reason.value}));});this.root.append(form);
         }
         const refundSection=textNode('section','');refundSection.append(textNode('h3','Hoàn tiền'));
-        if(d.credit>0&&!d.refunds?.some(r=>r.status==='Pending')){
+        if(!sandbox&&d.credit>0&&!d.refunds?.some(r=>r.status==='Pending')){
             const form=document.createElement('form');form.className='work-form';const reason=this.field(form,'Nội dung yêu cầu hoàn','refundReason');reason.required=true;reason.maxLength=500;
             const button=textNode('button','Yêu cầu hoàn số dư '+formatMoney(d.credit),'btn btn-secondary');button.type='submit';form.append(button);let key=crypto.randomUUID();form.addEventListener('submit',e=>{e.preventDefault();this.run(()=>apiPost(this.path+'/refunds',{reason:reason.value},key));});refundSection.append(form);
         }
         for(const refund of d.refunds||[]){const item=textNode('article','','work-item');item.append(textNode('h3',formatMoney(refund.amount)),textNode('p',({Pending:'Đang chờ hoàn — chưa hoàn tiền',Refunded:'Đã hoàn tiền',Rejected:'Yêu cầu chưa được chấp thuận'})[refund.status]),textNode('p',refund.reason));if(refund.resolutionNote)item.append(textNode('p',refund.resolutionNote));
-            if(this.operations&&refund.status==='Pending'){
+            if(this.operations&&!sandbox&&refund.status==='Pending'){
                 const form=document.createElement('form');form.className='work-form';const state=this.field(form,'Kết quả xử lý','refundStatus','text',[['Refunded','Xác nhận đã thực hiện hoàn'],['Rejected','Từ chối để kiểm tra lại']]);
                 const method=this.field(form,'Phương thức hoàn','refundMethod','text',d.simulated?[['Simulator','Hoàn giả lập']]:[['ManualTransfer','Chuyển khoản'],['Cash','Tiền mặt']]);const ref=this.field(form,'Mã giao dịch hoàn (bắt buộc nếu chuyển khoản)','refundReference');ref.maxLength=100;const note=this.field(form,'Lý do / nội dung xác nhận','refundNote');note.required=true;note.maxLength=500;const button=textNode('button','Lưu kết quả hoàn tiền','btn btn-primary');button.type='submit';form.append(button);form.addEventListener('submit',e=>{e.preventDefault();this.run(()=>apiPost(this.path+'/refunds/'+refund.refundId+'/resolve',{status:state.value,method:method.value,externalReference:ref.value,reason:note.value}));});item.append(form);
             }refundSection.append(item);

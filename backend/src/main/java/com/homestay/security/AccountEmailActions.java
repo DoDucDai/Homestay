@@ -117,7 +117,7 @@ public class AccountEmailActions {
         AccountStore.limit("reset-ip:"+ip,20,900);AccountStore.limit("reset-email:"+email,5,900);
         final String target=email;
         Integer userId=AccountStore.transaction(connection->{
-            try(var statement=connection.prepareStatement("SELECT MIN(user_id) FROM Users WHERE LOWER(LTRIM(RTRIM(email)))=? AND role IN('admin','customer') AND email_verified_at IS NOT NULL AND password_scheme=? HAVING COUNT(*)=1")) {
+            try(var statement=connection.prepareStatement("SELECT MIN(user_id) FROM Users WHERE LOWER(LTRIM(RTRIM(email)))=? AND role IN('admin','customer','receptionist') AND email_verified_at IS NOT NULL AND password_scheme=? HAVING COUNT(*)=1")) {
                 statement.setString(1,target);statement.setString(2,PasswordHashing.SCHEME);
                 try(var rows=statement.executeQuery()) { return rows.next()?rows.getInt(1):null; }
             }
@@ -150,7 +150,7 @@ public class AccountEmailActions {
             try(var statement=connection.prepareStatement("SELECT user_id FROM Users WITH(UPDLOCK,HOLDLOCK) WHERE user_id=?")) {
                 statement.setInt(1,userId);try(var rows=statement.executeQuery()) { if(!rows.next())return false; }
             }
-            try(var statement=connection.prepareStatement("SELECT c.secret_hash FROM AccountChallenges c WITH(UPDLOCK,HOLDLOCK) JOIN Users u ON c.user_id=u.user_id WHERE c.challenge_id=? AND c.purpose='RESET' AND c.used_at IS NULL AND c.delivery_status='SENT' AND c.expires_at>SYSUTCDATETIME() AND c.email_version=u.email_version AND c.auth_version=u.auth_version AND c.email=LOWER(LTRIM(RTRIM(u.email))) AND u.role IN('admin','customer') AND u.email_verified_at IS NOT NULL")) {
+            try(var statement=connection.prepareStatement("SELECT c.secret_hash FROM AccountChallenges c WITH(UPDLOCK,HOLDLOCK) JOIN Users u ON c.user_id=u.user_id WHERE c.challenge_id=? AND c.purpose='RESET' AND c.used_at IS NULL AND c.delivery_status='SENT' AND c.expires_at>SYSUTCDATETIME() AND c.email_version=u.email_version AND c.auth_version=u.auth_version AND c.email=LOWER(LTRIM(RTRIM(u.email))) AND u.role IN('admin','customer','receptionist') AND u.email_verified_at IS NOT NULL")) {
                 statement.setString(1,parts[0]);try(var rows=statement.executeQuery()) { if(!rows.next() || !same(rows.getString(1),digest("RESET",parts[0],parts[1])))return false; }
             }
             try(var statement=connection.prepareStatement("UPDATE Users SET password=?,password_scheme=?,auth_version=auth_version+1 WHERE user_id=?; UPDATE AccountChallenges SET used_at=SYSUTCDATETIME() WHERE user_id=? AND used_at IS NULL")) {

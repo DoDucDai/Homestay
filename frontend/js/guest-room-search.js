@@ -51,6 +51,7 @@ function roomSearchChanged(){
     if(typeof invalidateGuestQuote==='function')invalidateGuestQuote();
     roomSearchState.version++;roomSearchState.busy=false;
     showRoomAlternativeControls(null);
+    showRoomWatch(false);
     if(new URLSearchParams(window.location.search).get('from')==='alternative'){
         const current=new URL(window.location.href);
         current.searchParams.delete('from');window.history.replaceState(null,'',current);
@@ -60,6 +61,46 @@ function roomSearchChanged(){
     if(roomSearchState.detail){document.getElementById('explore-detail-availability').textContent='Lựa chọn đã đổi. Áp dụng lịch để cập nhật giá và tình trạng phòng.';renderReservationEstimate();}
     searchMode();showRoomSearchChoice();searchControls();
     if(typeof exploreServicePicker!=='undefined'&&exploreServicePicker)exploreServicePicker.render();
+}
+function showRoomWatch(visible) {
+    const panel=searchEl('watch');
+    if(!panel)return;
+    panel.hidden=!visible;
+    searchEl('watch-submit').disabled=false;
+    searchEl('watch-link').hidden=true;
+    searchEl('watch-status').textContent='';
+}
+async function createRoomWatch() {
+    const button=searchEl('watch-submit'),status=searchEl('watch-status');
+    if(searchEl('watch').hidden||button.disabled||!roomSearchState.params)return;
+    const version=roomSearchState.version;
+    const filters=new URLSearchParams(roomSearchState.params);
+    filters.delete('offset');filters.delete('limit');filters.delete('sort');
+    if(roomSearchState.detail)filters.set('room',String(roomSearchState.detail.roomId));
+    const current=new URL(window.location.href);
+    current.searchParams.set('watch','1');
+    window.history.replaceState(null,'',current);
+    button.disabled=true;
+    status.textContent='Đang lưu lịch theo dõi…';
+    try {
+        if(!await checkLogin()){
+            if(version===roomSearchState.version)goToLogin();
+            return;
+        }
+        if(version!==roomSearchState.version)return;
+        const result=await apiPost('/guest/room-watches',Object.fromEntries(filters));
+        if(version!==roomSearchState.version)return;
+        if(result.available){
+            await submitRoomSearch(0,true);
+            return;
+        }
+        status.textContent='Đã lưu lịch theo dõi.';
+        searchEl('watch-link').hidden=false;
+    } catch(error) {
+        if(version!==roomSearchState.version)return;
+        status.textContent=error.status===401?'Đăng nhập để lưu lịch theo dõi.':error.message;
+        button.disabled=false;
+    }
 }
 function roomSearchParams(offset=0){
     const params=new URLSearchParams(),mode=searchEl('mode').value;
@@ -99,12 +140,7 @@ function roomSearchLink(room){
 function roomSearchCount(count){
     if(roomSearchState.busy)return '';
     if(roomSearchState.dirty)return 'Cần kiểm tra lại theo lựa chọn mới';
-    if (!roomSearchState.active || !roomSearchState.result) return count+' phòng trong danh mục';
-    const {offset, totalMatches} = roomSearchState.result;
-    if (!count) return `0 / ${totalMatches} phòng phù hợp lịch`;
-    const first = offset + 1;
-    const range = count === 1 ? first : `${first}–${offset + count}`;
-    return `${range} / ${totalMatches} phòng phù hợp lịch`;
+    return roomSearchState.active&&roomSearchState.result?count+' / '+roomSearchState.result.totalMatches+' phòng phù hợp lịch':count+' phòng trong danh mục';
 }
 function roomSearchEmpty(){
     if(roomSearchState.dirty)return 'Lựa chọn đã thay đổi. Bấm Tìm phòng để xem kết quả mới.';
@@ -184,13 +220,15 @@ async function submitRoomSearch(offset=0, moveFocus=false){
     try{params=roomSearchParams(offset);}catch(error){roomSearchChanged();searchEl('status').textContent=error.message;return;}
     const version=++roomSearchState.version;
     showRoomAlternativeControls(null);
+    showRoomWatch(false);
     roomSearchState.busy=true;roomSearchState.active=true;roomSearchState.dirty=true;roomSearchState.params=params.toString();
     if(!roomSearchState.detail){exploreRooms=[];renderExploreRooms();}
     else{document.getElementById('explore-detail-availability').textContent='Đang kiểm tra lịch…';renderReservationEstimate();}
     searchEl('status').textContent='Đang kiểm tra lịch, số khách và giá tạm tính…';searchControls();
     const path=roomSearchState.detail?'/api/public/rooms/'+roomSearchState.detail.roomId+'/availability':'/api/public/rooms/search';
     try{
-        const source=new URLSearchParams(window.location.search).get('from');
+        const saved=new URLSearchParams(window.location.search);
+        const source=saved.get('from');
         const requestParams=new URLSearchParams(params);
         if(source==='alternative'&&!alternativeVisitRecorded&&roomSearchState.detail){
             requestParams.set('from',source);alternativeVisitRecorded=true;
@@ -212,20 +250,21 @@ async function submitRoomSearch(offset=0, moveFocus=false){
                 searchEl('edit').querySelector('summary')?.focus();
             }
         }else{
-            exploreRooms=expectList(result.rooms);
-            if (!Number.isInteger(result.totalMatches) || result.totalMatches < 0 || !Number.isInteger(result.offset) || result.offset < 0) {
-                throw Error('Số lượng hoặc vị trí kết quả chưa hợp lệ.');
-            }
+            exploreRooms=expectList(result.rooms);if(!Number.isInteger(result.totalMatches)||result.totalMatches<0)throw Error('Số lượng kết quả chưa hợp lệ.');
             roomSearchState.result=result;renderExploreRooms();
             searchEl('status').textContent='Đã kiểm tra lúc '+stayTimeLabel(result.checkedAt)+'. Giá tạm tính chưa gồm dịch vụ, kết quả chưa giữ chỗ.';
         }
         const query=new URLSearchParams(params);if(roomSearchState.detail)query.set('room',String(roomSearchState.detail.roomId));
         if(source==='alternative')query.set('from',source);
+        const empty=roomSearchState.detail?result.room.availability.reasonCode==='UNAVAILABLE':result.totalMatches===0;
+        const canWatch=empty&&params.get('startMode')!=='Now';
+        const resumeWatch=canWatch&&saved.get('watch')==='1';
+        if(resumeWatch)query.set('watch','1');
         query.set('search','1');window.history.replaceState(null,'',roomPickerPage()+'?'+query.toString());
-        const back=document.getElementById('explore-back-link');query.delete('room');query.delete('from');back.href=roomPickerPage()+'?'+query.toString();
+        const back=document.getElementById('explore-back-link');query.delete('room');query.delete('from');query.delete('watch');back.href=roomPickerPage()+'?'+query.toString();
         back.textContent='← Kết quả tìm phòng';
         showRoomAlternativeControls(params);
-        const empty=roomSearchState.detail?result.room.availability.reasonCode==='UNAVAILABLE':result.totalMatches===0;
+        showRoomWatch(canWatch);
         if(empty&&searchEl('alternatives')){
             if(roomSearchState.detail)searchEl('edit').open=true;
             void loadRoomAlternatives(params);
@@ -236,6 +275,7 @@ async function submitRoomSearch(offset=0, moveFocus=false){
             results.focus?.({preventScroll:true});
             results.scrollIntoView?.({block:'start'});
         }
+        if(resumeWatch)searchEl('watch-submit')?.focus();
     }catch(error){
         if(version!==roomSearchState.version)return;
         roomSearchState.busy=false;
@@ -260,7 +300,7 @@ async function initRoomSearch(detail, filters){
     searchEl('start').value=start;searchEl('end').value=new Date(Date.parse(start+'+07:00')+540*60000).toISOString().slice(0,16);
     searchEl('duration').value='120';searchEl('suggestions').checked=true;
     const saved=new URLSearchParams(window.location.search);
-    if(roomPickerPage()==='reserve.html'&&!saved.has('guests'))searchEl('guests').value='2';
+    if(roomPickerPage()==='reserve.html'&&!saved.has('guests')&&!saved.has('search'))searchEl('guests').value='2';
     if(detail && !saved.has('search'))searchEl('edit').open=true;
     for(const [key,id] of [['billingUnit','mode'],['checkinDate','checkin-date'],['checkoutDate','checkout-date'],['guests','guests'],['durationMinutes','duration'],['amenities','amenity'],['minTotal','min'],['maxTotal','max']])if(saved.has(key))searchEl(id).value=saved.get(key);
     updateCheckoutMinimum();
@@ -274,7 +314,7 @@ async function initRoomSearch(detail, filters){
     for(const [key,id] of [['propertyId','explore-property'],['type','explore-type'],['q','explore-search'],['sort','explore-sort']])if(saved.has(key))document.getElementById(id).value=saved.get(key);
     if(saved.has('roomCode')&&!saved.has('q'))document.getElementById('explore-search').value=saved.get('roomCode');
     roomSearchState.preparing=Boolean(detail);
-    const initialVersion=roomSearchState.version;bindRoomSearch(detail);searchMode();showRoomSearchChoice();
+    const initialVersion=roomSearchState.version;bindRoomSearch(detail);searchMode();showRoomSearchChoice();searchControls();
     if(roomPickerPage()==='reserve.html'){
         initReservationCalendar(searchEl('calendar'),{
             checkin:searchEl('checkin-date'),checkout:searchEl('checkout-date'),mode:searchEl('mode'),now:searchEl('now'),
@@ -282,8 +322,6 @@ async function initRoomSearch(detail, filters){
             onChange(){updateCheckoutMinimum();roomSearchChanged();}
         });
     }
-    searchEl('form').inert = false;
-    searchControls();
     const filterData = await (filters || loadRoomSearchFilters());
     if (filterData) {
         const [options,properties] = filterData;
@@ -312,6 +350,7 @@ function bindRoomSearch(detail){
     searchEl('prev').addEventListener('click',()=>submitRoomSearch(Math.max(0,roomSearchState.result.offset-24),true));
     searchEl('next').addEventListener('click',()=>submitRoomSearch(roomSearchState.result.offset+24,true));
     searchEl('alternative-load')?.addEventListener('click',()=>loadRoomAlternatives(roomSearchState.params));
+    searchEl('watch-submit')?.addEventListener('click',createRoomWatch);
     searchEl('alternative-expand')?.addEventListener('click',()=>loadRoomAlternatives(roomSearchState.params,true));
     searchEl('alternative-edit')?.addEventListener('click',()=>{
         if(detail)searchEl('edit').open=true;

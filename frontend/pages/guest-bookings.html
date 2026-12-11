@@ -29,6 +29,11 @@
             <summary>Thông báo đặt phòng <span id="guest-notices-count" hidden></span></summary>
             <div id="guest-notices" aria-live="polite">Đang tải thông báo…</div>
         </details>
+        <details class="guest-notices-panel" id="room-watches">
+            <summary>Theo dõi phòng trống <span id="room-watches-count" hidden></span></summary>
+            <div id="room-watches-list">Đang tải lịch theo dõi…</div>
+            <p id="room-watches-status" role="status"></p>
+        </details>
         <div class="guest-booking-columns">
             <section class="guest-booking-list-panel" aria-labelledby="guest-booking-list-title">
                 <h2 id="guest-booking-list-title">Danh sách đặt phòng</h2>
@@ -86,6 +91,7 @@
                 <h2 id="guest-payment-summary-title">Thông tin đặt phòng</h2>
                 <dl id="guest-payment-details"></dl>
                 <div class="guest-payment-actions">
+                    <button id="guest-payment-vnpay" type="button" class="btn btn-primary" hidden>Thanh toán thử qua VNPay</button>
                     <a id="guest-payment-booking" class="btn btn-primary" href="guest-bookings.html">Xem chi tiết đặt phòng</a>
                     <a id="guest-payment-receipt" href="guest-bookings.html" hidden>Xem phiếu thu giả lập</a>
                 </div>

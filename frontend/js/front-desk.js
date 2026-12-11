@@ -5,6 +5,7 @@ function deskLink(label, href) {
 }
 
 async function showFrontDesk(booking,{openCancellation=false}={}) {
+    const receptionist=currentUser?.role==='receptionist';
     const root = document.getElementById('operations-desk');
     const panel = document.createElement('div');
     root.hidden = false;
@@ -26,8 +27,8 @@ async function showFrontDesk(booking,{openCancellation=false}={}) {
         panel.append(textNode('p','Hồ sơ người ở: '+verifiedLabel),
             textNode('p','Phòng: '+housekeepingLabels[data.housekeeping]+' · Còn phải thu: '+formatMoney(data.balance)
                 +(data.prepaid?' (trả trước)':' (đơn tại quầy)')),
-            textNode('p','Lịch nhận: '+stayTimeLabel(data.scheduledStart)+' · Lịch trả: '+stayTimeLabel(data.scheduledEnd)),
-            deskLink('Kiểm tra sổ tiền','payments.html?booking='+booking.bookingId));
+            textNode('p','Lịch nhận: '+stayTimeLabel(data.scheduledStart)+' · Lịch trả: '+stayTimeLabel(data.scheduledEnd)));
+        if(!receptionist)panel.append(deskLink('Kiểm tra sổ tiền','payments.html?booking='+booking.bookingId));
         if(verification?.birthDate)panel.append(textNode('p','Ngày sinh đã đối chiếu '+formatDate(verification.birthDate)));
         if (data.status!=='Confirmed') return;
         if (data.housekeeping!=='Ready') panel.append(deskLink('Kiểm tra tình trạng dọn phòng','#operations-rooms'));
@@ -72,9 +73,16 @@ async function showFrontDesk(booking,{openCancellation=false}={}) {
             }catch(error){if(request===version){lookupStatus.textContent=error.message;more.hidden=false;}}
             finally{if(request===version)more.disabled=false;}
         }
-        search.addEventListener('input',()=>lookup());
-        more.addEventListener('click',()=>lookup(true));
-        form.append(deskLink('Tạo hồ sơ khách mới','customers.html?arrival='+booking.bookingId));
+        let identity;
+        if (receptionist) {
+            search.parentElement.hidden=true;more.hidden=true;select.disabled=true;
+            label.hidden=!data.customerId;
+            if(!data.customerId)identity=deskGuestFields(form);
+        } else {
+            search.addEventListener('input',()=>lookup());
+            more.addEventListener('click',()=>lookup(true));
+            form.append(deskLink('Tạo hồ sơ khách mới','customers.html?arrival='+booking.bookingId));
+        }
         const birth=workField(form,'Ngày sinh người ở','birthDate','date',data.customerBirthDate||'');
         birth.min='1900-01-01';birth.max=vietnamToday();
         let birthRequest=0;
@@ -106,12 +114,12 @@ async function showFrontDesk(booking,{openCancellation=false}={}) {
         form.addEventListener('submit',async e=>{
             e.preventDefault(); save.disabled=true;
             try {
-                await apiPost(path+'/arrival',{customerId:Number(select.value),guests:Number(guests.value),expectedRevision:data.revision,verified:verified.checked,birthDate:birth.value,...(reason.required?{guestCountReason:reason.value}:{})});
+                await apiPost(path+'/arrival',{...(identity?identity():{customerId:Number(select.value)}),guests:Number(guests.value),expectedRevision:data.revision,verified:verified.checked,birthDate:birth.value,...(reason.required?{guestCountReason:reason.value}:{})});
                 await loadOperations(); await showFrontDesk(booking);
             } catch(error){message.textContent=error.message; save.disabled=false;}
         });
         panel.append(form);
-        await lookup();
+        if(!receptionist)await lookup();
         if(!panel.isConnected)return;
         if (!early && !late && data.verified && data.housekeeping==='Ready' && (!data.prepaid || data.balance===0)) {
             panel.append(actionButton('Nhận phòng ngay','btn btn-primary',async()=>{
@@ -120,7 +128,7 @@ async function showFrontDesk(booking,{openCancellation=false}={}) {
                 catch(error){message.textContent=error.message;}
             }));
         }
-        if (!data.bookerId) await deskCancellation(panel,path,data,openCancellation);
+        if (!receptionist&&!data.bookerId) await deskCancellation(panel,path,data,openCancellation);
     } catch(error){message.textContent=error.message;}
 }
 

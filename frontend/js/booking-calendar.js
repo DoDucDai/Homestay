@@ -324,9 +324,14 @@ function renderCalendarRoom() {
     ]){
         const item=textNode('div');item.append(textNode('dt',key),textNode('dd',value));info.append(item);
     }
-    if(nightly){
+    if(nightly?.weekendPrice){
         const item=textNode('div');
         item.append(textNode('dt','Giá cuối tuần'),textNode('dd',formatMoney(nightly.weekendPrice)+'/đêm'));
+        info.append(item);
+    }
+    if(nightly?.holidayRates?.length){
+        const item=textNode('div');
+        item.append(textNode('dt','Giá ngày lễ'),textNode('dd',nightly.holidayRates.length+' khoảng ngày được cài đặt'));
         info.append(item);
     }
     content.replaceChildren(info);

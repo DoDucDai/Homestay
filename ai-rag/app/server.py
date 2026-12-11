@@ -381,6 +381,7 @@ def public_chat(body, lookup, now=None):
     checked = {'rooms': rooms, 'checkedAt': matched.get('checkedAt')}
     if rooms:
         return {**result, **checked, 'answer': 'Đây là các phòng phù hợp theo lịch đã kiểm tra. Giá tạm tính cả kỳ chưa gồm dịch vụ và chưa giữ chỗ.'}
+    checked['canWatch'] = criteria.get('startMode') != 'Now'
     try:
         fallback = lookup('/public/rooms/alternatives?' + query)
         if not isinstance(fallback, dict) or fallback.get('success') is not True or not isinstance(fallback.get('alternatives'), list):

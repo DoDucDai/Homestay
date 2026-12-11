@@ -1,6 +1,6 @@
 /* Shared by the dedicated assistant page and the floating quick chat. */
 window.HomestayChat = {
- bookingHref({roomId, filters = {}, alternative = false, checkin, checkout} = {}) {
+ bookingHref({roomId, filters = {}, alternative = false, watch = false, checkin, checkout} = {}) {
   const query = new URLSearchParams();
   const unit = filters.billingUnit || (checkin || checkout ? 'Night' : '');
   const allowed = ['guests', 'minTotal', 'maxTotal', 'propertyId', 'includeSuggestions', 'type', 'q', 'roomCode', 'amenities'];
@@ -21,6 +21,7 @@ window.HomestayChat = {
    if (start && end && start < end) query.set('search', '1');
   }
   if (alternative) query.set('from', 'alternative');
+  if (watch && query.has('search')) query.set('watch', '1');
   return 'reserve.html' + (query.size ? '?' + query : '');
  },
  mount(host, {compact = false, onChange = () => {}, onBusy = () => {}, onDatesChange = () => {}} = {}) {
@@ -237,6 +238,11 @@ window.HomestayChat = {
     if (data.needsFilters) dateControl.open = true;
     for (const room of data.rooms || []) addRoom(row, room, data.filters || filters);
     for (const option of data.alternatives || []) addRoom(row, option.room, option.filters, true);
+    if (data.canWatch) {
+     const watch = el('a', 'Báo tôi khi có phòng', 'ai-response-link');
+     watch.href = HomestayChat.bookingHref({filters: data.filters || filters, watch: true});
+     row.append(watch);
+    }
     addActions(row, data.links, data.filters || filters);
     messages.push({role: 'assistant', text: data.answer, sources: data.sources || [], links: data.links || []});
     onChange(snapshot());

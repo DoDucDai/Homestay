@@ -108,7 +108,12 @@
           <div class="form-group"><label for="room-weekend-price">Giá đêm cuối tuần (VNĐ)</label><input type="number" id="room-weekend-price" min="1" max="999999999999" step="1" placeholder="450000"></div>
           <div class="form-group"><label for="room-weekend-days">Các đêm tính giá cuối tuần</label><select id="room-weekend-days"><option value="6,7">Đêm thứ Bảy và Chủ nhật</option><option value="5,6">Đêm thứ Sáu và thứ Bảy</option></select></div>
         </div>
-        <p class="rooms-note">Giá đêm tính theo ngày bắt đầu từng đêm, không tính ngày trả phòng. Bỏ trống giá cuối tuần để áp dụng cùng một giá cho mọi đêm.</p>
+        <p class="rooms-note">Giá đêm tính theo ngày bắt đầu từng đêm. Giá ngày lễ được ưu tiên, tiếp theo là giá cuối tuần và giá ngày thường.</p>
+        <details id="room-holidays">
+            <summary>Giá ngày lễ</summary>
+            <div id="room-holiday-rates"></div>
+            <button type="button" class="btn btn-secondary" onclick="addHolidayRate()">Thêm khoảng ngày</button>
+        </details>
         <div class="form-grid">
           <div class="form-group"><label for="room-package-2">Gói 2 giờ (VNĐ)</label><input type="number" id="room-package-2" min="1" max="999999999999" step="1" placeholder="250000"></div>
           <div class="form-group"><label for="room-package-4">Gói 4 giờ (VNĐ)</label><input type="number" id="room-package-4" min="1" max="999999999999" step="1" placeholder="350000"></div>

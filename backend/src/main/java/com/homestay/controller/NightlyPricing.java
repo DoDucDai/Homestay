@@ -13,7 +13,9 @@ import java.util.*;
 // NOTE BACKEND: Tính tiền theo đêm với giá ngày thường/cuối tuần; mỗi đêm thuộc ngày bắt đầu đêm đó, không tính ngày trả.
 final class NightlyPricing {
     private static final ObjectMapper JSON=new ObjectMapper();
-    record Quote(long nights,long weekdayNights,long weekendNights,BigDecimal weekdayPrice,BigDecimal weekendPrice,BigDecimal total) {}
+    record HolidayCharge(LocalDate start,LocalDate end,long nights,BigDecimal price) {}
+    record Quote(long nights,long weekdayNights,long weekendNights,BigDecimal weekdayPrice,BigDecimal weekendPrice,
+                 List<HolidayCharge> holidays,BigDecimal total) {}
     // NOTE BACKEND: Nhận cấu hình từ JSON, kiểm tra đúng hai trường weekendPrice và weekendDays; null nghĩa là không có giá cuối tuần.
     static Map<String,Object> input(Object value) {
         if(value==null)return null;
@@ -37,8 +39,10 @@ final class NightlyPricing {
     // NOTE BACKEND: Đọc giá cuối tuần và danh sách ngày áp dụng từ SQL; cấu hình database sai sẽ được báo lỗi.
     static Map<String,Object> room(ResultSet rs) throws SQLException {
         BigDecimal rate=rs.getBigDecimal("weekend_price");
-        if(rate==null)return null;
-        try{return validate(rate,Arrays.stream(rs.getString("weekend_days").split(",")).map(Integer::valueOf).toList());}
+        try{
+            var weekend=rate==null?null:validate(rate,Arrays.stream(rs.getString("weekend_days").split(",")).map(Integer::valueOf).toList());
+            return combine(weekend,HolidayPricing.decode(rs.getString("holiday_prices")));
+        }
         catch(RuntimeException e){throw new SQLException("Invalid weekend pricing configuration",e);}
     }
     // NOTE BACKEND: Ghép danh sách ngày thành chuỗi ngăn bằng dấu phẩy để lưu vào cột weekend_days.
@@ -53,22 +57,49 @@ final class NightlyPricing {
     // NOTE BACKEND: Khôi phục và kiểm tra cấu hình giá đêm từ bản lưu của booking.
     static Map<String,Object> decode(String snapshot) throws SQLException {
         if(snapshot==null)return null;
-        try{Map<String,Object> value=JSON.readValue(snapshot,new TypeReference<Map<String,Object>>(){});return validate(value.get("weekendPrice"),value.get("weekendDays"));}
+        try{
+            Map<String,Object> value=JSON.readValue(snapshot,new TypeReference<Map<String,Object>>(){});
+            return combine(validate(value.get("weekendPrice"),value.get("weekendDays")),HolidayPricing.rates(value.get("holidayRates")));
+        }
         catch(Exception e){throw new SQLException("Invalid captured nightly prices",e);}
     }
-    // NOTE BACKEND: Đếm tổng số đêm và số đêm cuối tuần theo tuần đầy đủ/phần dư, rồi cộng tiền hai nhóm bằng BigDecimal.
+    private static Map<String,Object> combine(Map<String,Object> weekend,List<HolidayPricing.Rate> holidays) {
+        if(holidays.isEmpty())return weekend;
+        var prices=new LinkedHashMap<String,Object>();
+        if(weekend!=null)prices.putAll(weekend);
+        prices.put("holidayRates",holidays.stream().map(HolidayPricing.Rate::fields).toList());
+        return prices;
+    }
+
     static Quote quote(BigDecimal base,Map<String,Object> config,LocalDate start,LocalDate end) throws SQLException {
         long nights=ChronoUnit.DAYS.between(start,end);
         if(nights<=0)throw new ApiProblem(400,"INVALID_DATES","Ngày trả phải sau ngày nhận.");
         base=BookingInvoiceSnapshot.money(base);
-        BigDecimal weekend=base;long count=0;
-        if(config!=null) {
-            config=validate(config.get("weekendPrice"),config.get("weekendDays"));
-            weekend=BigDecimal.valueOf((Long)config.get("weekendPrice"));
-            List<?> days=(List<?>)config.get("weekendDays");
-            count=(nights/7)*days.size();
-            for(int i=0;i<nights%7;i++)if(days.contains(start.plusDays(i).getDayOfWeek().getValue()))count++;
+        var weekendConfig=config==null?null:validate(config.get("weekendPrice"),config.get("weekendDays"));
+        List<?> days=weekendConfig==null?List.of():(List<?>)weekendConfig.get("weekendDays");
+        BigDecimal weekend=weekendConfig==null?base:BigDecimal.valueOf((Long)weekendConfig.get("weekendPrice"));
+        long weekendNights=countDays(start,nights,days), holidayNights=0;
+        BigDecimal holidayTotal=BigDecimal.ZERO;
+        List<HolidayCharge> charges=new ArrayList<>();
+        for(var rate:HolidayPricing.rates(config==null?null:config.get("holidayRates"))) {
+            LocalDate first=start.isAfter(rate.start())?start:rate.start();
+            LocalDate after=rate.end().isBefore(end)?rate.end().plusDays(1):end;
+            long count=ChronoUnit.DAYS.between(first,after);
+            if(count<=0)continue;
+            weekendNights-=countDays(first,count,days);
+            holidayNights+=count;
+            var price=BigDecimal.valueOf(rate.price());
+            holidayTotal=holidayTotal.add(price.multiply(BigDecimal.valueOf(count)));
+            charges.add(new HolidayCharge(first,after.minusDays(1),count,price));
         }
-        return new Quote(nights,nights-count,count,base,weekend,BookingInvoiceSnapshot.money(base.multiply(BigDecimal.valueOf(nights-count)).add(weekend.multiply(BigDecimal.valueOf(count)))));
+        long weekdayNights=nights-weekendNights-holidayNights;
+        var total=base.multiply(BigDecimal.valueOf(weekdayNights)).add(weekend.multiply(BigDecimal.valueOf(weekendNights))).add(holidayTotal);
+        return new Quote(nights,weekdayNights,weekendNights,base,weekend,List.copyOf(charges),BookingInvoiceSnapshot.money(total));
+    }
+
+    private static long countDays(LocalDate start,long nights,List<?> days) {
+        long count=(nights/7)*days.size();
+        for(int i=0;i<nights%7;i++)if(days.contains(start.plusDays(i).getDayOfWeek().getValue()))count++;
+        return count;
     }
 }

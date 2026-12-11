@@ -39,6 +39,7 @@ public final class PaymentRefunds {
             Integer entry=null;BigDecimal amount=amount(row,"amount");
             if("Refunded".equals(status)){
                 var totals=ledger.summary(c,booking);if(amount.compareTo(amount(totals,"credit"))>0)conflict("REFUND_CHANGED","Số dư đã thay đổi. Từ chối yêu cầu cũ và tạo lại để đối soát.");
+                if(Boolean.TRUE.equals(totals.get("vnpaySandbox")))conflict("SANDBOX_REFUND_UNAVAILABLE","Bản thử nghiệm VNPay chưa hỗ trợ ghi nhận hoàn tiền.");
                 boolean simulated=Boolean.TRUE.equals(totals.get("simulated"));if(simulated!="Simulator".equals(method)||simulated&&!ledger.simulatorEnabled)throw ApiErrors.invalid("Tiền giả lập chỉ được hoàn qua giả lập; không đổi thành tiền thật.");
                 if("ManualTransfer".equals(method)&&ref.isEmpty())throw ApiErrors.invalid("Cần mã giao dịch đã hoàn thực tế.");String reference="Simulator".equals(method)?"SIM-REFUND-"+refund:ref.isEmpty()?null:ref;
                 if(reference!=null&&one(c,"SELECT entry_id FROM dbo.PaymentEntries WITH(UPDLOCK,HOLDLOCK) WHERE method=? AND external_reference=?",method,reference)!=null)conflict("REFERENCE_USED","Mã giao dịch đã dùng.");

@@ -102,6 +102,7 @@ class PublicChatTest(unittest.TestCase):
         body = {'message': 'Tìm phòng theo bộ lọc', 'filters': form}
         reply = mochi.public_chat(body, lookup, NOW)
         self.assertEqual(reply['alternatives'][0]['shiftMinutes'], 1440)
+        self.assertTrue(reply['canWatch'])
         self.assertNotIn('secret', reply['alternatives'][0]['room'])
         for call in lookup.call_args_list:
             url = call.args[0]

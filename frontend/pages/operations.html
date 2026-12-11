@@ -23,7 +23,16 @@
     <header class="operations-heading">
         <h1>Vận hành phòng</h1>
         <p>Theo dõi khách đến, khách trả phòng và công việc dọn phòng.</p>
+        <p id="desk-property-name" hidden></p>
     </header>
+    <details id="desk-assignments" class="work-section" hidden>
+        <summary>Phân công lễ tân</summary>
+        <div id="desk-assignment-content"></div>
+    </details>
+    <details id="desk-handover" class="work-section" hidden>
+        <summary>Bàn giao ca</summary>
+        <div id="desk-handover-content"></div>
+    </details>
     <form id="operations-filter" class="work-form operations-filters">
         <label>Mã đơn hoặc tên khách<input id="operations-search" type="search" maxlength="100" placeholder="Ví dụ BK123"></label>
         <label>Trạng thái đơn<select id="operations-booking-status">
@@ -73,6 +82,7 @@
 <script src="../js/api.js"></script><script src="../js/shell.js"></script><script src="../js/account.js"></script>
 <script src="../js/payment-ledger.js"></script>
 <script src="../js/booking-changes.js"></script><script src="../js/stay-operations.js"></script><script src="../js/front-desk.js"></script>
+<script src="../js/desk-workspace.js"></script>
 <script src="../js/operations-page.js"></script>
 </body>
 </html>

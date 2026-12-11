@@ -154,6 +154,12 @@ public final class GuestQuoteService {
             var quote=NightlyPricing.quote(base,(Map<String,Object>)room.get("nightlyPricing"),LocalDate.parse(request.get("checkinDate").toString()),LocalDate.parse(request.get("checkoutDate").toString()));
             if(quote.weekdayNights()>0)lines.add(line("room","Đêm ngày thường",quote.weekdayNights(),quote.weekdayPrice()));
             if(quote.weekendNights()>0)lines.add(line("room","Đêm cuối tuần",quote.weekendNights(),quote.weekendPrice()));
+            var date=java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy");
+            for(var holiday:quote.holidays()){
+                String label="Đêm ngày lễ "+holiday.start().format(date);
+                if(!holiday.start().equals(holiday.end()))label+=" – "+holiday.end().format(date);
+                lines.add(line("room",label,holiday.nights(),holiday.price()));
+            }
         }
         for(var item:(List<Map<String,Object>>)request.get("services")) {
             var serviceLine=GuestServices.line(connection,item,((Number)room.get("propertyId")).intValue(),request.get("billingUnit").toString(),HourlyStay.parse(selection.get("scheduledStartAt").toString()),HourlyStay.parse(selection.get("scheduledEndAt").toString()),((Number)request.get("guests")).intValue(),observed);

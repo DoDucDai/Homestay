@@ -40,17 +40,36 @@ function quoteNightly(base,pricing,start,end) {
     const first=date(start),last=date(end),nights=(last-first)/86400000;
     base=Number(base);
     if(!money(base) || !Number.isSafeInteger(nights) || nights<=0)throw new Error('Giá hoặc ngày lưu trú không hợp lệ.');
-    let weekendNights=0,weekendPrice=base;
-    if(pricing!=null) {
+    let days=[],weekendPrice=base;
+    if(pricing?.weekendPrice!==undefined) {
         weekendPrice=Number(pricing.weekendPrice);
-        const days=pricing.weekendDays;
+        days=pricing.weekendDays;
         if(!money(weekendPrice) || !Array.isArray(days) || !days.length || days.length>7 || new Set(days).size!==days.length || !days.every(d=>Number.isInteger(d)&&d>=1&&d<=7))throw new Error('Bảng giá cuối tuần không hợp lệ.');
-        weekendNights=Math.floor(nights/7)*days.length;
-        for(let i=0;i<nights%7;i++)if(days.includes((new Date(first+i*86400000).getUTCDay()+6)%7+1))weekendNights++;
     }
-    const weekdayNights=nights-weekendNights,total=weekdayNights*base+weekendNights*weekendPrice;
+    function countWeekend(start,count){
+        let weekend=Math.floor(count/7)*days.length;
+        for(let i=0;i<count%7;i++)if(days.includes((new Date(start+i*86400000).getUTCDay()+6)%7+1))weekend++;
+        return weekend;
+    }
+    let weekendNights=countWeekend(first,nights),holidayNights=0,holidayTotal=0;
+    const holidays=[];
+    let previousEnd=-Infinity;
+    const rates=pricing?.holidayRates??[];
+    if(!Array.isArray(rates)||rates.length>30)throw new Error('Bảng giá ngày lễ không hợp lệ.');
+    for(const rate of [...rates].sort((a,b)=>String(a.startDate).localeCompare(String(b.startDate)))){
+        const from=date(rate.startDate),through=date(rate.endDate),price=Number(rate.price);
+        if(from>through||from<=previousEnd||!money(price))throw new Error('Khoảng giá ngày lễ không hợp lệ hoặc bị trùng ngày.');
+        previousEnd=through;
+        const start=Math.max(first,from),end=Math.min(last,through+86400000),count=(end-start)/86400000;
+        if(count<=0)continue;
+        weekendNights-=countWeekend(start,count);
+        holidayNights+=count;
+        holidayTotal+=count*price;
+        holidays.push({nights:count,price});
+    }
+    const weekdayNights=nights-weekendNights-holidayNights,total=weekdayNights*base+weekendNights*weekendPrice+holidayTotal;
     if(!money(total))throw new Error('Tiền phòng vượt giới hạn lưu trữ.');
-    return {nights,weekdayNights,weekendNights,weekdayPrice:base,weekendPrice,total};
+    return {nights,weekdayNights,weekendNights,weekdayPrice:base,weekendPrice,holidays,total};
 }
 // NOTE FRONTEND: Đổi danh sách ngày 1–7 thành nhãn tiếng Việt.
 function weekendDaysLabel(days) {
@@ -58,12 +77,16 @@ function weekendDaysLabel(days) {
 }
 // NOTE FRONTEND: Ghép nhãn giá đêm thường/cuối tuần để trình bày trên lựa chọn phòng.
 function nightlyPriceLabel(room) {
-    return room.nightlyPricing?'Ngày thường '+formatMoney(room.price)+' · Cuối tuần '+formatMoney(room.nightlyPricing.weekendPrice)+' / đêm ('+weekendDaysLabel(room.nightlyPricing.weekendDays)+')':formatMoney(room.price)+' / đêm';
+    const pricing=room.nightlyPricing;
+    const regular=pricing?.weekendPrice?'Ngày thường '+formatMoney(room.price)+' · Cuối tuần '+formatMoney(pricing.weekendPrice)+' / đêm ('+weekendDaysLabel(pricing.weekendDays)+')':formatMoney(room.price)+' / đêm';
+    return pricing?.holidayRates?.length?regular+' · Có giá riêng ngày lễ':regular;
 }
 // NOTE FRONTEND: Giải thích cách nhân tiền các đêm thường/cuối tuần trên phần tạm tính.
 function nightlyChargeLabel(quote,pricing) {
     if(!pricing)return quote.nights+' đêm × '+formatMoney(quote.weekdayPrice)+'/đêm';
-    return [quote.weekdayNights?quote.weekdayNights+' đêm ngày thường × '+formatMoney(quote.weekdayPrice):'',quote.weekendNights?quote.weekendNights+' đêm cuối tuần × '+formatMoney(quote.weekendPrice):''].filter(Boolean).join(' + ');
+    return [quote.weekdayNights?quote.weekdayNights+' đêm ngày thường × '+formatMoney(quote.weekdayPrice):'',
+        quote.weekendNights?quote.weekendNights+' đêm cuối tuần × '+formatMoney(quote.weekendPrice):'',
+        ...quote.holidays.map(rate=>rate.nights+' đêm ngày lễ × '+formatMoney(rate.price))].filter(Boolean).join(' + ');
 }
 // NOTE FRONTEND: Tính lại số học giá đêm từ dữ liệu hóa đơn để kiểm tra nội dung nhận được có khớp.
 function validNightlyInvoice(p) {
@@ -185,7 +208,7 @@ async function checkLogin(force = false) {
                 credentials: 'include', cache: 'no-store'
             }));
             if (version !== authVersion) return null;
-            if (!data.success || !data.user || !['admin','customer'].includes(data.user.role)) throw new Error('Không thể xác nhận tài khoản.');
+            if (!data.success || !data.user || !['admin','customer','receptionist'].includes(data.user.role)) throw new Error('Không thể xác nhận tài khoản.');
             currentUser = data.user;
             return currentUser;
         } catch (error) {

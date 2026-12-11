@@ -4,7 +4,7 @@ const loginForm = document.getElementById('login-form');
 let loginSubmitting = false, loginChecking = true, loginRedirecting = false, loginCheckVersion = 0;
 // NOTE FRONTEND: Chỉ nhận URL next cùng origin và thuộc danh sách trang cho phép để quay lại sau đăng nhập.
 function loginDestination(user) {
-    const fallback = user?.role === 'admin' ? 'bookings.html' : 'landing.html';
+    const fallback = {admin:'bookings.html',receptionist:'operations.html'}[user?.role]||'landing.html';
     return loginNext(user)||fallback;
 }
 function loginNext(user) {
@@ -16,6 +16,10 @@ function loginNext(user) {
         if(url.pathname==='/pages/landing.html' && !url.search && !url.hash)return '';
         const accessible=['landing','explore','reserve','account','assistant','policies','support','guest-bookings','guest-services','documents'];
         if(user?.role==='admin')accessible.push('bookings','operations','payments','customers','services','checkin','checkout','rooms','statistics','rag-documents');
+        if(user?.role==='receptionist'){
+            if(['/pages/guest-bookings.html','/pages/guest-services.html','/pages/documents.html'].includes(url.pathname))return '';
+            accessible.push('operations');
+        }
         if(accessible.some(page=>url.pathname==='/pages/'+page+'.html'))return url.pathname+url.search+url.hash;
     } catch (_) {}
     return '';
@@ -81,7 +85,7 @@ if (loginForm) {
         loginMessage(); loginSubmitting = true; updateLoginControls();
         try {
             const {user}=await apiPost('/auth/login', {username, password});
-            if(!['admin','customer'].includes(user?.role))throw new Error('Không xác nhận được tài khoản. Vui lòng thử lại.');
+            if(!['admin','customer','receptionist'].includes(user?.role))throw new Error('Không xác nhận được tài khoản. Vui lòng thử lại.');
             document.getElementById('password').value = '';
             setPasswordVisibility(document.getElementById('password'), document.getElementById('password-toggle'));
             loginRedirecting = true; window.location.replace(loginDestination(user));

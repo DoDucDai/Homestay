@@ -65,6 +65,10 @@ async function continueToDemoPayment(booking){
         const user=await checkLogin();
         if(user?.role!=='customer')return false;
         const ledger=await apiGet('/guest/bookings/'+booking.bookingId+'/ledger');
+        if(ledger.vnpayEnabled&&!ledger.intents.some(intent=>intent.method!=='VnpaySandbox')){
+            window.location.assign(guestPaymentPage(booking.bookingId));
+            return true;
+        }
         if(!ledger.simulatorEnabled||ledger.intents.some(intent=>intent.method!=='Simulator'))return false;
         try{sessionStorage.setItem(guestDemoPaymentKey(user.userId,booking.bookingId),'1');}catch{}
         window.location.assign(guestPaymentPage(booking.bookingId));
