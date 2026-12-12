@@ -1,6 +1,7 @@
 package com.homestay.installer;
 
 import com.homestay.db.DBConnection;
+import com.homestay.db.BookingDeskMigration;
 import com.homestay.db.HourlyPricingMigration;
 
 /** An offline setup entry point, deliberately unavailable as an HTTP endpoint. */
@@ -18,6 +19,7 @@ public final class LocalPricingSetup {
                 }
             }
             HourlyPricingMigration.migrate(connection);
+            BookingDeskMigration.migrate(connection);
         }
         System.out.println("Local pricing schema ready.");
     }

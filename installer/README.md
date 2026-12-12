@@ -6,6 +6,8 @@ Nếu chỉ cần cài và dùng web trên Windows, bắt đầu từ
 Tài liệu này dành cho người chạy mã nguồn, kiểm thử và tạo lại bộ cài.
 Các lệnh được thực hiện từ thư mục gốc repository, trừ khi có ghi khác.
 
+Danh sách công cụ hiện hành và các bộ kiểm thử: [scripts/README.md](../scripts/README.md).
+
 ## 1. Chuẩn bị môi trường phát triển
 
 | Thành phần | Yêu cầu |

@@ -3,13 +3,15 @@ import base64
 import hashlib
 import io
 import json
+import os
 from pathlib import Path
 import re
 import unittest
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
-DIRECTORY = ROOT / 'backend/target/windows-installer'
+DIRECTORY = Path(os.environ.get('HOMESTAY_INSTALLER_DIR', ROOT / 'backend/target/windows-installer'))
+BUILD = Path(os.environ.get('HOMESTAY_BUILD_DIR', ROOT / 'backend/target'))
 
 
 class InstallerPackageTest(unittest.TestCase):
@@ -42,12 +44,27 @@ class InstallerPackageTest(unittest.TestCase):
     def test_packaged_jar_is_current_with_required_features(self):
         data = self.package.read('app/homestay.jar')
         self.assertEqual(hashlib.sha256(data).hexdigest(), self.manifest['app_sha256'])
-        self.assertEqual(data, (ROOT / 'backend/target/homestay-backend-1.0.0.jar').read_bytes())
+        self.assertEqual(data, (BUILD / 'homestay-backend-1.0.0.jar').read_bytes())
         with zipfile.ZipFile(io.BytesIO(data)) as jar:
             names = set(jar.namelist())
             for name in ('static/pages/landing.html', 'static/pages/operations.html', 'db/026_customer_birth_dates.sql'):
                 self.assertIn('BOOT-INF/classes/' + name, names)
             self.assertFalse(any('.env' in Path(name).name for name in names))
+
+    def test_upgrade_and_static_assets_match_the_tested_workspace(self):
+        schema = self.package.read('app/database/schema.sql').decode().replace('\r\n','\n')
+        self.assertEqual(schema, (ROOT / 'database/schema.sql').read_text(encoding='utf-8'))
+        with zipfile.ZipFile(io.BytesIO(self.package.read('app/homestay.jar'))) as jar:
+            self.assertIsNone(jar.testzip())
+            for version in range(32, 38):
+                source, = (ROOT / 'database/migrations').glob(f'{version:03}_*.sql')
+                sql = jar.read('BOOT-INF/classes/db/' + source.name)
+                self.assertEqual(sql, source.read_bytes())
+                self.assertIn(sql.decode().replace('\r\n','\n').strip(), schema)
+            for asset in ('js/api.js', 'js/inventory.js', 'js/revenue-insights.js', 'css/stay-tools.css',
+                          'js/guest-room-search.js', 'js/guest-confirmation.js', 'js/guest-payment.js',
+                          'js/guest-service-picker.js'):
+                self.assertEqual(jar.read('BOOT-INF/classes/static/' + asset), (ROOT / 'frontend' / asset).read_bytes())
 
     def test_installer_uses_owned_local_database_and_never_deletes_it(self):
         script = self.package.read('setup.ps1').decode('utf-8-sig')

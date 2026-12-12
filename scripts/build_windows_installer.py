@@ -22,10 +22,10 @@ def sha(path):
         return hashlib.file_digest(file, 'sha256').hexdigest()
 
 
-def build(output=OUTPUT):
+def build(output=OUTPUT, build_directory=ROOT / 'backend/target'):
     from java_runtime import project_environment
     environment = project_environment(os.environ)
-    jar = ROOT / 'backend/target/homestay-backend-1.0.0.jar'
+    jar = build_directory / 'homestay-backend-1.0.0.jar'
     if not jar.is_file():
         raise ValueError('Build backend/pom.xml with Java 25 before packaging.')
     output.mkdir(parents=True, exist_ok=True)
@@ -49,7 +49,7 @@ def build(output=OUTPUT):
     classes = output / 'tool-classes'
     classes.mkdir(exist_ok=True)
     subprocess.run([str(Path(environment['JAVA_HOME']) / 'bin/javac'), '-encoding', 'UTF-8',
-                    '-cp', str(ROOT / 'backend/target/classes'), '-d', str(classes),
+                    '-cp', str(build_directory / 'classes'), '-d', str(classes),
                     str(SOURCE / 'LocalPricingSetup.java')], check=True, env=environment)
     subprocess.run([str(Path(environment['JAVA_HOME']) / 'bin/jar'), '--create',
                     '--file', str(stage / 'app/installer-tools.jar'), '-C', str(classes), '.'], check=True, env=environment)
@@ -108,9 +108,11 @@ try {
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--output', type=Path, default=OUTPUT)
+    parser.add_argument('--build-dir', type=Path, default=ROOT / 'backend/target',
+                        help='Maven package directory with the tested JAR and its classes')
     args = parser.parse_args()
     try:
-        build(args.output.resolve())
+        build(args.output.resolve(), args.build_dir.resolve())
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
         print(str(error), file=sys.stderr)
         raise SystemExit(1)
