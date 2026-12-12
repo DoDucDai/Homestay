@@ -44,27 +44,32 @@ function updateVerificationControls() {
 }
 document.addEventListener('DOMContentLoaded',()=>{
     const status=document.getElementById('verification-status');
+    const feedback = formFeedback('verification-errors', {
+        'verification-code': value => /^\d{6}$/.test(value.trim()) ? '' : 'Nhập mã gồm đúng 6 chữ số.'
+    });
     document.getElementById('verification-send').addEventListener('click',async()=>{
         if(verificationBusy || !emailVerificationAvailable())return;
-        verificationBusy=true;updateVerificationControls();status.textContent='Đang gửi mã...';
+        verificationBusy=true;updateVerificationControls();formStatus(status,'Đang gửi mã…');
         try {
             const result=await apiPost('/auth/email-verification/request',{});status.textContent=result.message;
             verificationNextSend=Date.now()+result.retryAfter*1000;
             if(!verificationTimer)verificationTimer=setInterval(updateVerificationControls,1000);
+            feedback.reset();
+            document.getElementById('verification-code').value='';
             document.getElementById('verification-code').focus();
-        } catch(error) { status.textContent=error.message; }
+        } catch(error) { formStatus(status,error.message,true); }
         finally { verificationBusy=false;updateVerificationControls(); }
     });
     document.getElementById('verification-form').addEventListener('submit',async event=>{
         event.preventDefault();if(verificationBusy || !emailVerificationAvailable())return;
         const code=document.getElementById('verification-code').value.trim();
-        if(!/^\d{6}$/.test(code)){status.textContent='Nhập mã gồm đúng 6 chữ số.';return;}
-        verificationBusy=true;updateVerificationControls();
+        if(!feedback.check())return;
+        verificationBusy=true;updateVerificationControls();formStatus(status,'Đang xác thực…');
         try {
             const result=await apiPost('/auth/email-verification/confirm',{code});
             const user=await checkLogin(true);if(user)renderEmailVerification(user);
-            status.textContent=result.message;document.getElementById('verification-code').value='';
-        } catch(error) { status.textContent=error.message; }
+            status.textContent=result.message;feedback.reset();document.getElementById('verification-code').value='';
+        } catch(error) { formStatus(status,error.message,true); }
         finally { verificationBusy=false;updateVerificationControls(); }
     });
 });

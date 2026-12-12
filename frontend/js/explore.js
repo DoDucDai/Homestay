@@ -96,6 +96,7 @@ function renderExploreRooms(appendPage = false) {
         copy.append(textNode('p',[room.propertyName,room.roomType,room.roomCode].filter(Boolean).join(' · '),'explore-eyebrow'),title);
         copy.append(textNode('p',exploreCapacityLabel(room),'explore-capacity'));
         copy.append(exploreCardPricing(room));
+        if(typeof RoomChoices!=='undefined')copy.append(RoomChoices.controls(room));
         card.append(explorePhoto(room),copy);grid.append(card);
     }
 }
@@ -107,8 +108,18 @@ function renderExploreDetail(room, {refreshPhoto=true}={}) {
     document.getElementById('explore-room-code').textContent='Mã phòng · '+room.roomCode;
     const property=document.getElementById('explore-room-property');
     property.textContent=[room.propertyName,room.propertyAddress].filter(Boolean).join(' · ');property.hidden=!room.propertyName;
+    for(const [value,prefix] of [[room.propertyPhone,'tel:'],[room.propertyEmail,'mailto:']]){
+        if(!value)continue;
+        const link=textNode('a',value);
+        link.href=prefix+value;
+        property.append(' · ',link);
+    }
     document.getElementById('explore-room-description').textContent=room.description||'Thông tin mô tả phòng đang được cập nhật.';
     renderExploreRates(room);
+    if(refreshPhoto&&typeof RoomChoices!=='undefined'){
+        document.getElementById('detail-choices').replaceChildren(RoomChoices.controls(room,true));
+        RoomReviews.published(room);
+    }
     if(refreshPhoto)document.getElementById('explore-detail-photo').replaceChildren(explorePhoto(room,true));
     renderExploreFacts(room);
     const link=document.getElementById('explore-book-link');
@@ -165,6 +176,12 @@ async function loadExplore() {
         if(typeof initRoomSearch==='function')await initRoomSearch(id?data:null, filters);
     } catch(error) {
         document.getElementById('explore-list-view').hidden=true;
+        const previous=new URLSearchParams(window.location.search);
+        if(previous.get('from')==='rebook'){
+            const back=document.getElementById('explore-error-back');
+            back.href='reserve.html?'+new URLSearchParams({guests:previous.get('guests')||1,billingUnit:previous.get('billingUnit')||'Night'});
+            back.textContent='Tìm phòng khác cho lần ở mới';
+        }
         document.getElementById('explore-error-message').textContent=error.message||'Không tải được danh mục phòng.';
         document.getElementById('explore-error').hidden=false;
     }
@@ -189,8 +206,11 @@ document.addEventListener('DOMContentLoaded',async()=>{
     });
     document.getElementById('explore-more').addEventListener('click',()=>renderExploreRooms(true));
     document.getElementById('explore-retry').addEventListener('click',loadExplore);
-    loadExplore();
+    RoomChoices.bind();
+    const loading=loadExplore();
     const user=await checkLogin();
+    await loading;
+    void RoomChoices.init(user);
     renderPublicAccount(document.getElementById('public-account'),user);
     window.addEventListener('pageshow',event=>{if(event.persisted)window.location.reload();});
 });

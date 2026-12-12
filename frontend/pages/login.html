@@ -41,13 +41,14 @@
         <p class="login-form-description">Dùng tài khoản Homestay của bạn để tiếp tục.</p>
         <div id="alert-message" class="alert" role="alert" style="display:none;"></div>
         <form id="login-form" novalidate aria-busy="true">
+                <p id="login-errors" class="form-summary" role="status" hidden></p>
             <div class="form-group">
-                <label for="username">Tên đăng nhập</label>
+                <label for="username">Tên đăng nhập *</label>
                 <input type="text" id="username" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="50" placeholder="Nhập tên đăng nhập" aria-describedby="username-error" required disabled>
                 <span id="username-error" class="form-error" hidden></span>
             </div>
             <div class="form-group">
-                <label for="password">Mật khẩu</label>
+                <label for="password">Mật khẩu *</label>
                 <div class="password-field">
                     <input type="password" id="password" name="password" autocomplete="current-password" maxlength="256" placeholder="Nhập mật khẩu" aria-describedby="password-error" required disabled>
                     <button id="password-toggle" class="password-toggle" type="button" aria-label="Hiện mật khẩu" aria-controls="password" aria-pressed="false" disabled>Hiện</button>
@@ -68,6 +69,7 @@
             <p class="login-form-description">Đăng ký khách hàng để chuẩn bị cho những lượt đặt phòng của bạn.</p>
             <p class="auth-preview-note">Tạo tài khoản để xem phòng, đặt phòng và theo dõi lượt lưu trú của bạn.</p>
             <form id="register-form" method="post" novalidate>
+                <p id="register-errors" class="form-summary" role="status" hidden></p>
                 <div class="auth-field-grid">
                     <div class="form-group"><label for="customer-name">Họ và tên *</label><input id="customer-name" name="fullName" autocomplete="name" maxlength="100" placeholder="Nguyễn Văn An" required aria-describedby="customer-name-error"><span id="customer-name-error" class="form-error" hidden></span></div>
                     <div class="form-group"><label for="customer-phone">Số điện thoại *</label><input id="customer-phone" name="phone" type="tel" autocomplete="tel" minlength="10" maxlength="10" inputmode="numeric" pattern="0[0-9]{9}" placeholder="0901234567" required aria-describedby="customer-phone-error"><span id="customer-phone-error" class="form-error" hidden></span></div>
@@ -89,6 +91,7 @@
             <p class="login-form-description">Nhập email bạn đã dùng khi đăng ký để yêu cầu hướng dẫn đặt lại mật khẩu.</p>
             <p class="auth-preview-note">Liên kết đặt lại mật khẩu chỉ dùng một lần và hết hạn sau 15 phút.</p>
             <form id="forgot-password-form" method="post" novalidate>
+                <p id="forgot-password-errors" class="form-summary" role="status" hidden></p>
                 <div class="form-group"><label for="recovery-email">Email đăng ký *</label><input id="recovery-email" name="email" type="email" autocomplete="email" maxlength="254" placeholder="ban@example.com" required aria-describedby="recovery-email-error"><span id="recovery-email-error" class="form-error" hidden></span></div>
                 <button type="submit" class="btn btn-primary login-submit">Gửi hướng dẫn đặt lại mật khẩu</button>
                 <p id="recovery-status" class="auth-preview-result" role="status" aria-live="polite" hidden></p>
@@ -100,8 +103,9 @@
             <h1 id="reset-password-title">Đặt lại mật khẩu</h1>
             <p class="login-form-description">Nhập mật khẩu mới cho tài khoản. Các phiên đăng nhập cũ sẽ được kết thúc.</p>
             <form id="reset-password-form" novalidate>
-                <div class="form-group"><label for="reset-password">Mật khẩu mới</label><div class="password-field"><input id="reset-password" type="password" autocomplete="new-password" minlength="6" maxlength="128" required><button id="reset-password-toggle" type="button" class="password-toggle" aria-label="Hiện mật khẩu mới">Hiện</button></div></div>
-                <div class="form-group"><label for="reset-confirm">Nhập lại mật khẩu mới</label><div class="password-field"><input id="reset-confirm" type="password" autocomplete="new-password" maxlength="128" required><button id="reset-confirm-toggle" type="button" class="password-toggle" aria-label="Hiện mật khẩu nhập lại">Hiện</button></div></div>
+                <p id="reset-password-errors" class="form-summary" role="status" hidden></p>
+                <div class="form-group"><label for="reset-password">Mật khẩu mới *</label><div class="password-field"><input id="reset-password" type="password" autocomplete="new-password" minlength="6" maxlength="128" required><button id="reset-password-toggle" type="button" class="password-toggle" aria-label="Hiện mật khẩu mới">Hiện</button></div><span id="reset-password-error" class="form-error" hidden></span></div>
+                <div class="form-group"><label for="reset-confirm">Nhập lại mật khẩu mới *</label><div class="password-field"><input id="reset-confirm" type="password" autocomplete="new-password" maxlength="128" required><button id="reset-confirm-toggle" type="button" class="password-toggle" aria-label="Hiện mật khẩu nhập lại">Hiện</button></div><span id="reset-confirm-error" class="form-error" hidden></span></div>
                 <p class="form-help">6–128 ký tự, có chữ hoa, chữ thường, chữ số và ký tự đặc biệt.</p>
                 <button type="submit" class="btn btn-primary login-submit">Lưu mật khẩu mới</button>
                 <p id="reset-status" class="auth-preview-result" role="status" aria-live="polite" hidden></p>
@@ -114,6 +118,7 @@
 
 <!-- JS tien ich chung -->
 <script src="../js/api.js"></script>
+<script src="../js/form-feedback.js"></script>
 <!-- JS xu ly login -->
 <script src="../js/auth.js"></script>
 <script src="../js/account-auth.js"></script>

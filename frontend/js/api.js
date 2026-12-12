@@ -127,10 +127,15 @@ function validHourlyInvoice(p) {
     catch {return false;}
 }
 function validStayCharges(p,booked) {
-    if(p.bookedRoomTotal===undefined)return booked===p.roomTotal;
+    if(p.bookedRoomTotal===undefined)return p.discountAmount===undefined && p.voucherCode===undefined && booked===p.roomTotal;
     const money=n=>Number.isSafeInteger(n)&&n>=0&&n<=999999999999;
+    const discount=p.discountAmount===undefined?0:p.discountAmount;
+    if(!money(discount)||discount>booked)return false;
+    if(p.voucherCode!==undefined||p.discountAmount!==undefined){
+        if(!/^[A-Z0-9][A-Z0-9_-]{0,31}$/.test(p.voucherCode||'')||discount===0||p.roomSubtotal!==booked)return false;
+    }
     return [p.bookedRoomTotal,p.extensionTotal,p.overstayTotal,p.roomTotal].every(money)
-        && booked===p.bookedRoomTotal && p.roomTotal===booked+p.extensionTotal+p.overstayTotal;
+        && booked===p.bookedRoomTotal && p.roomTotal===booked-discount+p.extensionTotal+p.overstayTotal;
 }
 function stayTimeLabel(value) {
     const instant=Date.parse(value);
@@ -259,7 +264,10 @@ async function apiRequest(endpoint, method = 'GET', data, idempotencyKey) {
         if (version !== authVersion) throw new Error('Phiên đã thay đổi. Vui lòng tải lại trang.');
         options.headers[csrf.headerName] = csrf.token;
         if(idempotencyKey)options.headers['Idempotency-Key'] = idempotencyKey;
-        if (data !== undefined) {
+        if (typeof Blob !== 'undefined' && data instanceof Blob) {
+            options.headers['Content-Type'] = data.type;
+            options.body = data;
+        } else if (data !== undefined) {
             options.headers['Content-Type'] = 'application/json';
             options.body = JSON.stringify(data);
         }
@@ -305,6 +313,17 @@ function apiPost(endpoint, data, idempotencyKey) { return apiRequest(endpoint, '
 function apiPut(endpoint, data) { return apiRequest(endpoint, 'PUT', data); }
 // NOTE API: DELETE xóa bản ghi theo endpoint; server vẫn kiểm tra quyền và ràng buộc dữ liệu.
 function apiDelete(endpoint) { return apiRequest(endpoint, 'DELETE'); }
+
+// A toast is reserved for completed actions. Keep actionable errors beside the form.
+let successNotice;
+function successToast(message) {
+    successNotice?.remove();
+    const notice=textNode('div',message,'success-toast');
+    notice.setAttribute('role','status');
+    document.body.append(notice);
+    successNotice=notice;
+    setTimeout(()=>{notice.remove();if(successNotice===notice)successNotice=null;},4000);
+}
 
 let alertMessageVersion = 0;
 // NOTE FRONTEND: Hiện thông báo dạng văn bản và tự ẩn; phiên bản thông báo tránh timer cũ xóa thông báo mới.
@@ -454,6 +473,12 @@ function vietnamToday(offset = 0) {
     return new Date(Date.now() + 7 * 3600000 + offset * 86400000).toISOString().slice(0, 10);
 }
 
+function confirmUnpaidHoldCancellation(booking) {
+    const reference=booking.reference || 'BK'+booking.bookingId;
+    const amount=booking.amountDue==null ? '' : ' Số tiền chưa thanh toán là '+formatMoney(booking.amountDue)+'.';
+    return askConfirmation('Đơn '+reference+' chưa thanh toán.'+amount+' Sau khi hủy, phòng sẽ được mở lại cho khách khác.', 'Hủy giữ chỗ?');
+}
+
 let confirmationPending = false;
 // NOTE FRONTEND: Mở hộp xác nhận và trả Promise<boolean>; dùng đúng focus/phím và không mở chồng yêu cầu xác nhận.
 function askConfirmation(message, title = 'Xác nhận thao tác') {
@@ -506,7 +531,8 @@ function pageRows(key, rows, redraw, size = 20) {
 function makeCsv(columns, rows) {
     const cell = (value, text = false) => {
         let content = String(value ?? '').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g,'');
-        if (text || /^[\s\ufeff]*[=+\-@]/.test(content) || /^[\t\r\n]/.test(content)) content = "'"+content;
+        // Real negative amounts stay numeric. Untrusted strings still use the formula guard.
+        if (text || (!Number.isFinite(value) && (/^[\s\ufeff]*[=+\-@]/.test(content) || /^[\t\r\n]/.test(content)))) content = "'"+content;
         return '"'+content.replace(/"/g,'""')+'"';
     };
     return '\ufeff'+[columns.map(c => cell(c.label)).join(','),...rows.map(row => columns.map(c => cell(c.value(row),c.text)).join(','))].join('\r\n')+'\r\n';

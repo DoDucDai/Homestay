@@ -136,3 +136,35 @@
     .reservation-page .explore-room-copy { padding:18px; }
     .explore-page #room-search-edit .reservation-hour-field { grid-column:1/-1; }
 }
+
+#guest-confirm-profile {
+    grid-column:1/-1;
+    margin:0;
+    padding:10px 12px;
+    border-radius:8px;
+    background:#eff4ec;
+    color:#36543f;
+    line-height:1.5;
+    font-size:13px;
+}
+.guest-confirm-contact { align-items:start; }
+.guest-confirm-contact .form-group:has(#guest-confirm-email) { grid-column:1/-1; }
+#guest-confirm-hint { color:#526552; margin:-10px 0 16px; font-size:13px; }
+#guest-confirm-status[data-feedback="error"]:not(:empty),
+#guest-quote-status[data-feedback="error"]:not(:empty) { color:var(--color-danger-hover); }
+#guest-confirm-submit:disabled:not([aria-busy="true"]) { cursor:not-allowed; }
+.room-search-form:has([aria-invalid="true"]) { align-items:start; }
+.room-search-hour-options .form-error { flex-basis:100%; }
+@media (max-width:600px) {
+    .guest-confirm-contact :is(input,textarea) { font-size:16px; }
+    .reservation-confirm-actions button { flex:1 1 100%; }
+}
+
+.reservation-voucher { display:grid; gap:7px; margin-top:20px; color:#293e32; }
+.reservation-voucher label { font-size:14px; font-weight:700; }
+.reservation-voucher small { color:#546459; font-size:13px; font-weight:400; line-height:1.5; }
+.reservation-voucher input { width:100%; min-width:0; padding:11px 13px; border:1px solid #bfcdbd; border-radius:9px; font:inherit; text-transform:uppercase; }
+.reservation-voucher input::placeholder { text-transform:none; }
+.reservation-voucher input:focus { outline:2px solid #375344; outline-offset:2px; }
+.reservation-voucher input[aria-invalid=true] { border-color:#a43222; background:#fff8f5; }
+.guest-quote-row.guest-quote-discount { color:#226341; font-weight:700; }

@@ -27,6 +27,7 @@ async function loadGuestStayServices(){
         stayServiceEl('status').textContent='';
         guestStayPicker=new GuestServicePicker(stayServiceEl('picker'),()=>({roomId:booking.roomId,unit:booking.billingUnit,start:booking.scheduledStartAt,end:booking.scheduledEndAt,guests:result.guests}),()=>{
             stayServiceEl('ack').checked=false;
+            stayServiceEl('status').removeAttribute('data-feedback');
             stayServiceEl('status').textContent=guestStayPicker.rows.size?'Chọn một dịch vụ, số lượng và giờ dùng. Giá được kiểm tra lại khi gửi.':'';
             guestStayControls();
         },{single:true});
@@ -36,11 +37,11 @@ async function loadGuestStayServices(){
 }
 async function sendGuestStayService(){
     if(guestStayBusy)return;
-    try{if(!guestStayAttempt){if(!stayServiceEl('ack').checked)throw Error('Cần xác nhận điều kiện dịch vụ.');const selected=guestStayPicker.requests();if(selected.length!==1)throw Error('Mỗi lần gửi chọn một dịch vụ; có thể gửi thêm sau khi nhận kết quả.');const choice=selected[0],item=guestStayPicker.rows.get(choice.serviceId).item;guestStayAttempt={key:crypto.randomUUID(),body:{...choice,expectedUnitPrice:item.unitPrice,expectedPolicyRevision:item.policyRevision,accepted:true}};}}
-    catch(error){stayServiceEl('status').textContent=error.message;return;}
+    try{if(!guestStayAttempt){if(!stayServiceEl('ack').checked)throw Error('Cần xác nhận điều kiện dịch vụ.');const selected=guestStayPicker.requests(true);if(selected.length!==1)throw Error('Mỗi lần gửi chọn một dịch vụ; có thể gửi thêm sau khi nhận kết quả.');const choice=selected[0],item=guestStayPicker.rows.get(choice.serviceId).item;guestStayAttempt={key:crypto.randomUUID(),body:{...choice,expectedUnitPrice:item.unitPrice,expectedPolicyRevision:item.policyRevision,accepted:true}};}}
+    catch(error){formStatus(stayServiceEl('status'),error.fieldReported?'':error.message,true);return;}
     guestStayBusy=true;guestStayControls();
-    try{await apiPost('/guest/bookings/'+guestStayId+'/service-requests',guestStayAttempt.body,guestStayAttempt.key);guestStayAttempt=null;stayServiceEl('ack').checked=false;guestStayBusy=false;await loadGuestStayServices();}
-    catch(error){if(error.status>=400&&error.status<500&&error.status!==408){guestStayAttempt=null;stayServiceEl('ack').checked=false;}stayServiceEl('status').textContent=(error.message||'Chưa nhận được kết quả.')+(guestStayAttempt?' Yêu cầu có thể đã ghi nhận. Bấm gửi lại để kiểm tra cùng yêu cầu.':'');}
+    try{await apiPost('/guest/bookings/'+guestStayId+'/service-requests',guestStayAttempt.body,guestStayAttempt.key);guestStayAttempt=null;stayServiceEl('ack').checked=false;guestStayBusy=false;successToast('Đã gửi yêu cầu dịch vụ.');await loadGuestStayServices();}
+    catch(error){if(error.status>=400&&error.status<500&&error.status!==408){guestStayAttempt=null;stayServiceEl('ack').checked=false;}formStatus(stayServiceEl('status'),guestStayAttempt?'Yêu cầu có thể đã ghi nhận. Bấm gửi lại để kiểm tra cùng yêu cầu.':error.message,true);}
     finally{guestStayBusy=false;guestStayControls();}
 }
 stayServiceEl('reload').addEventListener('click',loadGuestStayServices);stayServiceEl('send').addEventListener('click',sendGuestStayService);stayServiceEl('ack').addEventListener('change',guestStayControls);loadGuestStayServices();

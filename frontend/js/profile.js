@@ -27,16 +27,28 @@ document.addEventListener('DOMContentLoaded',async()=>{
     const button=form.querySelector('button');
     fill(user);
     button.disabled=false;
-    // NOTE FRONTEND: Đọc các trường hồ sơ cho phép, kiểm tra điện thoại/email rồi PUT /auth/profile; dùng hồ sơ server trả lại để hiển thị.
+    const feedback = formFeedback('profile-edit-errors', {
+        'edit-fullName': contactNameError,
+        'edit-phone': contactPhoneError,
+        'edit-email': accountEmailError,
+        'edit-birthDate': value => {
+            if (!value) return 'Chọn ngày sinh.';
+            const time = Date.parse(value+'T00:00:00Z');
+            if (!Number.isFinite(time) || new Date(time).toISOString().slice(0,10)!==value) return 'Ngày sinh không hợp lệ.';
+            return value < '1900-01-01' || value > vietnamToday() ? 'Chọn ngày sinh từ 01/01/1900 đến hôm nay.' : '';
+        },
+        'edit-city': value => !value.trim() ? 'Nhập thành phố đang ở.' : value.trim().length>100 ? 'Tên thành phố tối đa 100 ký tự.' : ''
+    }, () => { status.textContent=''; });
     form.addEventListener('submit',async event=>{
-        event.preventDefault();if(button.disabled || !form.reportValidity())return;
+        event.preventDefault();
+        if (button.disabled || !feedback.check()) return;
         const body=Object.fromEntries(keys.map(key=>[key,document.getElementById('edit-'+key).value.trim()]));
-        if(!validAccountPhone(body.phone)) { status.textContent='Số điện thoại cần đúng 10 chữ số, bắt đầu bằng 0.';document.getElementById('edit-phone').focus();return; }
-        if(!validAccountEmail(body.email)) { status.textContent='Nhập email hợp lệ.';document.getElementById('edit-email').focus();return; }
-        button.disabled=true;status.textContent='Đang lưu...';
-        try {const result=await apiPut('/auth/profile',body);fill(result.user);renderAccountProfile(result.user);addAccountControls(result.user);status.textContent='Đã cập nhật thông tin tài khoản.';}
-        catch(error){status.textContent=error.message||'Không thể lưu thông tin.';}
-        finally {button.disabled=false;}
+        button.disabled=true;formStatus(status,'Đang lưu…');
+        const inputs=form.querySelectorAll('input');
+        for (const input of inputs) input.readOnly=true;
+        try {const result=await apiPut('/auth/profile',body);fill(result.user);renderAccountProfile(result.user);addAccountControls(result.user);feedback.reset();status.textContent='';successToast('Đã lưu thông tin tài khoản.');}
+        catch(error){formStatus(status,error.message||'Không thể lưu thông tin.',true);}
+        finally {button.disabled=false;for (const input of inputs) input.readOnly=false;}
     });
 });
 window.addEventListener('pageshow',event=>{if(event.persisted)window.location.reload();});

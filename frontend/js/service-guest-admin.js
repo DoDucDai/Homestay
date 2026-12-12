@@ -43,6 +43,6 @@ document.addEventListener('DOMContentLoaded',async()=>{
         document.getElementById('service-requests-booking').value=String(booking);
         if(await checkLogin())loadAdminServiceRequests({focus:true,requestId:Number.isSafeInteger(requestId)&&requestId>0?requestId:null});
     }
-    try{const properties=expectList(await responseJson(await fetch('/api/public/properties',{cache:'no-store'})));for(const item of properties)policyEl('properties').append(selectOption(item.propertyId,item.propertyName));}catch(error){policyEl('status').textContent='Chưa tải được cơ sở. Tải lại trang để cấu hình.';}
+    try{const properties=expectList(await apiGet('/admin/properties'));for(const item of properties)policyEl('properties').append(selectOption(item.propertyId,item.propertyName));}catch(error){policyEl('status').textContent='Chưa tải được cơ sở. Tải lại trang để cấu hình.';}
     servicePolicyControls();
 });

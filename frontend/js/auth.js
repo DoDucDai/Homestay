@@ -15,7 +15,7 @@ function loginNext(user) {
         if(url.origin!==window.location.origin || url.username || url.password)return '';
         if(url.pathname==='/pages/landing.html' && !url.search && !url.hash)return '';
         const accessible=['landing','explore','reserve','account','assistant','policies','support','guest-bookings','guest-services','documents'];
-        if(user?.role==='admin')accessible.push('bookings','operations','payments','customers','services','checkin','checkout','rooms','statistics','rag-documents');
+        if(user?.role==='admin')accessible.push('bookings','operations','payments','customers','services','checkin','checkout','rooms','properties','reviews','vouchers','statistics','rag-documents');
         if(user?.role==='receptionist'){
             if(['/pages/guest-bookings.html','/pages/guest-services.html','/pages/documents.html'].includes(url.pathname))return '';
             accessible.push('operations');
@@ -38,12 +38,6 @@ function loginMessage(message = '', type = 'error') {
     alert.textContent = message; alert.className = 'alert alert-' + type;
     alert.style.display = message ? 'block' : 'none';
     alert.setAttribute('role', type === 'error' ? 'alert' : 'status');
-}
-// NOTE FRONTEND: Đánh dấu trường không hợp lệ và gắn thông báo ngay cạnh ô nhập.
-function loginFieldError(id, message = '') {
-    document.getElementById(id).setAttribute('aria-invalid', String(!!message));
-    const error = document.getElementById(id + '-error');
-    error.textContent = message; error.hidden = !message;
 }
 // NOTE FRONTEND: Khóa ô/nút khi đang kiểm tra phiên, gửi mật khẩu hoặc chuyển trang; hiển thị đúng trạng thái hiện tại.
 function updateLoginControls() {
@@ -68,20 +62,17 @@ async function initializeLoginSession(force = false) {
 }
 if (loginForm) {
     bindPasswordVisibility(document.getElementById('password'), document.getElementById('password-toggle'));
-    for (const id of ['username', 'password']) {
-        document.getElementById(id).addEventListener('input', () => { loginFieldError(id); loginMessage(); });
-    }
+    const loginFeedback = formFeedback('login-errors', {
+        username: value => !value.trim() ? 'Nhập tên đăng nhập.' : value.trim().length > 50 ? 'Tên đăng nhập tối đa 50 ký tự.' : '',
+        password: value => !value ? 'Nhập mật khẩu.' : value.length > 256 ? 'Mật khẩu tối đa 256 ký tự.' : ''
+    }, () => loginMessage());
     // NOTE FRONTEND: Chặn gửi form mặc định và gửi lặp, kiểm tra độ dài rồi POST thông tin đăng nhập.
     // Sau thành công, dùng vai trò do máy chủ trả về để chọn trang đích.
     loginForm.addEventListener('submit', async event => {
         event.preventDefault(); if (loginSubmitting || loginChecking || loginRedirecting) return;
         const username = document.getElementById('username').value.trim();
         const password = document.getElementById('password').value;
-        loginFieldError('username', !username || username.length > 50 ? 'Nhập tên đăng nhập, tối đa 50 ký tự.' : '');
-        loginFieldError('password', !password || password.length > 256 ? 'Nhập mật khẩu, tối đa 256 ký tự.' : '');
-        if (!username || username.length > 50 || !password || password.length > 256) {
-            document.getElementById(!username || username.length > 50 ? 'username' : 'password').focus(); return;
-        }
+        if (!loginFeedback.check()) return;
         loginMessage(); loginSubmitting = true; updateLoginControls();
         try {
             const {user}=await apiPost('/auth/login', {username, password});
