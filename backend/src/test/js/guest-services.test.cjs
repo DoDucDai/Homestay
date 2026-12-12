@@ -14,6 +14,28 @@ const context={roomId:1,unit:'Night',start:'2031-01-15T14:00+07:00',end:'2031-01
  selection={...context,unit:'Hour'};picker.render();assert.equal(picker.rows.has(2),false);assert.equal(picker.none.checked,true);
  picker.restore([{kind:'service',serviceId:2,quantity:1,serviceAt:'2031-01-15T15:30+07:00'}]);assert.equal(picker.requests().length,0);
  selection=context;picker.render();assert.equal(picker.rows.get(2).quantity.value,'2');
+ // Immediate check-in has second precision on the server. The picker only accepts whole minutes.
+ e.context.vietnamNow=()=> '2031-01-15T10:03:27';
+ e.context.roomSearchState={detail:{roomId:1}};
+ e.context.searchEl=()=>({value:'Hour'});
+ e.context.roomSearchParams=()=>new URLSearchParams('startMode=Now&durationMinutes=90&guests=2');
+ await e.context.initExploreServicePicker();
+ const immediate=vm.runInContext('exploreServicePicker',e.context),nowRow=immediate.rows.get(1);
+ assert.equal(nowRow.time.value,'2031-01-15T10:04');
+ nowRow.check.checked=true;nowRow.check.events.change();
+ assert.equal(immediate.requests()[0].serviceAt,'2031-01-15T10:04+07:00');
+ nowRow.time.value='2031-01-15T10:03';assert.throws(()=>immediate.requests(),/kỳ lưu trú/);
+ nowRow.time.value='2031-01-15T11:33';assert.equal(immediate.requests()[0].serviceAt,'2031-01-15T11:33+07:00');
+ nowRow.time.value='2031-01-15T11:34';assert.throws(()=>immediate.requests(),/kỳ lưu trú/);
+ e.context.vietnamNow=()=> '2031-01-15T23:59:59';
+ immediate.items=[{...service,opensAt:'00:00',closesAt:'05:00'}];immediate.render();
+ assert.equal(immediate.rows.get(1).time.value,'2031-01-16T00:00');
+ e.context.vietnamNow=()=> '2031-01-15T10:03:00';
+ immediate.items=[service];immediate.render();
+ assert.equal(immediate.rows.get(1).time.value,'2031-01-15T10:04');
+ e.context.roomSearchParams=()=>new URLSearchParams('startMode=Scheduled&checkinAt=2031-01-15T11:00&checkoutAt=2031-01-15T12:00');
+ immediate.render();assert.equal(immediate.rows.get(1).time.value,'2031-01-15T11:00');
+ console.log('PASS immediate service minutes, midnight, exact checkout boundary and scheduled stays');
  let finish;e.context.apiGetPublicServices=()=>new Promise(resolve=>{finish=resolve;});const stale=picker.load();e.context.apiGetPublicServices=async()=>[];await picker.load();finish([service]);await stale;assert.match(e.el('picker').textContent,/Chưa có dịch vụ/);assert.equal(picker.items.length,0);picker.render();assert.match(e.el('picker').textContent,/Chưa có dịch vụ/);
  e.context.apiGetPublicServices=async()=>{throw Error('Offline');};await picker.load();assert.match(e.el('picker').textContent,/Offline/);assert.equal(picker.rows.size,0);
  const request={requestId:10,revision:2,status:'Accepted',line:{...service,label:payload,quantity:2,total:100000,serviceAt:'2031-01-15T15:30+07:00'},events:[{status:'Accepted',reason:payload}]};let reloads=0;

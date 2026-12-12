@@ -5,7 +5,7 @@ const {env,root}=require('./frontend-test-env.cjs');
  const booking={bookingId:11,roomId:1,roomName:'Phòng thử',status:'CheckedIn',billingUnit:'Hour',scheduledStartAt:'2031-01-15T10:00+07:00',scheduledEndAt:'2031-01-15T12:00+07:00'};
  e.context.apiGet=async url=>url.endsWith('/service-requests')?{success:true,bookingId:11,roomId:1,bookingStatus:'CheckedIn',guests:2,requests:[]}:booking;
  for(const file of ['guest-service-picker.js','service-requests.js'])vm.runInContext(fs.readFileSync(path.join(root,file),'utf8'),e.context);
- e.context.apiGetPublicServices=async()=>[{serviceId:1,serviceName:'Dịch vụ',description:'Mô tả',group:'Tiện ích',icon:'other',unit:'use',unitLabel:'lần',unitPrice:50000,policyRevision:2,maxQuantity:10,weekdays:[1],opensAt:'09:00',closesAt:'18:00',requiresConfirmation:true}];
+ e.context.apiGetPublicServices=async()=>[{serviceId:1,serviceName:'Dịch vụ',description:'Mô tả',group:'Tiện ích',icon:'other',unit:'use',unitLabel:'lần',unitPrice:50000,policyRevision:2,maxQuantity:10,weekdays:[1,3],opensAt:'09:00',closesAt:'18:00',requiresConfirmation:true}];
  vm.runInContext(fs.readFileSync(path.join(root,'guest-stay-services.js'),'utf8'),e.context);await new Promise(resolve=>setImmediate(resolve));
  const picker=vm.runInContext('guestStayPicker',e.context),row=picker.rows.get(1);
  assert.equal(row.check.type,'radio');

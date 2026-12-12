@@ -27,6 +27,7 @@ function environment(handler, login = false) {
         setTimeout: fn => {timers.push(fn);return timers.length;}, URL, URLSearchParams, console
     });
     vm.runInContext(apiCode, context);
+    vm.runInContext(fs.readFileSync(path.join(frontend,'form-feedback.js'),'utf8'),context);
     return { context, calls, redirects, events, elements, formEvents, submit, windowEvents, timers };
 }
 function pass(name) { passed++; console.log('PASS ' + name); }

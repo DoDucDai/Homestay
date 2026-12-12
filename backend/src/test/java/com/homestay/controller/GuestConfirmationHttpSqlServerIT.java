@@ -25,6 +25,65 @@ public final class GuestConfirmationHttpSqlServerIT {
     static int booking(Map<String,Object> receipt){return ((Number)receipt.get("bookingId")).intValue();}
     static Map<String,Object> hold(Client who,Map<String,Object> quote)throws Exception{var response=send(who,body(quote),key());status(response,200);return data(response);}
     static ServletWebServerApplicationContext start(boolean enabled){var app=new SpringApplication(HomestayApplication.class);app.addInitializers(c->c.getBeanFactory().registerSingleton("confirmationClock",TIME));var context=(ServletWebServerApplicationContext)app.run("--server.port=0","--server.address=127.0.0.1","--spring.main.banner-mode=off","--logging.level.root=ERROR","--server.servlet.session.cookie.secure=false","--homestay.booking.enabled="+enabled);GuestRoomSearchHttpSqlServerIT.base="http://127.0.0.1:"+context.getWebServer().getPort();return context;}
+    static Map<String,Object> voucher(String code,int total){
+        return new LinkedHashMap<>(Map.of("code",code,"discountType","Percent","discountValue",10,"maxDiscount",100000,
+            "minRoomTotal",0,"startsAt","2031-01-01T00:00","endsAt","2031-01-16T00:00",
+            "totalLimit",total,"accountLimit",1,"enabled",true));
+    }
+
+    static void voucherRace(Client admin,Client alice,Client bob)throws Exception{
+        TIME.at("2031-01-15T10:50");
+        String url="/api/admin/vouchers";
+        var rule=voucher("LAST",1);
+        status(alice.write("POST",url,rule),403);
+        status(alice.get(url),403);
+        var created=admin.write("POST",url,rule);
+        status(created,200);
+        var edit=url+"/"+data(created).get("voucherId");
+        status(admin.write("POST",url,rule),409);
+        var first=choice(1);
+        first.put("voucherCode","last");
+        var second=choice(6);
+        second.put("voucherCode","LAST");
+        var old=GuestQuoteHttpSqlServerIT.create(alice,first);
+        rule.put("revision",1);
+        rule.put("discountValue",15);
+        status(admin.write("PUT",edit,rule),200);
+        status(admin.write("PUT",edit,rule),409);
+        var changed=send(alice,body(old),key());
+        status(changed,409);
+        require("QUOTE_CHANGED".equals(data(changed).get("code")),"Price change accepted silently");
+        var a=child(data(changed),"replacementQuote");
+        var b=GuestQuoteHttpSqlServerIT.create(bob,second);
+        require("0".equals(value("SELECT COUNT(*) FROM dbo.VoucherRedemptions")),"Quote used quota");
+        var start=new CyclicBarrier(2);
+        String ka=key(),kb=key();
+        try(var pool=Executors.newFixedThreadPool(2)){
+            var fa=pool.submit(()->{start.await(5,TimeUnit.SECONDS);return send(alice,body(a),ka);});
+            var fb=pool.submit(()->{start.await(5,TimeUnit.SECONDS);return send(bob,body(b),kb);});
+            var ra=fa.get();var rb=fb.get();
+            boolean won=ra.statusCode()==200;
+            status(won?ra:rb,200);
+            status(won?rb:ra,409);
+            var owner=won?alice:bob;
+            int id=booking(data(won?ra:rb));
+            var replay=send(owner,body(won?a:b),won?ka:kb);
+            status(replay,200);
+            require(booking(data(replay))==id,"Duplicate hold on retry");
+            require("1".equals(value("SELECT COUNT(*) FROM dbo.VoucherRedemptions WHERE state='Held'")),"Incorrect final quota");
+            for(int i=0;i<2;i++)status(owner.write("POST","/api/guest/bookings/"+id+"/cancel-hold",Map.of()),200);
+            require("1".equals(value("SELECT COUNT(*) FROM dbo.VoucherRedemptions WHERE state='Released'")),"Release replay");
+        }
+        var expiring=GuestQuoteHttpSqlServerIT.create(alice,first);
+        rule.put("revision",2);rule.put("endsAt","2031-01-15T10:51");
+        status(admin.write("PUT",edit,rule),200);
+        TIME.at("2031-01-15T10:51");
+        var expired=send(alice,body(expiring),key());
+        status(expired,409);
+        require("QUOTE_UNAVAILABLE".equals(data(expired).get("code")),"Voucher expiry was ignored");
+        pass("voucher permissions, reapproval, last quota across rooms, retry, cancellation and exact expiry");
+    }
+
     public static void main(String[] args)throws Exception{
         if(args.length==1&&"--child".equals(args[0])){require(System.getenv("DB_NAME").matches("HomestayConfirmTest_[a-f0-9]{32}"),"Unsafe test database");checks();return;}
         require(Set.of("127.0.0.1","localhost").contains(System.getenv("DB_HOST")),"Local SQL required");String name="HomestayConfirmTest_"+UUID.randomUUID().toString().replace("-","");
@@ -95,6 +154,7 @@ public final class GuestConfirmationHttpSqlServerIT {
             require("Night".equals(value("SELECT billing_unit FROM dbo.Bookings WHERE booking_id="+booking(night)))&&value("SELECT checkin_at FROM dbo.Bookings WHERE booking_id="+booking(night))==null,"Night booking corrupted hourly compatibility fields");
             status(admin.write("PUT","/api/bookings/"+booking(night)+"/cancel",Map.of()),200);
             require("Cancelled".equals(data(bob.get("/api/guest/bookings/"+booking(night))).get("status")),"Admin hold cancellation not visible to owner");
+            voucherRace(admin,alice,bob);
             pass("nightly holds retain property times and accepted totals; keys are scoped per account and admin can cancel unpaid holds");
         }
         try(var _=start(false)){

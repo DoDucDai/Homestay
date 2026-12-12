@@ -129,6 +129,15 @@ public final class GuestRoomSearchHttpSqlServerIT {
             require(((Map<?,?>)nearest.get("filters")).get("propertyId").equals("42"),"Alternative lost selected property");
             require(!alternativesResponse.body().contains("PRIVATE_GUEST_NAME"),"Alternative response contains private data");
             require(((List<?>)data(anonymous.get(nearby.replace("maxTotal=300000","maxTotal=1000"))).get("alternatives")).isEmpty(),"Alternative exceeded budget");
+            String sameSlot=hour("13:00","14:00","&guests=1&type=Single&rebookRoomId=7&includeSuggestions=true").replace("/search?","/alternatives?");
+            var options=JSON.readTree(anonymous.get(sameSlot).body()).path("alternatives");
+            var exact=options.path(0);
+            require(exact.path("shiftMinutes").asInt(-1)==0 && exact.at("/room/roomId").asInt()==8,
+                "Expected another verified single at the same property and time");
+            require(exact.at("/filters/guests").asText().equals("1") && exact.at("/filters/includeSuggestions").asText().equals("false")
+                && exact.at("/room/estimatedRoomTotal").asInt()==70000 && options.size()<=3,"Unexpected alternative price, filters or count");
+            status(anonymous.get(sameSlot.replace("rebookRoomId=7","rebookRoomId=0")),400);
+            status(anonymous.get(sameSlot.replace("guests=1&","")),400);
             status(anonymous.send("POST","/api/assistant/public-chat",Map.of("message","Tìm phòng"),false),403);
             status(anonymous.get("/api/assistant/support"),401);
             pass("nearby options respect cleaning buffers, verified capacity, exact price and budget");
@@ -214,8 +223,10 @@ public final class GuestRoomSearchHttpSqlServerIT {
             pass("pagination, sorting and literal query search work; malformed, excessive and contradictory criteria are rejected");
 
             int cleaning=book(admin,7,"10:00","11:00");com.homestay.controller.OperationsTestSupport.inspectedGuest(cleaning);status(admin.write("PUT","/api/checkin/"+cleaning,com.homestay.controller.OperationsTestSupport.checkinRevision(cleaning)),200);
+            sql("UPDATE dbo.Properties SET accepting_bookings=0 WHERE property_id=42");
             TIME.at("2031-01-15T10:10");var quote=data(admin.get("/api/checkout/preview/"+cleaning));
             PaymentLedgerHttpSqlServerIT.collect(admin,cleaning);status(admin.write("POST","/api/checkout/"+cleaning,Map.of("expectedGrandTotal",quote.get("grandTotal"),"expectedStayRevision",quote.get("stayRevision"))),200);
+            sql("UPDATE dbo.Properties SET accepting_bookings=1 WHERE property_id=42");
             String now="/api/public/rooms/7/availability?propertyId=42&billingUnit=Hour&startMode=Now&durationMinutes=30&guests=1";
             require(Boolean.FALSE.equals(child(child(data(anonymous.get(now)),"room"),"availability").get("available")),"Room exposed during actual cleaning");
             TIME.at("2031-01-15T10:40");require(Boolean.TRUE.equals(child(child(data(anonymous.get(now)),"room"),"availability").get("available")),"Exact actual cleaning boundary unavailable");
@@ -226,6 +237,8 @@ public final class GuestRoomSearchHttpSqlServerIT {
             pass("receive-now uses server time; real cleanup and overdue occupancy block search without search creating reservations");
             roomWatches(context.getBean(RoomAvailabilityWatches.class),anonymous,admin,alice,bob);
             sandboxCallbacks(anonymous,admin,alice);
+            propertyAndPhotos(anonymous,admin,alice);
+            roomInteractions(cleaning,overdue,anonymous,admin,alice,bob);
             reminderAndDesk(context.getBean(BookingReminders.class),admin,alice,bob);
             System.out.println("Passed "+passed+" public room search groups.");
         }
@@ -269,6 +282,7 @@ public final class GuestRoomSearchHttpSqlServerIT {
     private static void sandboxCallbacks(Client anonymous,Client admin,Client alice)throws Exception {
         int booking=book(admin,6,"18:00","19:00");
         sql("UPDATE dbo.Bookings SET status='PendingPayment',booker_user_id=(SELECT user_id FROM dbo.Users WHERE username='alice'),hold_expires_at='2031-01-15T17:11' WHERE booking_id="+booking);
+        sql("UPDATE dbo.Properties SET accepting_bookings=0 WHERE property_id=43");
         String basePath="/api/guest/bookings/"+booking;
         Object total=data(alice.get(basePath+"/ledger")).get("total");
         var request=alice.writeKey(basePath+"/vnpay",Map.of("expectedTotal",total),"fixture-vnpay-order-0001");
@@ -288,6 +302,7 @@ public final class GuestRoomSearchHttpSqlServerIT {
         require("00".equals(data(anonymous.get(ipn+signed(event))).get("RspCode")),"Valid sandbox notice rejected");
         require("02".equals(data(anonymous.get(ipn+signed(event))).get("RspCode")),"Repeated callback did not report prior receipt");
         require("Confirmed".equals(value("SELECT status FROM dbo.Bookings WHERE booking_id="+booking)),"IPN did not confirm paid hold");
+        sql("UPDATE dbo.Properties SET accepting_bookings=1 WHERE property_id=43");
         require("1".equals(value("SELECT COUNT(*) FROM dbo.PaymentEntries WHERE booking_id="+booking+" AND method='VnpaySandbox'")),"IPN created duplicate receipts");
         pass("sandbox redirects to its own host and only a signed exact IPN confirms a booking once");
     }
@@ -297,18 +312,149 @@ public final class GuestRoomSearchHttpSqlServerIT {
         return payload+"&vnp_SecureHash="+VnpaySandbox.sign(payload,"fixture-only-vnpay-key");
     }
 
+    private static void propertyAndPhotos(Client guest,Client admin,Client customer)throws Exception {
+        String properties="/api/admin/properties";
+        status(guest.get(properties),401);
+        status(customer.write("POST",properties,Map.of()),403);
+        int max=Integer.parseInt(value("SELECT MAX(property_id) FROM dbo.Properties"));
+        var body=new HashMap<String,Object>(Map.of("propertyName","Bờ Hồ","propertyAddress","Hà Nội",
+                "phone","0901234567","email","stay@example.com","acceptingBookings",true));
+        var created=admin.write("POST",properties,body);
+        status(created,200);
+        int property=((Number)data(created).get("propertyId")).intValue();
+        require(property>max,"Property id collision after seed");
+        status(admin.write("POST","/api/rooms",Map.of("roomCode","SKY-A","roomName","Room with a view",
+                "roomType","Double","price",400000,"hourlyPrice",90000,"propertyId",property)),200);
+        int room=Integer.parseInt(value("SELECT room_id FROM dbo.Rooms WHERE room_code='SKY-A'"));
+        facts(admin,room,2,"wifi");
+        String album="/api/admin/rooms/"+room+"/photos", detail="/api/public/rooms/"+room;
+        status(customer.write("PUT",album,Map.of()),403);
+        byte[] source=RoomImageChecks.sample("png");
+        for(int i=0;i<3;i++){
+            var upload=HttpRequest.newBuilder(URI.create(base+album)).header("Content-Type","image/png")
+                    .header("X-CSRF-TOKEN",admin.token).POST(HttpRequest.BodyPublishers.ofByteArray(source)).build();
+            status(admin.http.send(upload,HttpResponse.BodyHandlers.ofString()),200);
+        }
+        var original=JSON.readTree(admin.get(album).body());
+        var photos=original.get("photos");
+        require(photos.size()==3,"Upload count");
+        int cover=photos.get(2).get("photoId").asInt();
+        var update=Map.of("revision",original.get("revision").asText(),"photos",List.of(
+                Map.of("photoId",cover,"caption","Ban công"),photos.get(0),photos.get(1)));
+        status(admin.write("PUT",album,update),200);
+        status(admin.write("PUT",album,update),409);
+        try(var c=DBConnection.getConnection()){
+            String migration=Files.readString(Path.of("../database/migrations/032_property_room_photos.sql"));
+            try(var st=c.createStatement()){execute(st,migration);execute(st,migration);}
+        }
+        var gallery=JSON.readTree(guest.get(detail).body()).get("photos");
+        require(gallery.get(0).get("photoId").asInt()==cover && "Ban công".equals(gallery.get(0).get("caption").asText()),"Cover lost");
+        String image=gallery.get(0).get("url").asText();
+        status(guest.get(image+"?thumb=true"),200);
+        status(guest.get(image),200);
+        var night=Map.of("roomId",room,"billingUnit","Night","guests",1,"checkinDate","2031-02-02","checkoutDate","2031-02-03");
+        var quote=customer.write("POST","/api/guest/quotes",night);
+        status(quote,200);
+        body.put("revision",1);body.put("acceptingBookings",false);
+        status(admin.write("PUT",properties+"/"+property,body),200);
+        status(admin.write("PUT",properties+"/"+property,body),409);
+        status(guest.get(detail),404);
+        require(rooms(guest.get("/api/public/rooms/search?propertyId="+property+"&checkinDate=2031-02-02&checkoutDate=2031-02-03")).isEmpty(),"Paused room offered");
+        status(customer.write("POST","/api/guest/quotes",night),409);
+        status(customer.write("POST","/api/guest/quotes/"+data(quote).get("quoteId")+"/review",Map.of("expectedVersion",1)),409);
+        status(customer.write("POST","/api/guest/room-watches",Map.of("room",String.valueOf(room),"billingUnit","Night",
+                "checkinDate","2031-02-02","checkoutDate","2031-02-03")),409);
+        status(admin.write("POST","/api/bookings",Map.of("roomId",room,"customerId",1,"checkinDate","2031-02-02","checkoutDate","2031-02-03")),409);
+        status(admin.write("POST","/api/bookings",Map.of("roomId",room,"customerId",1,"billingUnit","Hour",
+                "checkinAt","2031-02-02T10:00","checkoutAt","2031-02-02T11:00")),409);
+        body.put("revision",2);body.put("acceptingBookings",true);
+        status(admin.write("PUT",properties+"/"+property,body),200);
+        status(guest.get(detail),200);
+        status(admin.write("DELETE",album+"/"+cover+"?revision="+data(admin.get(album)).get("revision"),null),200);
+        status(guest.get(image),404);
+        require(JSON.readTree(guest.get(detail).body()).get("photos").size()==2,"Wrong photo removal");
+        pass("Property pause, resumption, photo order, metadata, guest visibility and permissions");
+    }
+
+    private static void roomInteractions(int finished,int occupied,Client guest,Client admin,Client alice,Client bob)throws Exception {
+        String favorites="/api/guest/favorites";
+        status(guest.get(favorites),401);
+        status(alice.write("PUT",favorites+"/7",null),200);
+        status(alice.write("PUT",favorites+"/7",null),200);
+        status(bob.write("DELETE",favorites+"/7",null),200);
+        require(JSON.readTree(alice.get(favorites).body()).size()==1 && JSON.readTree(bob.get(favorites).body()).isEmpty(),"Favorite ownership or uniqueness");
+        status(alice.write("DELETE",favorites+"/7",null),200);
+        status(alice.write("DELETE",favorites+"/7",null),200);
+        require(JSON.readTree(alice.get(favorites).body()).isEmpty(),"Favorite not removed");
+
+        String compare="/api/public/rooms/compare?rooms=7,8&guests=1&checkinDate=2031-02-12&checkoutDate=2031-02-13";
+        var results=rooms(guest.get(compare));
+        require(ids(results).equals(List.of(7,8)) && Boolean.FALSE.equals(child(results.get(1),"availability").get("available")),"Compare selection");
+        var longer=rooms(guest.get(compare.replace("2031-02-13","2031-02-14")));
+        require(((Number)longer.getFirst().get("estimatedRoomTotal")).longValue()>((Number)results.getFirst().get("estimatedRoomTotal")).longValue(),"Compare stale price");
+        status(guest.get(compare.replace("7,8","7,8,1,2")),400);
+        status(guest.get(compare.replace("7,8","7,7")),400);
+
+        String mine="/api/guest/bookings/"+finished+"/review";
+        String publicRoom="/api/public/rooms/7";
+        sql("UPDATE dbo.Bookings SET booker_user_id=(SELECT user_id FROM dbo.Users WHERE username='alice') WHERE booking_id IN ("+finished+","+occupied+")");
+        var review=Map.of("rating",5,"comment","Căn phòng sạch và yên tĩnh");
+        status(bob.write("POST",mine,review),404);
+        status(alice.write("POST","/api/guest/bookings/"+occupied+"/review",review),409);
+        status(alice.write("POST",mine,Map.of("rating",0,"comment","Tốt")),400);
+        status(alice.write("POST",mine,Map.of("rating",5,"comment","Liên hệ 0912 345 678")),400);
+        status(alice.get("/api/admin/reviews"),403);
+        var otherSession=new Client();otherSession.login("alice");
+        try(var executor=Executors.newVirtualThreadPerTaskExecutor()){
+            var a=executor.submit(()->alice.write("POST",mine,review));
+            var b=executor.submit(()->otherSession.write("POST",mine,review));
+            var codes=new ArrayList<>(List.of(a.get().statusCode(),b.get().statusCode()));
+            Collections.sort(codes);
+            require(codes.equals(List.of(200,409)),"Duplicate submission "+codes);
+        }
+        var posted=JSON.readTree(guest.get(publicRoom+"/reviews").body());
+        require(posted.size()==1 && posted.get(0).size()==5 && !posted.get(0).has("bookingId") && !posted.get(0).has("phone"),"Public review privacy");
+        String moderate="/api/admin/reviews/"+posted.get(0).get("reviewId").asInt();
+        status(admin.write("PUT",moderate+"/reply",Map.of("reply","Cảm ơn bạn","revision",1)),200);
+        status(admin.write("PUT",moderate+"/visibility",Map.of("visible",false,"revision",2,"reason","")),400);
+        status(admin.write("PUT",moderate+"/visibility",Map.of("visible",false,"revision",2,"reason","Kiểm tra nội bộ")),200);
+        require(JSON.readTree(guest.get(publicRoom+"/reviews").body()).isEmpty() && data(guest.get(publicRoom)).get("reviewCount").equals(0),"Hidden review public");
+        status(admin.write("PUT",moderate+"/visibility",Map.of("visible",true,"revision",2,"reason","Xong")),409);
+        status(admin.write("PUT",moderate+"/visibility",Map.of("visible",true,"revision",3,"reason","Đã kiểm tra")),200);
+        var visible=guest.get(publicRoom+"/reviews").body();
+        require(visible.contains("Cảm ơn bạn")&&!visible.contains("nội bộ")&&((Number)data(guest.get(publicRoom)).get("averageRating")).doubleValue()==5.0,"Restored review or aggregate");
+        pass("Isolated favorites, scheduled comparison, concurrent review, moderation and privacy");
+    }
+
     private static void reminderAndDesk(BookingReminders reminders,Client admin,Client alice,Client bob)throws Exception {
         reminders.createDue();reminders.createDue();
         require("1".equals(value("SELECT COUNT(*) FROM dbo.BookingReminders r JOIN dbo.Bookings b ON b.booking_id=r.booking_id WHERE r.kind='Arrival' AND b.scheduled_start_at='2031-01-15T18:00' AND b.booker_user_id=(SELECT user_id FROM dbo.Users WHERE username='alice')")),"Arrival notice omitted or duplicated");
         require(alice.get("/api/guest/notices").body().contains("Nhắc nhận phòng"),"Reminder not visible to booker");
         require(!bob.get("/api/guest/notices").body().contains("Nhắc nhận phòng"),"Reminder disclosed to another account");
 
+        int stayId=Integer.parseInt(value("SELECT b.booking_id FROM dbo.Bookings b JOIN dbo.Users u ON u.user_id=b.booker_user_id WHERE u.username='alice' AND b.scheduled_start_at='2031-01-15T18:00'"));
+        String issue="/api/guest/bookings/"+stayId+"/arrival-code";
+        status(bob.write("POST",issue,Map.of()),404);
+        var qr=alice.write("POST",issue,Map.of());status(qr,200);
+        var scan=Map.of("token",data(qr).get("token"));
+        String lookup="/api/desk/arrival-lookup";
+        status(alice.write("POST",lookup,scan),403);
         status(admin.write("PUT","/api/desk/assignments",Map.of("username","alice","propertyId",42)),200);
         status(admin.write("PUT","/api/desk/assignments",Map.of("username","bob","propertyId",43)),200);
         alice.login("alice");bob.login("bob");
+        status(alice.write("POST",lookup,scan),403);
+        status(bob.write("POST",lookup,scan),200);
+        status(bob.write("POST",lookup,scan),409);
+        status(bob.write("POST",lookup,Map.of("reference","BK"+stayId)),200);
+        require("Confirmed".equals(value("SELECT status FROM dbo.Bookings WHERE booking_id="+stayId)),"QR auto check-in");
+        status(alice.get("/api/statistics/performance?month=1&year=2031"),403);
         status(alice.get("/api/operations?propertyId=42"),200);
         status(alice.get("/api/operations?propertyId=43"),403);
         status(alice.get("/api/statistics/overview"),403);
+        status(alice.get("/api/admin/properties"),403);
+        status(alice.get("/api/admin/reviews"),403);
+        status(alice.get("/api/guest/favorites"),403);
+        status(alice.write("PUT","/api/admin/rooms/1/photos",Map.of()),403);
         status(alice.get("/api/desk/assignments"),403);
         var handover=alice.writeKey("/api/desk/handover",Map.of("propertyId",42,"note","Kiểm tra phòng trước khi nhận ca."),"fixture-handover-0001");
         status(handover,200);
