@@ -29,10 +29,6 @@ services:
         sync: false
       - key: DB_PASSWORD
         sync: false
-      - key: OPENROUTER_API_KEY
-        sync: false
-      - key: OPENROUTER_MODEL
-        value: openrouter/free
       - key: AI_RAG_DB_PATH
         value: /tmp/homestay/assistant.sqlite3
       - key: MAIL_PROVIDER

@@ -1,5 +1,8 @@
 import importlib.util
+import io
+import os
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import ExitStack
 import json
 from pathlib import Path
 import tempfile
@@ -14,16 +17,41 @@ spec=importlib.util.spec_from_file_location('service',Path(__file__).resolve().p
 s=importlib.util.module_from_spec(spec)
 spec.loader.exec_module(s)
 
+class MemoryRequest:
+    """Exercise the HTTP parser and response writer without opening a listening port."""
+    def __init__(self, method, path, headers, body):
+        self.response = io.BytesIO()
+        fields = ''.join(f'{name}: {value}\r\n' for name, value in headers.items())
+        self.request = io.BytesIO(f'{method} {path} HTTP/1.0\r\n{fields}Content-Length: {len(body)}\r\n\r\n'.encode() + body)
+
+    def makefile(self, mode, *args):
+        return self.request
+
+    def sendall(self, data):
+        self.response.write(data)
+
+    def run(self):
+        s.Handler(self, ('127.0.0.1', 0), None)
+        head, payload = self.response.getvalue().split(b'\r\n\r\n', 1)
+        return int(head.split()[1]), json.loads(payload)
+
 class ServiceTest(unittest.TestCase):
     def setUp(self):
-        self.temp=Path(__file__).resolve().parents[1]/'data'/('test-'+uuid.uuid4().hex)
-        self.temp.mkdir(parents=True)
-        s.DB=self.temp/'test.db'
+        directory=Path(__file__).resolve().parents[1]/'data'
+        directory.mkdir(exist_ok=True)
+        resources=ExitStack()
+        self.addCleanup(resources.close)
+        self.temp=Path(resources.enter_context(tempfile.TemporaryDirectory(dir=directory,prefix='test-')))
+        resources.enter_context(patch.object(s,'DB',self.temp/'test.db'))
         s.initialize()
         s.LIMITS.clear()
-        self.server=s.ThreadingHTTPServer(('127.0.0.1',0),s.Handler)
-        self.thread=threading.Thread(target=self.server.serve_forever,daemon=True)
-        self.thread.start()
+        self.server=None
+        if os.getenv('HOMESTAY_TEST_IN_MEMORY')!='1':
+            self.server=s.ThreadingHTTPServer(('127.0.0.1',0),s.Handler)
+            self.addCleanup(self.server.server_close)
+            self.thread=threading.Thread(target=self.server.serve_forever,daemon=True)
+            self.thread.start()
+            self.addCleanup(self.server.shutdown)
         self.uid,self.admin=1,False
         self.auth=True
         def backend(handler,path):
@@ -33,15 +61,13 @@ class ServiceTest(unittest.TestCase):
             if path.startswith('/bookings/available-rooms'):return [{'roomId':1,'roomCode':'101','price':100,'secret':'hidden'}]
             if path=='/public/rooms/booking-terms':return {**s.BOOKING_TERMS,'scope':'Điều khoản từ Java'}
             raise AssertionError('Unexpected backend access: '+path)
-        self.backend=patch.object(s.Handler,'backend',backend)
-        self.backend.start()
-    def tearDown(self):
-        self.server.shutdown();self.server.server_close();self.backend.stop()
-        for file in self.temp.iterdir():file.unlink()
-        self.temp.rmdir()
+        resources.enter_context(patch.object(s.Handler,'backend',backend))
     def call(self,path,body=None,csrf='test-csrf',key=None):
         headers={'Content-Type':'application/json','X-CSRF-TOKEN':csrf}
         if key is not None:headers['Idempotency-Key']=key
+        if not self.server:
+            return MemoryRequest('GET' if body is None else 'POST', path, headers,
+                                 b'' if body is None else json.dumps(body).encode()).run()
         req=urllib.request.Request('http://127.0.0.1:'+str(self.server.server_port)+path,
           data=None if body is None else json.dumps(body).encode(),
           headers=headers)

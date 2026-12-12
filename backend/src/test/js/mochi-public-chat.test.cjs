@@ -40,5 +40,21 @@ const {env,Element,root}=require('./frontend-test-env.cjs');
     assert.match(card.textContent,/300\.000 ₫ cả kỳ/);
     assert.match(card.textContent,/cần cơ sở xác nhận/);
     assert.equal(card.querySelector('a').href,result);
+    e.context.fetch=async url=>({ok:true,json:async()=>url==='/api/auth/csrf'?{token:'csrf'}:{
+        success:true,answer:'So sánh cùng lịch',filters:{...filters,amenities:'wifi,balcony'},
+        rooms:[1,2,3].map(id=>({roomId:id,roomName:'Room 10'+id,estimatedRoomTotal:100000*id,
+            reasons:['Tối đa 3 khách'],features:['Wi-Fi','Ban công']}))}});
+    composer.value='So sánh phòng';
+    host.querySelector('form').events.submit({preventDefault(){}});
+    await new Promise(resolve=>setImmediate(resolve));
+    const comparison=host.querySelector('.ai-comparison');
+    assert.equal(comparison.children.length,3);
+    assert.match(comparison.textContent,/Tối đa 3 khách/);
+    assert.match(comparison.textContent,/Ban công/);
+    const target=new URL(comparison.children[1].querySelector('a').href,'https://example.test/').searchParams;
+    assert.equal(target.get('room'),'2');
+    assert.equal(target.get('amenities'),'wifi,balcony');
+    assert.equal(target.get('guests'),'2');
+    assert.equal(target.has('phone'),false);
     console.log('PASS anonymous chat uses CSRF without account lookup and hands verified dates, budget and source to booking');
 })().catch(error=>{console.error(error);process.exitCode=1;});

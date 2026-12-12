@@ -32,3 +32,17 @@ body:has(#pager-customers) .ai-mascot-hint { display:none; }
 .ai-filter-search { margin:7px 0 0; }
 .ai-response-link { display:inline-block; margin:7px 10px 0 0; }
 .ai-room .ai-room-note { color:#624b2c; }
+
+.ai-compare-heading { display:block; margin:14px 0 6px; }
+.ai-comparison { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(185px,100%),1fr)); gap:10px; }
+.ai-comparison .ai-room { min-width:0; display:flex; flex-direction:column; align-items:flex-start; padding:12px; margin:0; border:1px solid #cbdcce; background:#fcfdf9; border-radius:12px; overflow-wrap:anywhere; }
+.ai-comparison .ai-room > a { margin-top:auto; padding-top:10px; }
+.ai-room .ai-room-reason { font-weight:600; color:#21523e; }
+.ai-room .ai-room-features { color:#58675d; font-size:13px; }
+.ai-room-preferences{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:8px 0;padding:10px;border-radius:12px;background:#eff7f4;color:#23483d}
+.ai-room-preferences label{display:flex;align-items:center;gap:8px;font-size:14px;cursor:pointer}
+.ai-room-preferences input[type=checkbox]{width:18px;height:18px;accent-color:#176e59}
+.ai-room-preferences p,.ai-review-summary p{font-size:13px;line-height:1.5;margin:4px 0}
+.ai-room-preferences button{font-size:13px;white-space:normal;height:auto}
+.ai-review-summary{width:100%;margin-top:8px}
+.ai-review-summary summary{font-size:14px;font-weight:600;cursor:pointer}

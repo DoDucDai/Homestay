@@ -118,6 +118,65 @@ class PublicChatTest(unittest.TestCase):
             mochi.public_chat(body, lookup, NOW)
         self.assertEqual(error.exception.status, 503)
 
+    def test_compare_exact_codes_budget_amenities_and_privacy(self):
+        def lookup(url):
+            params = parse_qs(urlsplit(url).query)
+            self.assertEqual(params['guests'], ['2'])
+            self.assertEqual(params['amenities'], ['wifi,balcony'])
+            self.assertEqual(params['maxTotal'], ['1200000'])
+            self.assertEqual(params['checkoutDate'], ['2031-02-02'])
+            first = params['roomCode'] == ['p101']
+            return {'success': True, 'rooms': [{**ROOM, 'roomId': 1 if first else 2,
+                'roomCode': 'P101' if first else 'P102', 'estimatedRoomTotal': 900000 if first else 1000000,
+                'availability': {'available': True, 'private': 'hidden'},
+                'facts': {'verified': True, 'maxGuests': 3, 'amenities': ['wifi','balcony'], 'evidenceNote': 'hidden'}}]}
+        result = mochi.public_chat({'message': 'So sánh P101 và P102 cho 2 người, 1/2 đến 2/2, dưới 1.200.000đ, wifi, ban công'}, lookup, NOW)
+        self.assertEqual(len(result['rooms']), 2)
+        self.assertIn('100.000 đ', result['rooms'][1]['reasons'][0])
+        self.assertEqual(result['rooms'][0]['features'], ['Wi-Fi','Ban công'])
+        self.assertNotIn('hidden', str(result))
+        self.assertNotIn('secret', str(result))
+
+    def test_compare_catalog_numbers_across_messages(self):
+        lookup = Mock()
+        first = mochi.public_chat({'message':'So sánh phòng 101, 102 và 103 cho 2 người'}, lookup, NOW)
+        self.assertTrue(first['needsFilters'])
+        lookup.assert_not_called()
+        lookup.return_value = {'success':True, 'rooms':[]}
+        result = mochi.public_chat({'message':'ngày mai qua đêm','filters':first['filters']}, lookup, NOW)
+        codes = [parse_qs(urlsplit(call.args[0]).query)['roomCode'][0] for call in lookup.call_args_list]
+        self.assertEqual(codes,['room 101','room 102','room 103'])
+        events=[parse_qs(urlsplit(call.args[0]).query)['eventId'][0] for call in lookup.call_args_list]
+        self.assertEqual(len(set(events)),1)
+        self.assertTrue(result['canWatch'])
+
+    def test_compare_limit_and_missing_calendar_do_not_query(self):
+        lookup = Mock()
+        result = mochi.public_chat({'message':'so sanh P101 P102 P103 P104 mai qua dem'}, lookup, NOW)
+        self.assertIn('tối đa 3', result['answer'])
+        partial = mochi.public_chat({'message':'goi y phong co may chieu cho 3 nguoi duoi 1,5 trieu'}, lookup, NOW)
+        self.assertTrue(partial['needsFilters'])
+        lookup.assert_not_called()
+        lookup.return_value = {'success': True, 'rooms': [ROOM]}
+        result = mochi.public_chat({'message':'ngay mai qua dem','filters':partial['filters']}, lookup, NOW)
+        self.assertEqual(result['filters']['maxTotal'],'1500000')
+        self.assertEqual(result['filters']['amenities'],'projector')
+        self.assertEqual(result['filters']['guests'],'3')
+
+    def test_holiday_price_is_taken_from_backend_even_with_a_cheaper_base_price(self):
+        lookup = Mock(return_value={'success': True, 'rooms': [{**ROOM,'price':100000,'estimatedRoomTotal':1800000}]})
+        result = mochi.public_chat({'message':'Phòng ngày lễ 30/4 đến 1/5 cho 2 người, dưới 2 triệu'},lookup,NOW)
+        query = parse_qs(urlsplit(lookup.call_args.args[0]).query)
+        self.assertEqual(query['checkinDate'],['2031-04-30'])
+        self.assertEqual(query['checkoutDate'],['2031-05-01'])
+        self.assertEqual(result['rooms'][0]['estimatedRoomTotal'],1800000)
+        self.assertIn('200.000 đ',result['rooms'][0]['reasons'][0])
+
+    def test_unavailable_or_unpriced_rooms_never_recommended(self):
+        for patch in [{'estimatedRoomTotal':None}, {'availability':{'available':False}}]:
+            with self.assertRaises(mochi.Problem):
+                mochi.public_chat({'message':'mai qua dem'}, Mock(return_value={'success':True,'rooms':[{**ROOM, **patch}]}), NOW)
+
     def test_public_handler_without_login_csrf_cookie_or_model_key(self):
         handler = object.__new__(mochi.Handler)
         body = json.dumps({'message': 'Đặt phòng như thế nào?'}).encode()

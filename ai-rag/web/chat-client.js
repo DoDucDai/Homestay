@@ -34,11 +34,13 @@ window.HomestayChat = {
   let busy = false, disposed = false, messages = [];
   let dateHint = '', useFilledFilters = false;
   const fields = {};
+  let retained = {};
+  const amenityNames={wifi:'Wi-Fi',air_conditioning:'Điều hòa',kitchen:'Bếp',projector:'Máy chiếu',bathtub:'Bồn tắm',balcony:'Ban công',private_bathroom:'Phòng tắm riêng',hot_water:'Nước nóng',sofa:'Sofa',toiletries:'Đồ dùng vệ sinh',reading_corner:'Góc đọc'};
   const selection = () => {
-   const filters = {};
+   const filters = {...retained};
    const unit = fields.billingUnit.value;
    const now = fields.startMode.checked;
-   const keys = ['billingUnit', 'guests', 'maxTotal', 'roomCode', ...(unit === 'Hour' ? (now ? ['durationMinutes'] : ['checkinAt', 'checkoutAt']) : ['checkinDate', 'checkoutDate'])];
+   const keys = ['billingUnit', 'guests', 'maxTotal', 'roomCode', 'amenities', ...(unit === 'Hour' ? (now ? ['durationMinutes'] : ['checkinAt', 'checkoutAt']) : ['checkinDate', 'checkoutDate'])];
    for (const key of keys) if (fields[key].value.trim()) {
     filters[key] = fields[key].type === 'datetime-local' ? fields[key].value + '+07:00' : fields[key].value.trim();
    }
@@ -76,6 +78,14 @@ window.HomestayChat = {
   const budget = field('maxTotal', 'Ngân sách cả kỳ (đ)', 'number');
   budget.min = '0'; budget.max = '999999999999';
   field('roomCode', 'Mã phòng nếu có', 'text').maxLength = 50;
+  const amenity = field('amenities','Tiện nghi','select');
+  function amenityOption(value,label){
+   const option=el('option',label);
+   option.value=value;
+   amenity.append(option);
+  }
+  amenityOption('','Không giới hạn');
+  for(const [key,label] of Object.entries(amenityNames))amenityOption(key,label);
   field('includeSuggestions', 'Xem phòng có sức chứa gợi ý', 'checkbox');
   const today = new Date(Date.now() + 7 * 3600000).toISOString().slice(0, 10);
   for (const [key, label] of [['checkinDate', 'Ngày nhận'], ['checkoutDate', 'Ngày trả']]) {
@@ -108,7 +118,7 @@ window.HomestayChat = {
   const status = el('p', '', 'ai-chat-status');
   status.setAttribute('role', 'status');
   const suggestions = el('div', '', 'ai-prompts');
-  for (const question of ['Tìm phòng trống cho tôi', 'Đặt phòng như thế nào?', 'Khi nào cần thanh toán giữ chỗ?']) {
+  for (const question of ['So sánh phòng ngày mai qua đêm cho 2 người', 'Đặt phòng như thế nào?', 'Khi nào cần thanh toán giữ chỗ?']) {
    const button = el('button', question);
    button.type = 'button';
    button.onclick = () => { input.value = question; resizeInput(); input.focus(); };
@@ -136,7 +146,7 @@ window.HomestayChat = {
    }
    row.append(details);
   }
-  const welcome = append('assistant', 'Bạn muốn ở theo giờ hay qua đêm? Hãy gửi lịch, số khách và ngân sách, hoặc hỏi Mochi cách đặt phòng.');
+  const welcome = append('assistant', 'Bạn muốn ở theo giờ hay qua đêm? Hãy gửi lịch, số khách và ngân sách, hoặc chọn tiện nghi và độ yên tĩnh trong bộ lọc.');
   if (!compact) {
    welcome.classList.add('ai-welcome');
    const portrait = el('img');
@@ -149,6 +159,35 @@ window.HomestayChat = {
   search.type = 'button';
   search.onclick = () => ask('Tìm phòng theo bộ lọc', false, true);
   dateControl.append(dateSummary, dates, search);
+  const preferenceKey='homestay-mochi-preferences-v1';
+  const quiet=el('input');quiet.type='checkbox';
+  const quietLabel=el('label','Quan tâm độ yên tĩnh');quietLabel.append(quiet);
+  const savePrefs=el('button','Lưu sở thích trên máy này','btn btn-secondary');
+  const clearPrefs=el('button','Xóa sở thích','btn btn-secondary');
+  savePrefs.type=clearPrefs.type='button';
+  const note=el('p','Mặc định chỉ dùng trong cuộc trò chuyện. Nếu lưu, người dùng cùng trình duyệt cũng thấy lựa chọn này.');
+  note.setAttribute('role','status');
+  const prefs=el('div','','ai-room-preferences');
+  prefs.append(quietLabel,savePrefs,clearPrefs,note);
+  dateControl.append(prefs);
+  try{
+   const stored=JSON.parse(localStorage.getItem(preferenceKey)||'null');
+   if(stored){
+    if(Object.hasOwn(amenityNames,stored.amenity))amenity.value=stored.amenity;
+    quiet.checked=stored.quiet===true;
+    note.textContent='Đang dùng sở thích lưu trên trình duyệt này.';
+   }
+  }catch{}
+  savePrefs.onclick=()=>{
+   try{
+    localStorage.setItem(preferenceKey,JSON.stringify({amenity:amenity.value,quiet:quiet.checked}));
+    note.textContent='Đã lưu lựa chọn tiện nghi và độ yên tĩnh trên máy này.';
+   }catch{note.textContent='Trình duyệt không cho phép lưu sở thích.';}
+  };
+  clearPrefs.onclick=()=>{
+   try{localStorage.removeItem(preferenceKey);quiet.checked=false;amenity.value='';updateDates();note.textContent='Đã xóa sở thích trên máy này.';}
+   catch{note.textContent='Không thể xóa sở thích. Kiểm tra quyền lưu trữ của trình duyệt.';}
+  };
   const handoff = el('a', 'Đặt phòng trực tiếp', 'ai-booking-link');
   function updateDates() {
    const hour = fields.billingUnit.value === 'Hour';
@@ -163,6 +202,12 @@ window.HomestayChat = {
   }
   function setSelection(filters, applyOnNextMessage = false) {
    useFilledFilters = applyOnNextMessage;
+   retained = {};
+   for(const key of ['propertyId','type','minTotal'])if(filters[key])retained[key]=filters[key];
+   const combo=filters.amenities?.split(',')||[];
+   if(combo.length>1 && combo.every(key=>Object.hasOwn(amenityNames,key)) &&
+       !Array.from(amenity.options).some(o=>o.value===filters.amenities))
+       amenityOption(filters.amenities,combo.map(key=>amenityNames[key]).join(' + '));
    dateHint = filters.billingUnit === 'Hour' ? filters.checkinDate || '' : '';
    for (const key of Object.keys(fields)) {
     const field = fields[key];
@@ -191,12 +236,37 @@ window.HomestayChat = {
    if (room.propertyName) card.append(el('p', room.propertyName));
    if (start && end) card.append(el('p', start + ' → ' + end + ' (giờ VN)'));
    if (Number.isFinite(estimate)) card.append(el('p', estimate.toLocaleString('vi-VN') + ' ₫ cả kỳ · Chưa gồm dịch vụ'));
+   for(const reason of room.reasons||[])card.append(el('p',reason,'ai-room-reason'));
+   if(room.features?.length)card.append(el('p',room.features.join(' · '),'ai-room-features'));
    if (room.availability?.capacityConfirmed === false) {
     card.append(el('p', 'Sức chứa và tiện nghi cần cơ sở xác nhận.', 'ai-room-note'));
    }
    const choose = el('a', 'Chọn phòng này ↗');
    choose.href = HomestayChat.bookingHref({roomId: room.roomId, filters, alternative});
    card.append(choose);
+   if(Number.isInteger(room.roomId)&&room.roomId>0){
+    const detail=el('details','','ai-review-summary');
+    const info=el('p'),source=el('a','Đọc nhận xét gốc ↗');
+    source.href='explore.html?room='+room.roomId+'#room-reviews';
+    detail.append(el('summary','Khách đã ở nói gì?'),info,source);
+    detail.ontoggle=async()=>{
+     if(!detail.open)return;
+     info.textContent='Đang đọc nhận xét công khai…';
+     try{
+      const response=await fetch('/api/public/rooms/'+room.roomId+'/insights',{cache:'no-store',signal:AbortSignal.timeout(8000)});
+      if(!response.ok)throw Error();
+      const s=await response.json();
+      if(!Number.isInteger(s.samples))throw Error();
+      const sound='Yên tĩnh được nhắc '+s.quiet+' lần, tiếng ồn hoặc ồn ào '+s.noise+' lần.';
+      const cleaning='Có '+s.cleanliness+' nhận xét nhắc đến vệ sinh.';
+      info.textContent=s.samples<5?'Chưa đủ nhận xét để tổng hợp ('+s.samples+'/5).':
+        s.positive+'/'+s.samples+' đánh giá công khai từ 4 sao. '+(quiet.checked?sound+' '+cleaning:cleaning+' '+sound)+
+        ' Số lượt nhắc không thể hiện lời khen hay phàn nàn.';
+     }catch{info.textContent='Chưa tải được nhận xét. Vui lòng mở lại sau.';}
+    };
+    card.append(detail);
+    if(quiet.checked)detail.open=true;
+   }
    row.append(card);
   }
   function addActions(row, links, filters) {
@@ -209,7 +279,12 @@ window.HomestayChat = {
   }
   async function ask(message, clearComposer = false, structuredSearch = false) {
    if (!message || busy) return;
-   const filters = structuredSearch || useFilledFilters ? selection() : {};
+   const normalized=message.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/đ/g,'d');
+   const followup=/\b(so sanh|re hon|re nhat|them|nguoi|khach|ngan sach|duoi|to[i] da|wifi|ban cong|bon tam|may chieu|dieu hoa|bep)\b/.test(normalized)
+       && !/\b(mai|hom nay|ngay kia|thu [2-7]|\d+\/\d+)\b/.test(normalized);
+   const filters = structuredSearch || useFilledFilters || followup ? selection() : {};
+   if(!filters.amenities&&amenity.value)filters.amenities=amenity.value;
+   if(/\b(yen tinh|it on|cach am)\b/.test(normalized))quiet.checked=true;
    busy = true;
    onBusy(true);
    const controls = [send, search, ...suggestions.querySelectorAll('button'), ...Object.values(fields)];
@@ -236,7 +311,13 @@ window.HomestayChat = {
     addSources(row, data.sources);
     if (data.filters) setSelection(data.filters, Boolean(data.needsFilters));
     if (data.needsFilters) dateControl.open = true;
-    for (const room of data.rooms || []) addRoom(row, room, data.filters || filters);
+    if(data.rooms?.length>1){
+     const cards=el('div','','ai-comparison');
+     cards.setAttribute('aria-label','So sánh giá và tiện nghi cùng kỳ');
+     cards.setAttribute('role','group');
+     row.append(el('strong','So sánh '+data.rooms.length+' phòng','ai-compare-heading'),cards);
+     for(const room of data.rooms.slice(0,3))addRoom(cards,room,data.filters||filters);
+    }else if(data.rooms?.length)addRoom(row,data.rooms[0],data.filters||filters);
     for (const option of data.alternatives || []) addRoom(row, option.room, option.filters, true);
     if (data.canWatch) {
      const watch = el('a', 'Báo tôi khi có phòng', 'ai-response-link');

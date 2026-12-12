@@ -13,6 +13,7 @@ import sqlite3
 import threading
 import time
 import unicodedata
+import uuid
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -200,7 +201,7 @@ def public_intent(question):
         ('arrival', r'\b(?:giay to|cccd|cmnd|can cuoc|ho chieu|thu tuc|gio nhan phong|gio tra phong)\b'),
         ('booking_help', r'\b(?:cach dat phong|dat phong (?:nhu the nao|the nao|ra sao|kieu gi)|dat phong o dau|huong dan dat)\b'),
         ('services', r'\b(?:them dich vu|chon dich vu|dat dich vu|dich vu gi|dich vu kem)\b'),
-        ('search', r'\b(?:phong|hom nay|ngay mai|mai|ngay kia|cuoi tuan|qua dem|qua ngay|qua toi|tieng|\d+\s*h|\d+\s*gio)\b'),
+        ('search', r'\b(?:so sanh|goi y|re nhat|phong|hom nay|ngay mai|mai|ngay kia|cuoi tuan|qua dem|qua ngay|qua toi|tieng|\d+\s*h|\d+\s*gio)\b'),
     )
     return next((intent for intent, pattern in patterns if re.search(pattern, question)), 'search' if ROOM_CODE.search(question) else 'unknown')
 
@@ -228,6 +229,10 @@ def date_in_question(question, today):
 
 
 def money_in_question(question):
+    # Handle thousands grouping before decimal shorthand such as 1,5 triệu.
+    grouped = re.search(r'\b(?:duoi|toi da|khong qua|ngan sach(?: la)?|tam|khoang)\s+(\d{1,3}(?:[.,]\d{3}){2,3})\s*(?:dong|d)?\b', question)
+    if grouped:
+        return re.sub(r'\D', '', grouped[1])
     amounts = re.finditer(r'\b(?:duoi|toi da|khong qua|ngan sach(?: la)?|tam|khoang)\s+(\d{1,12}(?:[.,]\d{1,3})?)\s*(trieu|nghin|ngan|dong|tr|k|d)?\b', question)
     for amount in amounts:
         number, unit = amount.groups()
@@ -257,19 +262,32 @@ def clock_in_question(token):
     return dt.time(hour, minute)
 
 
+AMENITIES = {
+    'wifi': ('Wi-Fi', r'wi[ -]?fi'), 'air_conditioning': ('Điều hòa', r'dieu hoa|may lanh'),
+    'kitchen': ('Bếp', r'bep'), 'projector': ('Máy chiếu', r'may chieu'),
+    'bathtub': ('Bồn tắm', r'bon tam'), 'balcony': ('Ban công', r'ban cong'),
+    'private_bathroom': ('Phòng tắm riêng', r'phong tam rieng|ve sinh rieng'),
+    'hot_water': ('Nước nóng', r'nuoc nong'), 'sofa': ('Sofa', r'sofa'),
+    'toiletries': ('Đồ dùng vệ sinh', r'do dung ve sinh'), 'reading_corner': ('Góc đọc', r'goc doc')
+}
+
+
 def chat_selection(question, filters, now):
     selection = dict(filters)
     selection.setdefault('includeSuggestions', 'false')
+    requested = [code for code, (_, pattern) in AMENITIES.items() if re.search(r'\b(?:' + pattern + r')\b', question)]
+    if requested:
+        selection['amenities'] = ','.join(requested)
     room_code = ROOM_CODE.search(question)
     if room_code:
-        selection.setdefault('roomCode', room_code[0])
+        selection['roomCode'] = room_code[0]
     guests = re.search(r'\b(\d{1,2}|mot|hai|ba|bon|nam|sau)\s+(?:nguoi|khach)\b', question)
     if guests:
         word = guests[1]
-        selection.setdefault('guests', word if word.isdigit() else str(('mot', 'hai', 'ba', 'bon', 'nam', 'sau').index(word) + 1))
+        selection['guests'] = word if word.isdigit() else str(('mot', 'hai', 'ba', 'bon', 'nam', 'sau').index(word) + 1)
     budget = money_in_question(question)
     if budget is not None:
-        selection.setdefault('maxTotal', budget)
+        selection['maxTotal'] = budget
     clock = r'\d{1,2}\s*(?:h\s*\d{2}|h|:\d{2}|gio)(?:\s*(?:sang|chieu|toi|trua))?'
     time_range = re.search(r'\b(' + clock + r')\s*(?:den|toi|[-–])\s*(' + clock + r')\b', question)
     duration = re.search(r'\b(?:(?:o|thue|luu tru)(?: trong)?\s+(\d{1,3}|mot|hai|ba|bon|nam|sau)\s*gio|(\d{1,3}|mot|hai|ba|bon|nam|sau)\s*(?:tieng|gio dong ho))\b', question)
@@ -278,23 +296,41 @@ def chat_selection(question, filters, now):
         count = duration[1] or duration[2]
         duration_hours = int(count) if count.isdigit() else ('mot', 'hai', 'ba', 'bon', 'nam', 'sau').index(count) + 1
     hourly = bool(time_range or duration or re.search(r'\b(?:theo gio|nhan ngay|o ngay|\d{1,2}\s*(?:gio|h|:\d{2}))\b', question))
-    mode = selection.setdefault('billingUnit', 'Hour' if hourly else 'Night')
+    if hourly:
+        selection['billingUnit'] = 'Hour'
+    elif re.search(r'\b(?:qua dem|\d+ dem)\b', question):
+        selection['billingUnit'] = 'Night'
+    mode = selection.setdefault('billingUnit', 'Night')
     if mode not in ('Hour', 'Night'):
         raise Problem(400, 'Chọn hình thức lưu trú theo giờ hoặc qua đêm.')
     day = date_in_question(question, now.date())
     if day:
-        selection.setdefault('checkinDate', day.isoformat())
+        if day.isoformat() != selection.get('checkinDate'):
+            for key in ('checkoutDate', 'checkinAt', 'checkoutAt'):
+                selection.pop(key, None)
+        selection['checkinDate'] = day.isoformat()
+    if time_range:
+        for key in ('startMode', 'durationMinutes', 'checkinAt', 'checkoutAt'):
+            selection.pop(key, None)
     if mode == 'Night':
         nights = re.search(r'\b(\d{1,2})\s+dem\b', question)
+        dates = re.findall(r'\b\d{1,2}/\d{1,2}(?:/\d{4})?\b', question)
+        if len(dates) == 2:
+            selection['checkoutDate'] = date_in_question(dates[1], now.date()).isoformat()
+        if not day and selection.get('checkinDate'):
+            try:
+                day = dt.date.fromisoformat(selection['checkinDate'])
+            except ValueError:
+                raise Problem(400, 'Ngày nhận phòng chưa hợp lệ.') from None
         if day and (nights or re.search(r'\b(?:qua dem|mot dem)\b', question)):
             count = int(nights[1]) if nights else 1
-            selection.setdefault('checkoutDate', (day + dt.timedelta(days=count)).isoformat())
+            selection['checkoutDate'] = (day + dt.timedelta(days=count)).isoformat()
         ready = selection.get('checkinDate') and selection.get('checkoutDate')
         return selection, None if ready else 'Bạn chọn ngày nhận và ngày trả phòng giúp mình nhé.'
     if selection.get('startMode') == 'Now' or re.search(r'\b(?:nhan ngay|o ngay|ngay bay gio)\b', question):
         selection['startMode'] = 'Now'
         if duration_hours is not None:
-            selection.setdefault('durationMinutes', str(duration_hours * 60))
+            selection['durationMinutes'] = str(duration_hours * 60)
         ready = selection.get('durationMinutes')
         return selection, None if ready else 'Bạn muốn ở bao lâu? Chọn thời lượng trong bộ lọc hoặc cho mình số tiếng.'
     if selection.get('checkinAt') and selection.get('checkoutAt'):
@@ -330,8 +366,64 @@ def chat_selection(question, filters, now):
 
 
 def public_room(row):
-    return {key: row.get(key) for key in ('roomId', 'roomCode', 'roomName', 'propertyName', 'propertyId',
-            'estimatedRoomTotal', 'nights', 'billedHours', 'selection', 'availability')}
+    if not isinstance(row, dict) or type(row.get('roomId')) is not int or row['roomId'] <= 0:
+        raise Problem(503, 'Chưa đọc được thông tin phòng. Vui lòng tra lại.')
+    price = row.get('estimatedRoomTotal')
+    if type(price) not in (int, float) or not 0 < price <= 999999999999 or int(price) != price:
+        raise Problem(503, 'Chưa kiểm tra được giá phòng. Vui lòng tra lại.')
+    room = {k: row.get(k) for k in ('roomId', 'roomCode', 'roomName', 'propertyName', 'propertyId',
+                                    'estimatedRoomTotal', 'nights', 'billedHours')}
+    room['estimatedRoomTotal'] = int(price)
+    for key, allowed in [('selection', ('scheduledStartAt', 'scheduledEndAt', 'billingUnit')),
+                         ('availability', ('available', 'capacityConfirmed', 'checkedAt'))]:
+        item = row.get(key) or {}
+        if not isinstance(item, dict):
+            raise Problem(503, 'Chưa xác minh được lịch trống.')
+        room[key] = {k: item[k] for k in allowed if k in item}
+    if room['availability'].get('available', True) is not True:
+        raise Problem(503, 'Lịch phòng vừa thay đổi. Bạn tra lại giúp mình nhé.')
+    facts = row.get('facts') or {}
+    if isinstance(facts, dict) and facts.get('verified') is True:
+        room['capacity'] = facts.get('maxGuests')
+        room['bedCount'] = facts.get('bedCount')
+        room['features'] = [AMENITIES[key][0] for key in facts.get('amenities', []) if key in AMENITIES]
+    else:
+        room['availability']['capacityConfirmed'] = False
+    return room
+
+
+def vnd(value):
+    return f'{value:,}'.replace(',', '.') + ' đ'
+
+
+def explain_rooms(rooms, criteria):
+    cheapest = min(room['estimatedRoomTotal'] for room in rooms)
+    for room in rooms:
+        price = room['estimatedRoomTotal']
+        reasons = []
+        if len(rooms) > 1:
+            reasons.append('Giá thấp nhất trong nhóm' if price == cheapest else 'Cao hơn mức thấp nhất ' + vnd(price - cheapest))
+        if criteria.get('maxTotal', '').isdigit():
+            spare = int(criteria['maxTotal']) - price
+            if spare >= 0:
+                reasons.append('Vừa ngân sách' if not spare else 'Thấp hơn ngân sách ' + vnd(spare))
+        if room.get('capacity'):
+            reasons.append(f"Tối đa {room['capacity']} khách")
+        if room.get('bedCount'):
+            reasons.append(f"{room['bedCount']} giường")
+        room['reasons'] = reasons
+    return rooms
+
+
+def room_codes(question, previous=''):
+    # Catalog entries are named "Room 101". A bare price, date or guest count is not a room code.
+    codes = ROOM_CODE.findall(question)
+    for group in re.finditer(r'\b(?:phong|room|so sanh)\s+((?:\d{3}\b)(?:\s*(?:,|va|voi|hay|hoac)\s*\d{3}\b)*)', question):
+        codes.extend('room ' + code for code in re.findall(r'\d{3}', group[1]))
+    if not codes and previous:
+        codes = [s.strip() for s in previous.casefold().split(',')]
+        codes = ['room ' + s if re.fullmatch(r'\d{3}', s) else s for s in codes if s]
+    return list(dict.fromkeys(codes))
 
 
 def public_chat(body, lookup, now=None):
@@ -366,6 +458,17 @@ def public_chat(body, lookup, now=None):
         return {'intent': intent, 'answer': 'Mình có thể tìm phòng theo lịch, giải thích cách đặt hoặc hướng dẫn liên hệ hỗ trợ. Bạn muốn ở theo giờ hay qua đêm?', 'links': [BOOKING_LINK, SUPPORT_LINK]}
 
     selection, clarification = chat_selection(question, filters, now or dt.datetime.now(VN_TIME))
+    codes = room_codes(question, filters.get("roomCode", ""))
+    if len(codes) > 3:
+        return {'intent': 'search', 'answer': 'Bạn chọn tối đa 3 mã phòng để mình so sánh cùng lịch nhé.'}
+    if len(codes) == 1:
+        selection['roomCode'] = codes[0]
+    elif codes:
+        if clarification:
+            clarification += ' Mình sẽ so sánh ' + ', '.join(codes).upper() + '.'
+            selection['roomCode'] = ', '.join(codes)
+        else:
+            selection.pop('roomCode', None)
     result = {'intent': 'search', 'filters': selection, 'links': [BOOKING_LINK]}
     if clarification:
         return {**result, 'answer': clarification, 'needsFilters': True}
@@ -373,20 +476,39 @@ def public_chat(body, lookup, now=None):
         criteria = {key: value for key, value in selection.items() if key not in ('checkinDate', 'checkoutDate')}
     else:
         criteria = {key: value for key, value in selection.items() if key not in ('checkinAt', 'checkoutAt', 'startMode', 'durationMinutes')}
-    query = urllib.parse.urlencode({**criteria, 'sort': 'price-up', 'limit': '3'})
-    matched = lookup('/public/rooms/search?' + query)
-    if not isinstance(matched, dict) or matched.get('success') is not True or not isinstance(matched.get('rooms'), list):
-        raise Problem(503, 'Chưa kiểm tra được phòng trống. Hãy thử lại.')
-    rooms = [public_room(row) for row in matched['rooms'][:3]]
-    checked = {'rooms': rooms, 'checkedAt': matched.get('checkedAt')}
+    query = urllib.parse.urlencode({**criteria, 'sort': 'price-up', 'limit': '3', 'eventId': str(uuid.uuid4())})
+    rooms, missing = [], []
+    for code in codes if len(codes) > 1 else [None]:
+        search_query = query if not code else query + '&' + urllib.parse.urlencode({'roomCode': code})
+        matched = lookup('/public/rooms/search?' + search_query)
+        if not isinstance(matched, dict) or matched.get('success') is not True or not isinstance(matched.get('rooms'), list):
+            raise Problem(503, 'Chưa kiểm tra được phòng trống. Hãy thử lại.')
+        if code and not matched['rooms']:
+            missing.append(code.upper())
+        for row in matched['rooms'][:1 if code else 3]:
+            rooms.append(public_room(row))
+    checked = {'rooms': explain_rooms(rooms, criteria) if rooms else [], 'checkedAt': matched.get('checkedAt')}
     if rooms:
-        return {**result, **checked, 'answer': 'Đây là các phòng phù hợp theo lịch đã kiểm tra. Giá tạm tính cả kỳ chưa gồm dịch vụ và chưa giữ chỗ.'}
+        response = 'Mình đã so sánh các phòng cùng lịch ở.' if len(rooms)>1 else 'Mình tìm được một phòng theo bộ lọc.'
+        if missing:
+            response += ' Chưa tìm được phòng phù hợp với mã ' + ', '.join(missing) + '.'
+        if not criteria.get('guests'):
+            response += ' Bạn cho biết số khách để mình kiểm tra sức chứa nhé.'
+        return {**result, **checked, 'answer': response + ' Giá tạm tính cả kỳ chưa gồm dịch vụ và chưa giữ chỗ.'}
+    if len(codes)>1:
+        return {**result, **checked, 'answer': 'Không có mã nào phù hợp với lịch và bộ lọc này. Bạn có thể theo dõi lịch ở tất cả phòng hoặc đổi ngày.',
+                'canWatch': criteria.get('startMode') != 'Now'}
     checked['canWatch'] = criteria.get('startMode') != 'Now'
     try:
         fallback = lookup('/public/rooms/alternatives?' + query)
         if not isinstance(fallback, dict) or fallback.get('success') is not True or not isinstance(fallback.get('alternatives'), list):
             raise Problem(503, 'Không kiểm tra được lịch thay thế.')
-        alternatives = [{**option, 'room': public_room(option['room'])} for option in fallback['alternatives'][:3]]
+        alternatives = []
+        for option in fallback['alternatives'][:3]:
+            if not isinstance(option, dict) or not isinstance(option.get('filters'), dict):
+                raise Problem(503, 'Chưa xác minh được lịch thay thế.')
+            alternatives.append({'room': public_room(option.get('room')), 'shiftMinutes': option.get('shiftMinutes'),
+                                 'filters': {k: v for k, v in option['filters'].items() if k in PUBLIC_FILTERS}})
     except (OSError, Problem):
         return {**result, **checked, 'answer': 'Lịch đã chọn chưa có phòng phù hợp. Chưa kiểm tra được lịch gần nhất, bạn có thể thử lại hoặc đổi bộ lọc.'}
     answer_text = ('Lịch đã chọn chưa có phòng phù hợp. Đây là các lịch gần nhất còn phòng vừa được kiểm tra.' if alternatives else
