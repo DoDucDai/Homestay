@@ -13,7 +13,8 @@ service=importlib.util.module_from_spec(service_spec);service_spec.loader.exec_m
 
 class KnowledgeImportTest(unittest.TestCase):
     def setUp(self):
-        self.temp=ROOT/'data'/('knowledge-test-'+uuid.uuid4().hex);self.temp.mkdir()
+        self.temp=ROOT/'data'/('knowledge-test-'+uuid.uuid4().hex)
+        self.temp.mkdir(parents=True)
         self.db=self.temp/'test.sqlite3'
         with sqlite3.connect(self.db) as db:
             db.execute('CREATE TABLE documents(id INTEGER PRIMARY KEY,title TEXT,content TEXT,version INTEGER DEFAULT 1,updated_by INTEGER)')
