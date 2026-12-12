@@ -22,6 +22,8 @@ import java.util.*;
 @RestController
 @RequestMapping("/api/auth")
 public class AuthController {
+    @org.springframework.beans.factory.annotation.Value("${homestay.upgrade.enabled:true}")
+    private boolean upgradeEnabled=true;
     private final AuthenticationManager manager;
     private final PasswordEncoder encoder;
     private final SecurityContextRepository repository;
@@ -83,6 +85,7 @@ public class AuthController {
     public Map<String,Object> me(Authentication auth) throws SQLException {
         AppUser user=(AppUser)auth.getPrincipal();
         Map<String,Object> profile=new HashMap<>(user.profile());
+        if(!upgradeEnabled)profile.put("upgradeDisabled",true);
         profile.put("emailVerificationEnabled",settings.emailVerificationEnabled());
         profile.put("emailVerificationAvailable",emailActions.verificationAvailable());
         try(Connection conn=DBConnection.getConnection();PreparedStatement st=conn.prepareStatement(

@@ -127,8 +127,8 @@ public class SecurityConfig {
                 .requestMatchers(HttpMethod.POST,"/api/assistant/public-chat").permitAll()
                 .requestMatchers("/api/assistant/documents","/api/assistant/support/reply").hasRole("ADMIN")
                 .requestMatchers("/api/assistant/**").hasAnyRole("ADMIN","CUSTOMER")
-                .requestMatchers(HttpMethod.GET,"/api/public/rooms","/api/public/rooms/*","/api/public/rooms/*/availability","/api/public/properties","/api/public/services").permitAll()
-                .requestMatchers(HttpMethod.HEAD,"/api/public/rooms","/api/public/rooms/*","/api/public/rooms/*/availability","/api/public/properties","/api/public/services").permitAll()
+                .requestMatchers(HttpMethod.GET,"/api/public/room-photos/*","/api/public/rooms","/api/public/rooms/*","/api/public/rooms/*/availability","/api/public/rooms/*/reviews","/api/public/properties","/api/public/services").permitAll()
+                .requestMatchers(HttpMethod.HEAD,"/api/public/room-photos/*","/api/public/rooms","/api/public/rooms/*","/api/public/rooms/*/availability","/api/public/rooms/*/reviews","/api/public/properties","/api/public/services").permitAll()
                 .requestMatchers(HttpMethod.GET,"/api/auth/csrf").permitAll()
                 .requestMatchers(HttpMethod.POST,"/api/auth/login","/api/auth/register","/api/auth/forgot-password","/api/auth/reset-password").permitAll()
                 .requestMatchers("/api/auth/profile","/api/auth/me","/api/auth/logout","/api/auth/change-password","/api/auth/email-verification/**","/pages/account.html").hasAnyRole("ADMIN","CUSTOMER","RECEPTIONIST")
@@ -155,17 +155,28 @@ public class SecurityConfig {
                 .requestMatchers(HttpMethod.POST,"/api/guest/bookings/*/vnpay").hasRole("CUSTOMER")
                 .requestMatchers(HttpMethod.GET,"/api/guest/room-watches").hasAnyRole("ADMIN","CUSTOMER")
                 .requestMatchers(HttpMethod.POST,"/api/guest/room-watches","/api/guest/room-watches/*/cancel","/api/guest/room-watches/*/read").hasAnyRole("ADMIN","CUSTOMER")
+                .requestMatchers("/api/guest/bookings/*/review").hasRole("CUSTOMER")
+                .requestMatchers(HttpMethod.POST,"/api/guest/bookings/*/arrival-code").hasAnyRole("CUSTOMER","ADMIN")
+                .requestMatchers(HttpMethod.POST,"/api/desk/arrival-lookup").hasAnyRole("ADMIN","RECEPTIONIST")
+                .requestMatchers("/api/guest/favorites","/api/guest/favorites/*").hasAnyRole("CUSTOMER","ADMIN")
+                .requestMatchers("/api/admin/reviews","/api/admin/reviews/*/reply","/api/admin/reviews/*/visibility","/pages/reviews.html").hasRole("ADMIN")
+                .requestMatchers("/api/admin/vouchers","/api/admin/vouchers/*","/pages/vouchers.html").hasRole("ADMIN")
+                .requestMatchers("/api/admin/expenses","/api/admin/expenses/**").hasRole("ADMIN")
+                .requestMatchers("/api/guest/plus/**").hasRole("CUSTOMER")
+                .requestMatchers("/api/desk/plus/**").hasAnyRole("ADMIN","RECEPTIONIST")
+                .requestMatchers("/api/admin/plus/**").hasRole("ADMIN")
+                .requestMatchers(HttpMethod.GET,"/api/public/review-images/*","/api/public/rooms/*/insights").permitAll()
                 .requestMatchers("/api/guest/**").denyAll()
                 .requestMatchers("/api/desk/assignments").hasRole("ADMIN")
                 .requestMatchers(HttpMethod.GET,"/api/operations","/api/bookings/*/arrival","/api/checkout/preview/*","/api/desk/property","/api/desk/handover").hasAnyRole("ADMIN","RECEPTIONIST")
                 .requestMatchers(HttpMethod.POST,"/api/desk/bookings","/api/desk/handover","/api/desk/handover/*/acknowledge","/api/rooms/*/housekeeping","/api/bookings/*/arrival","/api/checkout/*").hasAnyRole("ADMIN","RECEPTIONIST")
                 .requestMatchers(HttpMethod.PUT,"/api/checkin/*").hasAnyRole("ADMIN","RECEPTIONIST")
                 .requestMatchers("/pages/operations.html").hasAnyRole("ADMIN","RECEPTIONIST")
-                .requestMatchers("/api/rooms","/api/rooms/**","/api/customers","/api/customers/**",
+                .requestMatchers("/api/admin/properties","/api/admin/properties/*","/api/admin/rooms/*/photos","/api/admin/rooms/*/photos/*","/api/rooms","/api/rooms/**","/api/customers","/api/customers/**",
                     "/api/bookings","/api/bookings/**","/api/checkin/**","/api/checkout/**",
                     "/api/operations","/api/payments","/api/payments/**","/api/statistics/**","/api/services","/api/services/**").hasRole("ADMIN")
                 .requestMatchers("/pages/bookings.html","/pages/customers.html","/pages/services.html",
-                    "/pages/checkin.html","/pages/checkout.html","/pages/rooms.html",
+                    "/pages/checkin.html","/pages/checkout.html","/pages/rooms.html","/pages/properties.html",
                     "/pages/statistics.html","/pages/rag-documents.html","/pages/payments.html","/pages/operations.html").hasRole("ADMIN")
                 .anyRequest().denyAll());
         // NOTE BACKEND: Mỗi yêu cầu đã đăng nhập được kiểm tra lại phiên bản/quyền trong database.

@@ -103,6 +103,12 @@
                                         <include>029_front_desk_access.sql</include>
                                         <include>030_desk_handover.sql</include>
                                         <include>031_vnpay_sandbox.sql</include>
+                                        <include>032_property_room_photos.sql</include>
+                                        <include>033_room_reviews_favorites.sql</include>
+                                        <include>034_vouchers.sql</include>
+                                        <include>035_arrival_codes.sql</include>
+                                        <include>036_operating_performance.sql</include>
+                                        <include>037_guest_operations.sql</include>
                                     </includes>
                                     <filtering>false</filtering>
                                 </resource>

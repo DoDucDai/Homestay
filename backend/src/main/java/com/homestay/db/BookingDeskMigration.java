@@ -18,6 +18,12 @@ public final class BookingDeskMigration {
         AccountRegistrationMigration.runScript(connection,"/db/029_front_desk_access.sql");
         AccountRegistrationMigration.runScript(connection,"/db/030_desk_handover.sql");
         AccountRegistrationMigration.runScript(connection,"/db/031_vnpay_sandbox.sql");
+        AccountRegistrationMigration.runScript(connection,"/db/032_property_room_photos.sql");
+        AccountRegistrationMigration.runScript(connection,"/db/033_room_reviews_favorites.sql");
+        AccountRegistrationMigration.runScript(connection,"/db/034_vouchers.sql");
+        AccountRegistrationMigration.runScript(connection,"/db/035_arrival_codes.sql");
+        AccountRegistrationMigration.runScript(connection,"/db/036_operating_performance.sql");
+        AccountRegistrationMigration.runScript(connection,"/db/037_guest_operations.sql");
     }
 
     public static void main(String[] args) throws Exception {
