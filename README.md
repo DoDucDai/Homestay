@@ -142,7 +142,7 @@ và thư mục dữ liệu Mochi. File `DANG-NHAP.txt` chứa mật khẩu, ch�
 | Cơ sở, phòng và khách hàng | Sử dụng SQL Server trên máy cài |
 | Đặt phòng, nhận/trả phòng và dịch vụ | Thực hiện trên dữ liệu local |
 | Thanh toán | Bật chế độ giả lập để kiểm tra luồng nghiệp vụ |
-| Mochi | Khởi động cùng ứng dụng, có kho tài liệu local |
+| Mochi | Khởi động cùng ứng dụng. Tra lịch theo giờ hoặc qua đêm và trả lời câu hỏi thường gặp bằng dữ liệu Homestay, dùng được khi khóa OpenRouter để trống. |
 | Gửi email và mô hình AI online | Chưa bật trong launcher bản cài, cần cấu hình riêng khi chạy từ mã nguồn |
 
 Các giao dịch trong chế độ giả lập không thu hoặc hoàn tiền thật.
