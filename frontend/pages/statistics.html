@@ -8,6 +8,8 @@
     <link rel="stylesheet" href="../css/statistics.css">
     <link rel="icon" type="image/svg+xml" href="../css/images/homestay-logo.svg">
 <link rel="stylesheet" href="../ai/assistant.css">
+    <link rel="stylesheet" href="../css/performance.css">
+    <link rel="stylesheet" href="../css/stay-tools.css">
 </head>
 <body class="session-pending dashboard-page">
 
@@ -34,7 +36,12 @@
         <section id="statistics-denied" class="card" role="status" hidden><h2>Chỉ dành cho quản trị viên</h2>
             <p>Bạn không có quyền xem thống kê và báo cáo. <a href="bookings.html">Quay về lịch đặt phòng</a>.</p></section>
         <div id="statistics-content" hidden>
-        <section id="dashboard-content" aria-label="Tổng quan kinh doanh">
+        <div id="stay-panels" data-panel="reports"></div>
+    <section id="dashboard-content" aria-label="Tổng quan kinh doanh">
+            <div class="form-group"><label for="statement-mode">Bảng kê trên biểu đồ và danh sách hóa đơn</label>
+                <select id="statement-mode"><option value="real">Giao dịch thực</option><option value="demo">Giao dịch thử</option><option value="all">Tất cả</option></select>
+                <p class="text-muted">Chi phí và kết quả vận hành nằm trong báo cáo tháng bên dưới. Số lượt đặt và công suất phòng tính theo toàn bộ lịch.</p>
+            </div>
             <p id="dashboard-status" role="status" aria-live="polite"></p>
             <div id="dashboard-kpis" class="dashboard-kpis"></div>
             <div class="dashboard-main-grid"><section class="card dashboard-revenue"><div class="dashboard-card-heading"><div><h2>Giá trị bảng kê theo ngày</h2><p class="text-muted">Tính theo ngày phát hành bảng kê</p></div><span class="chart-key"><i></i>Đã chốt</span></div><div id="daily-revenue-chart" class="daily-revenue-chart"></div></section>
@@ -43,7 +50,7 @@
             <section class="card"><div class="dashboard-card-heading"><div><h2>Hình thức lưu trú</h2><p class="text-muted">Theo lượt nhận phòng trong kỳ</p></div></div><div id="dashboard-billing"></div></section></div>
             <section class="card dashboard-top-rooms"><div class="dashboard-card-heading"><div><h2>Phòng có tổng tiền phòng cao nhất</h2><p class="text-muted">Xếp theo tiền phòng trên bảng kê trong kỳ</p></div><span id="dashboard-room-count" class="text-muted"></span></div><div class="table-scroll"><table><thead><tr><th>#</th><th>PHÒNG</th><th>SỐ BẢNG KÊ</th><th class="text-money">TIỀN PHÒNG</th><th class="text-money">TỔNG BẢNG KÊ</th></tr></thead><tbody id="dashboard-top-rooms"></tbody></table></div></section>
         </section>
-        <details class="dashboard-reports"><summary>Báo cáo chi tiết theo tháng & năm</summary>
+        <details class="dashboard-reports"><summary>Chi phí và báo cáo theo tháng &amp; năm</summary>
         <div class="statistics-overview-heading"><div><h2>Tổng quan hiện tại</h2><p id="overview-period" class="text-muted">Các chỉ số tháng hiện tại tính theo giờ Việt Nam, không đổi theo bộ lọc báo cáo bên dưới.</p></div>
             <button class="btn btn-secondary" onclick="loadOverview()">Tải lại tổng quan</button></div>
 
@@ -121,7 +128,23 @@
                 </div><div class="form-group"><label for="stat-year">Năm báo cáo</label><input min="1" max="9999" type="number" id="stat-year" aria-describedby="revenue-status"></div>
                 <button class="btn btn-primary" onclick="loadRevenue()">Xem tháng</button>
             </div>
-            <h3>Sổ tiền theo kỳ</h3><p>Thu và hoàn theo ngày ghi sổ (giờ Việt Nam), gồm cả thanh toán giả lập. Phí hủy theo ngày khách chấp thuận, không cộng thêm vào thu ròng. Sổ giao dịch không bao gồm các bảng kê cũ chưa có phiếu thu.</p><div id="cashflow-summary" aria-live="polite"></div><p id="revenue-status" class="report-status" role="status" aria-live="polite"></p>
+            <section class="period-results" aria-labelledby="performance-title">
+                <div class="performance-head">
+                    <h3 id="performance-title">Hiệu quả vận hành</h3>
+                    <button id="performance-export" class="btn btn-secondary" disabled>Xuất CSV vận hành</button>
+                    <button id="performance-add" class="btn btn-primary" disabled>Thêm chi phí</button>
+                </div>
+                <p id="performance-status" role="status"></p>
+                <div id="performance-summary"></div>
+                <details><summary>Cách tính và phạm vi dữ liệu</summary>
+                    <p>Thu ròng là khoản thu trừ tiền hoàn theo ngày ghi sổ. Kết quả ước tính bằng giá trị các lượt ở trả phòng trong tháng sau giảm giá, trừ phần hoàn làm giảm giá trị lưu trú và chi phí phát sinh trong tháng. Khoản hoàn tiền thu thừa chỉ ảnh hưởng dòng tiền. Phí hủy và khoản giữ do khách không đến được theo dõi riêng.</p>
+                    <p>Giờ Việt Nam. Bảng kê cũ chưa lưu cơ sở dùng cơ sở hiện tại của phòng. Giao dịch chưa xác định cơ sở chỉ có trong tổng toàn chuỗi. Giao dịch thử được tách khỏi kết quả thực.</p>
+                    <p>Đây là số lượt, không phải số khách riêng biệt. Lượt tìm chỉ tính trang đầu. Mỗi yêu cầu tìm hoặc tạo báo giá có cùng mã gửi lại được tính một lần. Mỗi đơn trực tuyến được tính một lượt giữ khi tạo đơn và một lượt thanh toán khi thu đủ lần đầu, kể cả khi hủy sau đó. Tỷ lệ dùng số lượt của cùng kỳ, có thể vượt 100% nếu khách tìm ở kỳ khác. Lượt tìm toàn chuỗi không chia về từng cơ sở. Dữ liệu bắt đầu từ khi bật tính năng.</p>
+                </details>
+                <h4>Chi phí theo cơ sở</h4>
+                <div id="performance-list"></div>
+            </section>
+            <details><summary>Sổ tiền tổng hợp cả giao dịch thử và phí hủy</summary><p>Thu và hoàn theo ngày ghi sổ (giờ Việt Nam), gồm cả thanh toán giả lập. Phí hủy theo ngày khách chấp thuận, không cộng thêm vào thu ròng. Sổ giao dịch không bao gồm các bảng kê cũ chưa có phiếu thu.</p><div id="cashflow-summary" aria-live="polite"></div></details><p id="revenue-status" class="report-status" role="status" aria-live="polite"></p>
             <div class="table-scroll" role="region" aria-label="Bảng giá trị bảng kê tháng, cuộn ngang để xem đầy đủ" tabindex="0"><table id="revenue-table">
                 <caption class="visually-hidden">Hóa đơn đã thu trong kỳ báo cáo đã xác nhận.</caption>
                 <thead><tr><th scope="col">Hóa đơn</th><th scope="col">Ngày chốt</th><th scope="col">Khách hàng</th><th scope="col">Phòng</th><th scope="col" class="text-money">Tiền phòng</th><th scope="col" class="text-money">Dịch vụ</th><th scope="col">Phương thức</th><th scope="col" class="text-money">Tổng tiền</th></tr></thead>
@@ -139,11 +162,28 @@
 </div>
 
 <!-- JS tien ich chung -->
+<div class="modal-overlay" id="expense-modal"><div class="modal-box">
+    <h2 id="expense-title">Thêm chi phí</h2>
+    <form id="expense-form" novalidate>
+        <p id="expense-errors" class="form-summary" role="status" hidden></p>
+        <div class="form-group"><label for="expense-propertyId">Cơ sở</label><select required id="expense-propertyId"></select><span id="expense-propertyId-error" class="form-error" hidden></span></div>
+        <div class="form-group"><label for="expense-expenseDate">Ngày phát sinh</label><input required type="date" id="expense-expenseDate"><span id="expense-expenseDate-error" class="form-error" hidden></span></div>
+        <div class="form-group"><label for="expense-category">Loại chi phí</label><select required id="expense-category"></select></div>
+        <div class="form-group"><label for="expense-amount">Số tiền (đ)</label><input type="number" inputmode="numeric" required min="1" step="1" id="expense-amount"><span id="expense-amount-error" class="form-error" hidden></span></div>
+        <div class="form-group"><label for="expense-note">Ghi chú</label><input id="expense-note" maxlength="500"></div>
+        <p id="expense-error" role="alert" class="form-error"></p>
+        <div class="modal-footer"><button id="expense-close" data-modal-close type="button" class="btn btn-secondary">Đóng</button><button type="submit" class="btn btn-primary">Lưu chi phí</button></div>
+    </form>
+</div></div>
 <script src="../js/private-workspace.js"></script>
 <script src="../js/api.js"></script>
+<script src="../js/stay-tools.js"></script>
+<script src="../js/revenue-insights.js"></script>
+<script src="../js/stay-panels.js"></script>
 <script src="../js/shell.js"></script>
 <script src="../js/account.js"></script>
 <!-- JS xu ly -->
+<script src="../js/form-feedback.js"></script><script src="../js/performance.js"></script>
 <script src="../js/cashflow.js"></script><script src="../js/statistics.js"></script>
 <script src="../js/dashboard.js"></script>
 

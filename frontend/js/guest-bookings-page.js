@@ -164,8 +164,11 @@ async function openMyBooking(id,{focusDetail=false,cancellationReview=false,afte
         changes.tabIndex=-1;
         changes.setAttribute('aria-label','Thay đổi kỳ lưu trú');
         overview.append(guestStayJourney(booking,payments,ledger,changes));
+        if(booking.status==='Confirmed'&&typeof arrivalPass==='function')overview.append(arrivalPass(id));
         if(booking.status==='CheckedIn')overview.append(textNode('p','Nếu muốn trả phòng sớm, liên hệ lễ tân để kiểm tra bảng kê và hoàn tất trả phòng.','work-notice'));
         const actions=textNode('div','','work-actions');
+        const directions=RoomReviews.directions(booking.propertyAddress);
+        if(directions)actions.append(directions);
         const services=textNode('a','Dịch vụ của đặt phòng','btn btn-secondary');
         services.href='guest-services.html?booking='+id;
         if(booking.status!=='CheckedIn')actions.append(services);
@@ -174,8 +177,8 @@ async function openMyBooking(id,{focusDetail=false,cancellationReview=false,afte
             overview.append(textNode('p',guestPaidHoldNotice,'work-notice'));
         }else if(booking.status==='PendingPayment'&&booking.canCancelHold){
             actions.append(actionButton('Hủy giữ chỗ chưa thanh toán','btn btn-secondary',async()=>{
-                if(!await askConfirmation('Hủy giữ chỗ này? Phòng sẽ được mở lại cho người khác.'))return;
-                try{await apiPost('/guest/bookings/'+id+'/cancel-hold',{});openMyBooking(id,{focusDetail:true});loadMyBookings();}
+                if(!await confirmUnpaidHoldCancellation(booking))return;
+                try{await apiPost('/guest/bookings/'+id+'/cancel-hold',{});successToast('Đã hủy giữ chỗ.');openMyBooking(id,{focusDetail:true});loadMyBookings();}
                 catch(error){
                     if(error.code==='CANCELLATION_REVIEW_REQUIRED'){
                         actions.replaceChildren(textNode('p',guestPaidHoldNotice,'work-notice'));
@@ -185,6 +188,8 @@ async function openMyBooking(id,{focusDetail=false,cancellationReview=false,afte
             }));
         }
         overview.append(actions);
+        if(currentUser?.role==='customer'&&!currentUser.upgradeDisabled&&typeof StayInbox!=='undefined')StayInbox.guest(overview,booking);
+        if(booking.status==='CheckedOut'&&currentUser?.role==='customer')overview.append(RoomReviews.guest(id));
         appendAcceptedTerms(overview,booking.acceptedTerms);
         for(const payment of booking.status==='CheckedOut'?payments.slice(1):payments){
             const link=textNode('a','Xem bảng kê BK-HD'+payment.paymentId);

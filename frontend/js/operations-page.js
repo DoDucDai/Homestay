@@ -107,7 +107,8 @@ function operationsRoom(room,status){
     const chip=textNode('span',housekeepingLabels[housekeeping],'work-chip');
     chip.dataset.housekeeping=housekeeping;header.append(identity,chip);item.append(header);
     if(room.cleaningUntil)item.append(textNode('p','Mốc dọn đến '+stayTimeLabel(room.cleaningUntil),'operations-item-note'));
-    if(currentUser?.role==='receptionist'&&room.inventoryStatus!=='Bảo trì')item.append(actionButton('Đặt phòng tại quầy','btn btn-secondary',()=>showDeskBooking(room)));
+    if(room.acceptingBookings===false)item.append(textNode('span','Cơ sở tạm dừng nhận đơn mới','text-muted'));
+    else if(currentUser?.role==='receptionist'&&room.inventoryStatus!=='Bảo trì')item.append(actionButton('Đặt phòng tại quầy','btn btn-secondary',()=>showDeskBooking(room)));
     if(room.occupiedBooking){
         item.append(textNode('p','Có khách đang ở · BK'+room.occupiedBooking,'operations-item-note'));
         return item;
@@ -210,6 +211,7 @@ for(const [id,delta,rooms] of [['operations-prev',-1,true],['operations-next',1,
 (async()=>{
     const user=await checkLogin();
     if(!['admin','receptionist'].includes(user?.role))return;
+    if(typeof initArrivalReader==='function')initArrivalReader(user);
     if(typeof initDeskWorkspace==='function')void initDeskWorkspace(user);
     const query=new URLSearchParams(location.search);
     const requestedSearch=query.get('q');

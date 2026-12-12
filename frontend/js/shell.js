@@ -4,7 +4,10 @@
 const adminNavigation = [
     ['landing.html', 'Trang chủ'],
     ['bookings.html', 'Lịch đặt phòng'],
+    ['properties.html', 'Cơ sở'],
     ['rooms.html', 'Quản lý phòng'],
+    ['reviews.html', 'Đánh giá phòng'],
+    ['vouchers.html', 'Mã giảm giá'],
     ['operations.html', 'Vận hành phòng'],
     ['checkin.html', 'Nhận phòng'],
     ['checkout.html', 'Trả phòng và hóa đơn'],
@@ -25,12 +28,12 @@ function sidebarIcon(symbol){
 let shellInitialized = false, shellMenuOpen = false, shellMedia = null;
 let modalStack = [];
 const modalOrigins = new Map();
-// NOTE FRONTEND: Lấy cơ sở công khai, khôi phục lựa chọn hợp lệ và cập nhật nhãn/địa chỉ trong khung.
+// NOTE FRONTEND: Admin xem cả cơ sở tạm dừng, khôi phục lựa chọn hợp lệ và cập nhật nhãn/địa chỉ trong khung.
 async function loadShellProperties(select,current,caption){
     try{
-        const rows=expectList(await apiGet('/public/properties'));
+        const rows=expectList(await apiGet(currentUser?.role==='admin'?'/admin/properties':'/public/properties'));
         select.replaceChildren(selectOption('all','Tất cả cơ sở'));
-        rows.forEach(row=>select.append(selectOption(String(row.propertyId),row.propertyName)));
+        rows.forEach(row=>select.append(selectOption(String(row.propertyId),row.propertyName+(row.acceptingBookings===false?' · Tạm dừng':''))));
         const chosen=rows.find(row=>row.propertyId===selectedPropertyId());
         if(selectedPropertyId() && !chosen)setSelectedProperty(null);
         select.value=chosen?String(chosen.propertyId):'all';select.disabled=false;

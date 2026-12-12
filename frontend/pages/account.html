@@ -10,6 +10,7 @@
     <link rel="stylesheet" href="../css/public-header.css">
     <link rel="stylesheet" href="../ai/assistant.css">
     <link rel="stylesheet" href="../css/profile.css">
+    <link rel="stylesheet" href="../css/stay-tools.css">
 </head>
 <body class="session-pending profile-page">
 <a class="skip-link" href="#main-content">Bỏ qua điều hướng</a>
@@ -24,7 +25,8 @@
             <p>Cập nhật hồ sơ và quản lý bảo mật tài khoản.</p>
         </header>
         <div id="alert-message" class="alert" role="status" aria-live="polite" style="display:none;"></div>
-        <div id="profile-personal" class="profile-layout">
+        <div id="stay-panels" data-panel="wallet"></div>
+    <div id="profile-personal" class="profile-layout">
             <aside class="profile-identity-card" aria-labelledby="profile-name">
                 <div class="profile-cover" aria-hidden="true"></div>
                 <div class="profile-identity-body">
@@ -49,13 +51,14 @@
                         <div><h2 id="profile-details-title" tabindex="-1">Thông tin cá nhân</h2><p>Thông tin chính xác giúp việc đặt phòng thuận tiện hơn.</p></div>
                         <span class="profile-section-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M5 21v-2a7 7 0 0 1 14 0v2"/></svg></span>
                     </div>
-                    <form id="profile-edit-form">
+                    <form id="profile-edit-form" novalidate>
+                        <p id="profile-edit-errors" class="form-summary" role="status" hidden></p>
                         <div class="profile-edit-grid">
-                            <div class="form-group"><label for="edit-fullName">Họ và tên</label><input id="edit-fullName" name="fullName" type="text" maxlength="100" autocomplete="name" required></div>
-                            <div class="form-group"><label for="edit-phone">Số điện thoại</label><input id="edit-phone" name="phone" type="tel" pattern="0[0-9]{9}" minlength="10" maxlength="10" inputmode="numeric" autocomplete="tel" required></div>
-                            <div class="form-group profile-field-wide"><label for="edit-email">Địa chỉ email</label><input id="edit-email" name="email" type="email" maxlength="254" autocomplete="email" aria-describedby="profile-email-help" required><p id="profile-email-help" class="profile-field-help">Đổi địa chỉ email sẽ yêu cầu xác thực lại.</p></div>
-                            <div class="form-group"><label for="edit-birthDate">Ngày sinh</label><input id="edit-birthDate" name="birthDate" type="date" min="1900-01-01" autocomplete="bday" required></div>
-                            <div class="form-group"><label for="edit-city">Thành phố đang ở</label><input id="edit-city" name="city" type="text" maxlength="100" autocomplete="address-level2" required></div>
+                            <div class="form-group"><label for="edit-fullName">Họ và tên *</label><input id="edit-fullName" name="fullName" type="text" maxlength="100" autocomplete="name" required><span id="edit-fullName-error" class="form-error" hidden></span></div>
+                            <div class="form-group"><label for="edit-phone">Số điện thoại *</label><input id="edit-phone" name="phone" type="tel" pattern="0[0-9]{9}" minlength="10" maxlength="10" inputmode="numeric" autocomplete="tel" required><span id="edit-phone-error" class="form-error" hidden></span></div>
+                            <div class="form-group profile-field-wide"><label for="edit-email">Địa chỉ email *</label><input id="edit-email" name="email" type="email" maxlength="254" autocomplete="email" aria-describedby="profile-email-help" required><p id="profile-email-help" class="profile-field-help">Đổi địa chỉ email sẽ yêu cầu xác thực lại.</p><span id="edit-email-error" class="form-error" hidden></span></div>
+                            <div class="form-group"><label for="edit-birthDate">Ngày sinh *</label><input id="edit-birthDate" name="birthDate" type="date" min="1900-01-01" autocomplete="bday" required><span id="edit-birthDate-error" class="form-error" hidden></span></div>
+                            <div class="form-group"><label for="edit-city">Thành phố đang ở *</label><input id="edit-city" name="city" type="text" maxlength="100" autocomplete="address-level2" required><span id="edit-city-error" class="form-error" hidden></span></div>
                         </div>
                         <div class="profile-form-actions">
                             <p id="profile-edit-status" role="status" aria-live="polite"></p>
@@ -75,9 +78,11 @@
                             <strong id="verification-email" class="profile-email"></strong>
                             <p id="verification-description">Đang kiểm tra trạng thái xác thực…</p>
                             <button id="verification-send" type="button" class="btn btn-secondary" disabled>Gửi mã xác thực</button>
-                            <form id="verification-form">
-                                <label for="verification-code">Mã 6 chữ số trong email</label>
+                            <form id="verification-form" novalidate>
+                                <p id="verification-errors" class="form-summary" role="status" hidden></p>
+                                <label for="verification-code">Mã 6 chữ số trong email *</label>
                                 <div class="profile-code-actions"><input id="verification-code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" placeholder="000000" required><button id="verification-confirm" class="btn btn-primary" type="submit" disabled>Xác thực email</button></div>
+                                <span id="verification-code-error" class="form-error" hidden></span>
                             </form>
                             <p id="verification-status" role="status" aria-live="polite"></p>
                             <a id="verification-return" class="profile-return-link" href="guest-bookings.html" hidden>Quay lại đặt phòng ↗</a>
@@ -95,6 +100,10 @@
 </div>
 <script src="../js/private-workspace.js"></script>
 <script src="../js/api.js"></script>
+<script src="../js/stay-tools.js"></script>
+<script src="../js/rewards.js"></script>
+<script src="../js/stay-panels.js"></script>
+<script src="../js/form-feedback.js"></script>
 <script src="../js/shell.js"></script>
 <script src="../js/public-header.js"></script>
 <script src="../js/account.js"></script>
