@@ -1,0 +1,7 @@
+.arrival-pass { margin:16px 0; padding:16px; background:#eff5ef; border:1px solid #dce7db; border-radius:14px; text-align:center; }
+.arrival-pass button { margin:4px; }
+.arrival-pass canvas:not([hidden]),#arrival-camera:not([hidden]) { display:block; margin:14px auto; width:min(100%,330px); border-radius:8px; }
+.arrival-pass canvas { image-rendering:pixelated; }
+.arrival-pass p:not(:empty),#arrival-notice { color:#345448; font-size:14px; margin-top:10px; }
+#arrival-form { margin-top:14px; align-items:end; }
+#arrival-form input { min-width:0; width:100%; }

@@ -67,6 +67,7 @@ async function showDeskCheckout(booking) {
     try {
         const preview=await apiGet('/checkout/preview/'+booking.bookingId);
         if(!panel.isConnected)return;
+        if(preview.voucherCode)panel.append(textNode('p','Mã '+preview.voucherCode+' đã giảm '+formatMoney(preview.discountAmount)));
         panel.append(textNode('p','Tổng bảng kê '+formatMoney(preview.grandTotal)),
             textNode('p','Còn phải thu '+formatMoney(preview.ledger.balanceDue)));
         if(Number(preview.ledger.balanceDue)>0||Number(preview.pendingServiceRequests)>0){
