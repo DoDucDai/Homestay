@@ -18,6 +18,12 @@ contributions
 database
 .idea
 .vscode
+/docs
+/tailieu
+/installer
+/setup
+/UBUNTU.md
+/SOMEE_TLS_REQUEST.txt
 *.zip
 *.bak
 **/*.sqlite*

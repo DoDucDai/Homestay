@@ -4,6 +4,9 @@
 .env
 .env.docker
 .env.*.local
+.env.*
+!.env.example
+!.env.docker.example
 database/backups/
 __pycache__/
 ai-rag/data/
@@ -38,6 +41,30 @@ Thumbs.db
 # ========================
 *.log
 logs/
+
+# Internal reports, local operation notes and contributor datasets stay on the machine.
+/docs/
+/tailieu/
+/UBUNTU.md
+/SOMEE_TLS_REQUEST.txt
+/contributions/**/*.csv
+/contributions/demo-manifest.json
+*.bak
+*.BAK
+*.sqlite
+*.sqlite3
+*.sqlite3-*
+*.db
+*.dmp
+*.dump
+*.bundle
+*.pem
+*.key
+*.pfx
+*.p12
+*.zip
+*.7z
+*.tar.gz
 
 # ========================
 # Tai lieu ca nhan (khong commit)
