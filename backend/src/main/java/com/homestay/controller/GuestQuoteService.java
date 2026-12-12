@@ -18,7 +18,7 @@ import java.util.*;
 public final class GuestQuoteService {
     private static final ObjectMapper JSON=new ObjectMapper().enable(com.fasterxml.jackson.databind.SerializationFeature.ORDER_MAP_ENTRIES_BY_KEYS);
     private static final Set<String> FIELDS=Set.of("roomId","propertyId","billingUnit","guests","includeSuggestions",
-        "checkinDate","checkoutDate","checkinAt","checkoutAt","startMode","durationMinutes","services");
+        "checkinDate","checkoutDate","checkinAt","checkoutAt","startMode","durationMinutes","services","voucherCode");
     private final Clock clock;
     private final GuestRoomSearch search;
     final boolean bookingEnabled;
@@ -39,8 +39,9 @@ public final class GuestQuoteService {
         if(actor==null||!actor.isEnabled())throw new ApiProblem(401,"UNAUTHENTICATED","Vui lòng đăng nhập để xem báo giá.");
     }
     static Map<String,Object> request(Map<String,Object> body) {
-        if(body==null||!FIELDS.containsAll(body.keySet()))throw ApiErrors.invalid("Báo giá chỉ nhận lựa chọn phòng, lịch ở, số khách và dịch vụ; tiền và người tạo do server xác định.");
+        if(body==null||!FIELDS.containsAll(body.keySet()))throw ApiErrors.invalid("Báo giá chỉ nhận lựa chọn phòng, lịch ở, số khách, dịch vụ và mã giảm giá; tiền và người tạo do server xác định.");
         Map<String,Object> value=new LinkedHashMap<>();
+        if(body.containsKey("voucherCode"))value.put("voucherCode",Vouchers.code(body.get("voucherCode")));
         value.put("roomId",Input.integer(body,"roomId",1,Integer.MAX_VALUE));
         value.put("guests",Input.integer(body,"guests",1,20));
         if(body.containsKey("propertyId"))value.put("propertyId",Input.integer(body,"propertyId",1,Integer.MAX_VALUE));
@@ -81,7 +82,7 @@ public final class GuestQuoteService {
                 statement.setInt(1,actor.userId());statement.setTimestamp(2,Timestamp.valueOf(LocalDateTime.ofInstant(observed.instant().minusSeconds(600),ZoneOffset.UTC)));
                 try(var rows=statement.executeQuery()){rows.next();if(rows.getInt(1)>=30)throw new ApiProblem(429,"QUOTE_RATE_LIMIT","Bạn đã tạo nhiều báo giá. Vui lòng chờ ít phút rồi thử lại.");}
             }
-            return response(save(connection,actor.userId(),1,request,calculate(connection,request,observed),observed),observed);
+            return response(save(connection,actor.userId(),1,request,calculate(connection,request,observed,0,actor.userId()),observed),observed);
         });
     }
     public Map<String,Object> detail(AppUser actor,String id) {
@@ -104,8 +105,8 @@ public final class GuestQuoteService {
             if(saved.version()!=expected)return conflict("QUOTE_VERSION_MISMATCH","Phiên bản báo giá không khớp. Hãy tải lại báo giá.");
             if(!observed.instant().isBefore(saved.expires()))return conflict("QUOTE_EXPIRED","Báo giá đã hết hạn. Hãy lấy báo giá mới theo lịch ở hiện tại.");
             Map<String,Object> current;
-            try{current=calculate(connection,saved.request(),observed);}
-            catch(ApiProblem error){if(error.status==400||error.status==404||error.status==409)return conflict("QUOTE_UNAVAILABLE","Lựa chọn không còn khả dụng. Hãy kiểm tra lại phòng, lịch ở, số khách hoặc dịch vụ.");throw error;}
+            try{current=calculate(connection,saved.request(),observed,0,actor.userId());}
+            catch(ApiProblem error){if(error.code.startsWith("VOUCHER_"))return conflict("QUOTE_UNAVAILABLE",error.getMessage());if(error.status==400||error.status==404||error.status==409)return conflict("QUOTE_UNAVAILABLE","Lựa chọn không còn khả dụng. Hãy kiểm tra lại phòng, lịch ở, số khách hoặc dịch vụ.");throw error;}
             if(!same(saved.snapshot(),current)) {
                 Saved replacement=save(connection,actor.userId(),saved.version()+1,saved.request(),current,observed);
                 try(var statement=connection.prepareStatement("UPDATE dbo.GuestQuotes SET superseded_by=? WHERE quote_id=?")) {
@@ -134,11 +135,14 @@ public final class GuestQuoteService {
     private static Map<String,Object> changed(Map<String,Object> replacement){
         var result=conflict("QUOTE_CHANGED","Giá hoặc điều kiện đã thay đổi. Hãy đọc báo giá mới và kiểm tra lại trước khi tiếp tục.");result.put("replacementQuote",replacement);return result;
     }
-    private Map<String,Object> calculate(Connection connection,Map<String,Object> request,Clock observed) throws SQLException {return calculate(connection,request,observed,0);}
+    Map<String,Object> calculate(Connection connection,Map<String,Object> request,Clock observed,int excludeBooking) throws SQLException {
+        return calculate(connection,request,observed,excludeBooking,0);
+    }
     // Room fields come from GuestRoomSearch and service lines from the validated quote request.
     @SuppressWarnings("unchecked")
-    Map<String,Object> calculate(Connection connection,Map<String,Object> request,Clock observed,int excludeBooking) throws SQLException {
-        Map<String,String> params=new HashMap<>();request.forEach((key,value)->{if(!Set.of("services","roomId").contains(key))params.put(key,String.valueOf(value));});
+    private Map<String,Object> calculate(Connection connection,Map<String,Object> request,Clock observed,int excludeBooking,int owner) throws SQLException {
+        Map<String,String> params=new HashMap<>();request.forEach((key,value)->{if(!Set.of("services","roomId","voucherCode").contains(key))params.put(key,String.valueOf(value));});
+        if(excludeBooking==0)PropertyController.requireOpen(connection,((Number)request.get("roomId")).intValue(),null);
         var room=(Map<String,Object>)search.execute(connection,params,((Number)request.get("roomId")).intValue(),observed,excludeBooking).get("room");
         var available=(Map<?,?>)room.get("availability");
         if(!Boolean.TRUE.equals(available.get("available")))throw new ApiProblem(409,"QUOTE_UNAVAILABLE",String.valueOf(available.get("message")));
@@ -168,6 +172,8 @@ public final class GuestQuoteService {
         var result=new LinkedHashMap<String,Object>();var summary=new LinkedHashMap<String,Object>();
         for(String key:List.of("roomId","roomCode","roomName","propertyId","propertyName","propertyAddress","facts"))summary.put(key,room.get(key));
         result.put("room",summary);result.put("selection",selection);result.put("guests",request.get("guests"));result.put("includeSuggestions",request.get("includeSuggestions"));
+        roomTotal=Vouchers.apply(connection,(String)request.get("voucherCode"),owner,((Number)room.get("propertyId")).intValue(),
+            roomTotal,serviceTotal,excludeBooking,clock,result,lines);
         result.put("currency","VND");result.put("lineItems",lines);result.put("roomTotal",roomTotal);result.put("serviceTotal",BookingInvoiceSnapshot.money(serviceTotal));
         result.put("additionalFees",BigDecimal.ZERO);result.put("grandTotal",BookingInvoiceSnapshot.money(roomTotal.add(serviceTotal)));
         var pricing=new LinkedHashMap<String,Object>();for(String key:List.of("price","hourlyPrice","hourlyPackages","nightlyPricing"))pricing.put(key,room.get(key));result.put("capturedPricing",pricing);

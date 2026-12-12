@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Mã giảm giá · Homestay</title>
+    <link rel="icon" type="image/svg+xml" href="../css/images/homestay-logo.svg">
+    <link rel="stylesheet" href="../css/style.css">
+    <link rel="stylesheet" href="../css/vouchers.css">
+    <link rel="stylesheet" href="../ai/assistant.css">
+    <link rel="stylesheet" href="../css/stay-tools.css">
+</head>
+<body class="session-pending">
+<a class="skip-link" href="#main-content">Bỏ qua điều hướng</a>
+<div id="session-status" class="session-status" role="status" aria-live="polite">
+    <span id="session-message">Đang kiểm tra phiên đăng nhập…</span>
+    <button id="session-retry" class="btn btn-secondary" hidden>Thử lại</button>
+</div>
+<div class="wrapper">
+    <nav id="app-sidebar" class="sidebar" aria-label="Điều hướng chính"></nav>
+    <main id="main-content" class="main-content" tabindex="-1">
+        <header class="voucher-head">
+            <div><h1>Mã giảm giá</h1><p class="text-muted" data-property-label>Tất cả cơ sở</p></div>
+            <button id="voucher-reload" class="btn btn-secondary">Tải lại</button>
+            <button id="voucher-new" class="btn btn-primary" disabled>Thêm mã</button>
+        </header>
+        <div id="stay-panels" data-panel="rules"></div>
+    <p id="voucher-message" class="text-muted" role="status"></p>
+        <div id="voucher-list"></div>
+    </main>
+</div>
+<div class="modal-overlay" id="voucher-modal"><div class="modal-box">
+    <h2 id="voucher-title">Thêm mã</h2>
+    <p class="text-muted">Chỉ giảm tiền phòng khi đặt trực tuyến. Thay đổi áp dụng cho lượt đặt mới.</p>
+    <form id="voucher-form" novalidate>
+        <p id="voucher-errors" class="form-summary" role="status" hidden></p>
+        <div class="voucher-fields">
+            <div class="form-group"><label for="voucher-code">Mã giảm giá</label>
+                <input required maxlength="32" placeholder="Ví dụ MOCHI10" autocomplete="off" id="voucher-code">
+                <span id="voucher-code-error" class="form-error" hidden></span></div>
+            <div class="form-group"><label for="voucher-propertyId">Cơ sở</label>
+                <select id="voucher-propertyId"></select>
+                <span id="voucher-propertyId-error" class="form-error" hidden></span></div>
+            <div class="form-group"><label for="voucher-discountType">Hình thức</label>
+                <select id="voucher-discountType"><option value="Percent">Theo phần trăm</option><option value="Fixed">Số tiền cố định</option></select>
+                <span id="voucher-discountType-error" class="form-error" hidden></span></div>
+            <div class="form-group"><label id="voucher-value-label" for="voucher-discountValue">Mức giảm (%)</label>
+                <input required type="number" inputmode="numeric" min="1" step="1" id="voucher-discountValue">
+                <span id="voucher-discountValue-error" class="form-error" hidden></span></div>
+            <div class="form-group"><label for="voucher-maxDiscount">Giảm tối đa (đ)</label>
+                <input required type="number" inputmode="numeric" min="1" step="1" id="voucher-maxDiscount">
+                <span id="voucher-maxDiscount-error" class="form-error" hidden></span></div>
+            <div class="form-group"><label for="voucher-minRoomTotal">Tiền phòng tối thiểu (đ)</label>
+                <input required type="number" inputmode="numeric" min="0" step="1" id="voucher-minRoomTotal">
+                <span id="voucher-minRoomTotal-error" class="form-error" hidden></span></div>
+            <div class="form-group"><label for="voucher-startsAt">Bắt đầu (giờ Việt Nam)</label>
+                <input required type="datetime-local" id="voucher-startsAt">
+                <span id="voucher-startsAt-error" class="form-error" hidden></span></div>
+            <div class="form-group"><label for="voucher-endsAt">Kết thúc (giờ Việt Nam)</label>
+                <input required type="datetime-local" id="voucher-endsAt">
+                <span id="voucher-endsAt-error" class="form-error" hidden></span></div>
+            <div class="form-group"><label for="voucher-totalLimit">Tổng số lượt</label>
+                <input required type="number" inputmode="numeric" min="1" step="1" id="voucher-totalLimit">
+                <span id="voucher-totalLimit-error" class="form-error" hidden></span></div>
+            <div class="form-group"><label for="voucher-accountLimit">Lượt mỗi tài khoản</label>
+                <input required type="number" inputmode="numeric" min="1" step="1" id="voucher-accountLimit">
+                <span id="voucher-accountLimit-error" class="form-error" hidden></span></div>
+            <div class="form-group"><label for="voucher-enabled">Trạng thái</label>
+                <select id="voucher-enabled"><option value="on">Bật mã</option><option value="off">Tạm dừng</option></select>
+                <span id="voucher-enabled-error" class="form-error" hidden></span></div>
+        </div>
+        <p id="voucher-status" class="form-error" role="alert"></p>
+        <div class="modal-footer">
+            <button type="button" class="btn btn-secondary" id="voucher-close" data-modal-close>Hủy</button>
+            <button type="submit" class="btn btn-primary" id="voucher-save">Lưu mã</button>
+        </div>
+    </form>
+</div></div>
+<script src="../js/private-workspace.js"></script>
+<script src="../js/api.js"></script>
+<script src="../js/stay-tools.js"></script>
+<script src="../js/rewards.js"></script>
+<script src="../js/stay-panels.js"></script>
+<script src="../js/shell.js"></script>
+<script src="../js/account.js"></script>
+<script src="../js/form-feedback.js"></script>
+<script src="../js/vouchers.js"></script>
+<script src="../ai/widget.js"></script>
+</body>
+</html>

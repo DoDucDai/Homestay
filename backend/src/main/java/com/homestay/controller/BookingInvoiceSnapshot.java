@@ -43,13 +43,15 @@ final class BookingInvoiceSnapshot {
         long nights;
         boolean estimated;
         boolean occupied;
-        BigDecimal bookedTotal;
+        BigDecimal bookedTotal,originalDiscount;
+        String voucherCode;
         BigDecimal extension=BigDecimal.ZERO,overstayRate=null;
         StayPolicy.Policy policy=null;
         java.time.LocalDateTime scheduledEnd=null,actualEnd=null;
         String query = """
                 SELECT b.status,b.checkin_date,b.checkout_date,b.price_per_night,b.snapshot_estimated,b.billing_unit,b.checkin_at,b.checkout_at,b.price_per_hour,b.hourly_packages_snapshot,b.nightly_pricing_snapshot,
                        b.scheduled_start_at,b.scheduled_end_at,b.actual_checkin_at,b.actual_checkout_at,b.room_ready_at,b.pricing_policy_snapshot,b.extension_total,b.stay_revision,
+                       JSON_VALUE(g.accepted_snapshot,'$.voucherCode') AS voucher_code,JSON_VALUE(g.accepted_snapshot,'$.discountAmount') AS original_discount,
                        COALESCE(c.full_name,JSON_VALUE(g.contact_snapshot,'$.fullName')) AS full_name,c.cccd,COALESCE(c.phone,JSON_VALUE(g.contact_snapshot,'$.phone')) AS phone,c.address,r.room_code,r.room_name
                 FROM Bookings b LEFT JOIN Customers c ON c.customer_id=b.customer_id
                 LEFT JOIN dbo.GuestBookingReservations g ON g.booking_id=b.booking_id
@@ -59,6 +61,8 @@ final class BookingInvoiceSnapshot {
             stmt.setInt(1, bookingId);
             try (ResultSet rs = stmt.executeQuery()) {
                 if (!rs.next()) throw ApiErrors.notFound("Không tìm thấy dữ liệu hóa đơn booking!");
+                voucherCode=rs.getString("voucher_code");
+                originalDiscount=voucherCode==null?BigDecimal.ZERO:money(rs.getBigDecimal("original_discount"));
                 StayTiming.describe(rs,invoice);
                 occupied="CheckedIn".equals(rs.getString("status"));
                 policy=StayPolicy.decode(rs.getString("pricing_policy_snapshot"));
@@ -132,7 +136,13 @@ final class BookingInvoiceSnapshot {
         }
         var charge=StayPolicy.overstay(policy,"Hour".equals(invoice.get("billingUnit")),overstayRate,scheduledEnd,
             actualEnd==null?(occupied?HourlyStay.now(clock):scheduledEnd):actualEnd);
-        BigDecimal roomTotal=money(bookedTotal.add(extension).add(charge.total()));
+        BigDecimal discount=originalDiscount.min(bookedTotal);
+        if(voucherCode!=null){
+            invoice.put("roomSubtotal",bookedTotal);
+            invoice.put("voucherCode",voucherCode);
+            invoice.put("discountAmount",discount);
+        }
+        BigDecimal roomTotal=money(bookedTotal.subtract(discount).add(extension).add(charge.total()));
         invoice.put("bookedRoomTotal",bookedTotal);invoice.put("extensionTotal",extension);
         invoice.put("overstayTotal",charge.total());invoice.put("overstaySeconds",charge.lateSeconds());
         invoice.put("overstayHours",charge.extraHours());invoice.put("overstayRate",overstayRate);

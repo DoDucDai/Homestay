@@ -26,7 +26,7 @@ public final class GuestBookingService {
         """;
     private static final List<String> INVOICE_FIELDS=List.of("paymentId","bookingId","roomCode","roomName",
         "billingUnit","checkinDate","checkoutDate","checkinAt","checkoutAt","billedHours","nights",
-        "pricePerNight","pricePerHour","roomTotal","serviceTotal","grandTotal","bookedRoomTotal","extensionTotal","overstayTotal",
+        "pricePerNight","pricePerHour","roomTotal","serviceTotal","grandTotal","voucherCode","discountAmount","roomSubtotal","bookedRoomTotal","extensionTotal","overstayTotal",
         "overstaySeconds","overstayHours","scheduledStartAt","scheduledEndAt","actualCheckinAt","actualCheckoutAt","roomReadyAt",
         "paymentMethod","paymentStatus","paidAt","snapshotEstimated");
     private static final List<String> SERVICE_FIELDS=List.of("bookingServiceId","serviceName","quantity",
@@ -71,11 +71,17 @@ public final class GuestBookingService {
     public Map<String,Object> detail(AppUser actor,int bookingId) {
         int owner=BookingOwnership.userId(actor);Input.id(bookingId);
         return read(connection -> {
-            try(var statement=connection.prepareStatement(BOOKING_SELECT.replace("SELECT b.booking_id", "SELECT JSON_QUERY(g.accepted_snapshot,'$.terms') AS accepted_terms,b.booking_id")+" WHERE b.booker_user_id=? AND b.booking_id=?")) {
+            try(var statement=connection.prepareStatement(BOOKING_SELECT.replace("SELECT b.booking_id", "SELECT JSON_QUERY(g.accepted_snapshot,'$.terms') AS accepted_terms,"
+                    +"JSON_VALUE(g.accepted_snapshot,'$.voucherCode') AS held_code,"
+                    +"JSON_VALUE(g.accepted_snapshot,'$.discountAmount') AS held_discount,b.booking_id")+" WHERE b.booker_user_id=? AND b.booking_id=?")) {
                 statement.setInt(1,owner);statement.setInt(2,bookingId);
                 try(var rows=statement.executeQuery()) {
                     if(!rows.next()) throw BookingOwnership.missing();
                     var detail=booking(rows);
+                    if("PendingPayment".equals(detail.get("status")) && rows.getString("held_code")!=null){
+                        detail.put("voucherCode",rows.getString("held_code"));
+                        detail.put("discountAmount",rows.getBigDecimal("held_discount"));
+                    }
                     String terms=rows.getString("accepted_terms");
                     if(terms!=null) {
                         try {detail.put("acceptedTerms",JSON.readValue(terms,new TypeReference<Map<String,Object>>(){}));}

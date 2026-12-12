@@ -67,6 +67,7 @@ public final class PaymentLedger {
         BigDecimal net=received.subtract(refunded),balance=total.subtract(net).max(BigDecimal.ZERO),credit=net.subtract(total).max(BigDecimal.ZERO);
         boolean sandbox=number(funds,"sandbox")>0;
         var result=new LinkedHashMap<String,Object>();result.put("bookingId",booking);result.put("bookingStatus",status);result.put("currency","VND");result.put("total",total);result.put("received",received);result.put("refunded",refunded);result.put("netReceived",net);result.put("balanceDue",balance);result.put("credit",credit);result.put("legacyInvoice",legacy);result.put("simulated",number(funds,"localSimulation")>0||sandbox);result.put("vnpaySandbox",sandbox);result.put("stayRevision",invoice.get("stayRevision"));
+        if(!Set.of("Expired","Cancelled","NoShow").contains(status))Vouchers.copy(invoice,result);
         result.put("pendingServiceTotal",pendingServiceTotal);
         result.put("paymentStatus",credit.signum()>0?"RefundDue":balance.signum()==0?"Paid":net.signum()>0?"PartiallyPaid":"Unpaid");return result;
     }
@@ -140,13 +141,21 @@ public final class PaymentLedger {
         if(reference!=null&&one(c,"SELECT entry_id FROM dbo.PaymentEntries WITH(UPDLOCK,HOLDLOCK) WHERE method=? AND external_reference=?",method,reference)!=null)conflict("REFERENCE_USED","Mã giao dịch này đã được ghi nhận.");
         var before=summary(c,booking);String state=(String)before.get("bookingStatus");BigDecimal paid=amount(intent,"amount");
         boolean review=forceReview||!Set.of("Confirmed","CheckedIn","PendingPayment").contains(state)||!utc(clock).toLocalDateTime().isBefore(time(intent,"expires_at_utc"))||paid.compareTo(amount(before,"balanceDue"))>0||amount(intent,"expected_total").compareTo(amount(before,"total"))!=0;
-        var document=new LinkedHashMap<String,Object>();document.put("documentNumber","PT-"+UUID.randomUUID());document.put("kind","Receipt");document.put("propertyId",PaymentLedger.postingProperty(c,booking));document.put("bookingId",booking);document.put("amount",paid);document.put("currency","VND");document.put("method",method);document.put("simulated",simulated(method));document.put("createdAt",clock.instant().toString());document.put("collectorUserId",actor);document.put("reviewRequired",review);
+        boolean fullHold="PendingPayment".equals(state)&&amount(before,"balanceDue").compareTo(paid)==0;
+        if(fullHold&&!review&&!Vouchers.consume(c,booking,before,clock))review=true;
+        var document=new LinkedHashMap<String,Object>();
+        Vouchers.copy(before,document);
+        document.put("documentNumber","PT-"+UUID.randomUUID());document.put("kind","Receipt");document.put("propertyId",PaymentLedger.postingProperty(c,booking));document.put("bookingId",booking);document.put("amount",paid);document.put("currency","VND");document.put("method",method);document.put("simulated",simulated(method));document.put("createdAt",clock.instant().toString());document.put("collectorUserId",actor);document.put("reviewRequired",review);
         int entry=insert(c,"INSERT dbo.PaymentEntries(booking_id,intent_id,kind,amount,method,external_reference,actor_user_id,reason,created_at_utc,document_snapshot,posted_property_id) VALUES(?,?,'Receipt',?,?,?,?,?,?,?,?)",booking,id,paid,method,reference,actor,reason,utc(clock),GuestQuoteService.encode(document),document.get("propertyId"));
         update(c,"UPDATE dbo.PaymentIntents SET status=?,resolved_at_utc=? WHERE intent_id=?",review?"Review":"Succeeded",utc(clock),id);
-        if("PendingPayment".equals(state)&&!review&&amount(before,"balanceDue").compareTo(paid)==0){
+        if(fullHold&&!review){
+            GuestSearchMetrics.paid(c,clock,booking,simulated(method));
             // Hold is still effective while we own the room lock; no oversell is possible.
             update(c,"UPDATE dbo.Bookings SET status='Confirmed',stay_revision=stay_revision+1 WHERE booking_id=? AND status='PendingPayment'",booking);
-        }else if("Expired".equals(state))update(c,"UPDATE dbo.Bookings SET status='Expired' WHERE booking_id=? AND status='PendingPayment'",booking);
+        }else if("Expired".equals(state)){
+            update(c,"UPDATE dbo.Bookings SET status='Expired' WHERE booking_id=? AND status='PendingPayment'",booking);
+            Vouchers.release(c,booking,clock);
+        }
         BookingNotices.add(c,booking,review?"Đã nhận thông báo tiền thu, cần cơ sở đối soát trước khi xác nhận đặt phòng.":"Đã ghi nhận thu "+paid.toPlainString()+" VNĐ. Kiểm tra sổ thanh toán để xem số còn lại.",clock);
         return Map.of("success",true,"entryId",entry,"status",review?"Review":"Succeeded","replayed",false);
     }
@@ -156,6 +165,8 @@ public final class PaymentLedger {
         requirePaymentEnvironment(summary);
         int count=update(c,"UPDATE dbo.PaymentIntents SET status='Succeeded' WHERE booking_id=? AND status='Review'",booking);
         boolean confirm="PendingPayment".equals(summary.get("bookingStatus"))&&amount(summary,"balanceDue").signum()==0&&amount(summary,"netReceived").signum()>0;
+        if(confirm&&!Vouchers.consume(c,booking,summary,clock))conflict("HOLD_EXPIRED","Lượt giữ mã đã hết hạn. Vui lòng đối soát lại.");
+        if(confirm)GuestSearchMetrics.paid(c,clock,booking,Boolean.TRUE.equals(summary.get("simulated")));
         if(confirm)update(c,"UPDATE dbo.Bookings SET status='Confirmed',stay_revision=stay_revision+1 WHERE booking_id=? AND status='PendingPayment'",booking);
         if(count>0||confirm){update(c,"INSERT dbo.PaymentReconciliations(booking_id,actor_user_id,reason,reviewed_count,created_at_utc) VALUES(?,?,?,?,?)",booking,actor.userId(),reason,count,utc(clock));BookingNotices.add(c,booking,"Cơ sở đã hoàn tất đối soát sổ tiền. Trạng thái đặt phòng được cập nhật theo thời hạn giữ chỗ.",clock);}return view(c,booking,true);
     });}

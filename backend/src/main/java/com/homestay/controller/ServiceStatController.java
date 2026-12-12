@@ -107,11 +107,24 @@ public class ServiceStatController {
 
     // GET /api/statistics/overview
     // Return: { totalRooms, availableRooms, bookedRooms, occupiedRooms, maintenanceRooms, totalCustomers, totalBookingsThisMonth, revenueThisMonth }
+    private static String statementScope(Integer site,String mode){
+        String property=site==null?"":" AND COALESCE(TRY_CONVERT(int,JSON_VALUE(p.invoice_snapshot,'$.propertyId')),"
+            +"(SELECT r.property_id FROM dbo.Bookings b JOIN dbo.Rooms r ON r.room_id=b.room_id WHERE b.booking_id=p.booking_id))="+Input.id(site);
+        return property+switch(mode){
+            case "real" -> " AND COALESCE(JSON_VALUE(p.invoice_snapshot,'$.simulated'),'false')<>'true'";
+            case "demo" -> " AND JSON_VALUE(p.invoice_snapshot,'$.simulated')='true'";
+            case "all" -> "";
+            default -> throw ApiErrors.invalid("Chọn bảng kê thực hoặc thử.");
+        };
+    }
+    public Map<String,Object> getOverview(Integer site){return getOverview(site,"all");}
+    public List<Map<String,Object>> getRevenue(int month,int year,Integer site){return getRevenue(month,year,site,"all");}
+    public List<java.math.BigDecimal> getYearly(int year,Integer site){return getYearly(year,site,"all");}
     public Map<String,Object> getOverview(){return getOverview(null);}
     // NOTE API: GET /api/statistics/overview trả tổng quan phòng, khách, booking và doanh thu tháng hiện tại.
     // Query propertyId dùng để giới hạn cơ sở; doanh thu chỉ cộng hóa đơn đã thanh toán.
     @GetMapping("/statistics/overview")
-    public Map<String, Object> getOverview(@RequestParam(required=false) Integer propertyId) {
+    public Map<String, Object> getOverview(@RequestParam(required=false) Integer propertyId,@RequestParam(defaultValue="all") String mode) {
         if(propertyId!=null)Input.id(propertyId);
         return ApiErrors.guard(() -> {
             Map<String, Object> result = new LinkedHashMap<>();
@@ -140,9 +153,9 @@ public class ServiceStatController {
                      WHERE created_at>=starts AND created_at<ends
                 """+PropertyController.roomScope(propertyId,"room_id")+"""
                     ) AS total_bookings_this_month,
-                    (SELECT ISNULL(SUM(grand_total),0) FROM Payments CROSS JOIN month_range
+                    (SELECT ISNULL(SUM(grand_total),0) FROM Payments p CROSS JOIN month_range
                      WHERE paid_at>=starts AND paid_at<ends AND payment_status=N'Đã thanh toán'
-                """+PropertyController.paymentScope(propertyId,"booking_id")+"""
+                """+statementScope(propertyId,mode)+"""
                     ) AS revenue_this_month
                 FROM room_counts
                 """;
@@ -181,15 +194,18 @@ public class ServiceStatController {
     // NOTE API: GET /api/statistics/revenue nhận month, year và propertyId tùy chọn.
     // Trả các hóa đơn đã thanh toán trong tháng; ưu tiên tên khách/mã phòng từ bản chụp hóa đơn cũ.
     @GetMapping("/statistics/revenue")
-    public List<Map<String,Object>> getRevenue(@RequestParam int month,@RequestParam int year,@RequestParam(required=false) Integer propertyId) {
+    public List<Map<String,Object>> getRevenue(@RequestParam int month,@RequestParam int year,@RequestParam(required=false) Integer propertyId,@RequestParam(defaultValue="all") String mode) {
         if(month<1 || month>12 || year<1 || year>9999) throw ApiErrors.invalid("Tháng cần từ 1–12, năm cần từ 1–9999!");
         List<Map<String, Object>> result = new ArrayList<>();
 
         String sql = """
             SELECT
                 p.payment_id,
+                JSON_VALUE(p.invoice_snapshot,'$.simulated') AS simulated,
                 COALESCE(JSON_VALUE(p.invoice_snapshot,'$.customerName'),c.full_name) AS customer_name,
                 COALESCE(JSON_VALUE(p.invoice_snapshot,'$.roomCode'),r.room_code) AS room_code,
+                JSON_VALUE(p.invoice_snapshot,'$.voucherCode') AS voucher_code,
+                JSON_VALUE(p.invoice_snapshot,'$.discountAmount') AS discount_amount,
                 p.room_total,
                 p.service_total,
                 p.grand_total,
@@ -197,11 +213,11 @@ public class ServiceStatController {
                 p.paid_at
             FROM Payments p
             JOIN Bookings b ON p.booking_id = b.booking_id
-            JOIN Customers c ON b.customer_id = c.customer_id
+            LEFT JOIN Customers c ON b.customer_id = c.customer_id
             JOIN Rooms r ON b.room_id = r.room_id
             WHERE MONTH(p.paid_at) = ? AND YEAR(p.paid_at) = ?
               AND p.payment_status = N'Đã thanh toán'
-            """+PropertyController.roomScope(propertyId,"r.room_id")+" ORDER BY p.paid_at DESC";
+            """+statementScope(propertyId,mode)+" ORDER BY p.paid_at DESC";
 
         try (Connection conn = DBConnection.getConnection();
              PreparedStatement stmt = conn.prepareStatement(sql)) {
@@ -213,8 +229,13 @@ public class ServiceStatController {
                 while (rs.next()) {
                     Map<String, Object> row = new LinkedHashMap<>();
                     row.put("paymentId", rs.getInt("payment_id"));
+                    row.put("simulated","true".equals(rs.getString("simulated")));
                     row.put("customerName", rs.getString("customer_name"));
                     row.put("roomCode", rs.getString("room_code"));
+                    if(rs.getString("voucher_code")!=null){
+                        row.put("voucherCode",rs.getString("voucher_code"));
+                        row.put("discountAmount",rs.getLong("discount_amount"));
+                    }
                     row.put("roomTotal", rs.getLong("room_total"));
                     row.put("serviceTotal", rs.getLong("service_total"));
                     row.put("grandTotal", rs.getLong("grand_total"));
@@ -234,13 +255,13 @@ public class ServiceStatController {
     // NOTE API: GET /api/statistics/yearly nhận year và propertyId tùy chọn để tổng hợp doanh thu năm.
     // Trả mảng đúng 12 phần tử theo tháng 1 đến 12; tháng không có thanh toán nhận giá trị 0.
     @GetMapping("/statistics/yearly")
-    public List<java.math.BigDecimal> getYearly(@RequestParam int year,@RequestParam(required=false) Integer propertyId) {
+    public List<java.math.BigDecimal> getYearly(@RequestParam int year,@RequestParam(required=false) Integer propertyId,@RequestParam(defaultValue="all") String mode) {
         if(year<1 || year>9999) throw ApiErrors.invalid("Năm cần từ 1–9999!");
         List<java.math.BigDecimal> months=new ArrayList<>(Collections.nCopies(12,java.math.BigDecimal.ZERO));
         try(Connection conn=DBConnection.getConnection();PreparedStatement stmt=conn.prepareStatement("""
-            SELECT MONTH(paid_at) AS month,SUM(grand_total) AS amount FROM Payments
+            SELECT MONTH(paid_at) AS month,SUM(grand_total) AS amount FROM Payments p
             WHERE YEAR(paid_at)=? AND payment_status=N'Đã thanh toán'
-            """+PropertyController.paymentScope(propertyId,"booking_id")+" GROUP BY MONTH(paid_at)")) {
+            """+statementScope(propertyId,mode)+" GROUP BY MONTH(paid_at)")) {
             stmt.setInt(1,year);try(ResultSet rs=stmt.executeQuery()) {
                 while(rs.next()) months.set(rs.getInt("month")-1,rs.getBigDecimal("amount"));
             }

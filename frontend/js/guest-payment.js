@@ -53,6 +53,7 @@ function renderDemoCheckout(){
     paymentEl('vnpay').hidden=!payableVnpay;
     const rows=[['Mã đặt phòng',reference],['Phòng',booking.roomName],['Cơ sở',booking.propertyName],
         ['Nhận phòng',bookingTime(booking,'checkin')],['Trả phòng',bookingTime(booking,'checkout')],
+        ...(ledger.voucherCode?[['Mã '+ledger.voucherCode,'−'+formatMoney(ledger.discountAmount)]]:[]),
         ['Tổng đơn',formatMoney(ledger.total)]];
     const details=paymentEl('details');
     details.replaceChildren(...rows.map(([label,value])=>{

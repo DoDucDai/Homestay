@@ -43,13 +43,13 @@ public final class RoomOperations {
             roomArgs.add(offset);
             var rooms=rows(c,"""
                 SELECT r.room_id AS roomId,r.room_code AS roomCode,r.room_name AS roomName,r.property_id AS propertyId,
-                    r.status AS inventoryStatus,COALESCE(h.status,'Unknown') AS housekeepingStatus,
+                    p.accepting_bookings AS acceptingBookings,r.status AS inventoryStatus,COALESCE(h.status,'Unknown') AS housekeepingStatus,
                     COALESCE(h.revision,0) AS revision,h.updated_by AS updatedBy,
                     (SELECT TOP (1) room_ready_at FROM dbo.Bookings b WHERE b.room_id=r.room_id
                         AND b.status='CheckedOut' AND b.room_ready_at IS NOT NULL ORDER BY b.room_ready_at DESC) AS checkoutReadyAfter,
                     h.ready_after_at AS moveReadyAfter,
                     (SELECT TOP(1) booking_id FROM dbo.Bookings b WHERE b.room_id=r.room_id AND b.status='CheckedIn') AS occupiedBooking
-                FROM dbo.Rooms r LEFT JOIN dbo.RoomHousekeeping h ON h.room_id=r.room_id WHERE 1=1
+                FROM dbo.Rooms r JOIN dbo.Properties p ON p.property_id=r.property_id LEFT JOIN dbo.RoomHousekeeping h ON h.room_id=r.room_id WHERE 1=1
                 """+scope+" ORDER BY r.room_id OFFSET ? ROWS FETCH NEXT 16 ROWS ONLY",roomArgs.toArray());
             boolean more=rooms.size()>15;
             if(more) rooms.removeLast();

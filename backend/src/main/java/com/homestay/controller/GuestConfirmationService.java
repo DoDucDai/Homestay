@@ -78,7 +78,10 @@ public final class GuestConfirmationService {
                 statement.setInt(1,booking);statement.setString(2,request.quoteId());statement.setInt(3,actor.userId());statement.setString(4,request.key());statement.setString(5,request.hash());statement.setString(6,"HS-"+UUID.randomUUID().toString().replace("-","").substring(0,20).toUpperCase(Locale.ROOT));statement.setInt(7,saved.version());
                 statement.setTimestamp(8,Timestamp.valueOf(LocalDateTime.ofInstant(observation.instant(),ZoneOffset.UTC)));statement.setString(9,GuestQuoteService.encode(accepted));statement.setString(10,GuestQuoteService.encode(request.contact()));statement.setBigDecimal(11,new BigDecimal(accepted.get("grandTotal").toString()));statement.executeUpdate();
             }
+            Vouchers.hold(connection,booking,actor.userId(),accepted,expiry,clock);
             services.capture(connection,booking,actor,accepted);
+            GuestSearchMetrics.event(connection,observation,"Hold",Integer.toString(booking),
+                ((Number)((Map<?,?>)accepted.get("room")).get("propertyId")).intValue(),false);
             return receipt(connection,actor,booking,observation,false);
         });
     }
@@ -107,10 +110,14 @@ public final class GuestConfirmationService {
         }
     }
     private static Map<String,Object> receipt(Connection connection,AppUser actor,int booking,Clock observation,boolean replay)throws SQLException{
-        try(var statement=connection.prepareStatement("SELECT b.status,b.hold_expires_at,b.scheduled_start_at,b.scheduled_end_at,g.reference,g.amount_due,g.quote_id,g.quote_version FROM dbo.Bookings b JOIN dbo.GuestBookingReservations g ON g.booking_id=b.booking_id WHERE b.booking_id=? AND b.booker_user_id=?")){
+        try(var statement=connection.prepareStatement("SELECT b.status,b.hold_expires_at,b.scheduled_start_at,b.scheduled_end_at,g.reference,g.amount_due,JSON_VALUE(g.accepted_snapshot,'$.voucherCode') AS voucher_code,JSON_VALUE(g.accepted_snapshot,'$.discountAmount') AS discount_amount,g.quote_id,g.quote_version FROM dbo.Bookings b JOIN dbo.GuestBookingReservations g ON g.booking_id=b.booking_id WHERE b.booking_id=? AND b.booker_user_id=?")){
             statement.setInt(1,booking);statement.setInt(2,actor.userId());try(var rows=statement.executeQuery()){
                 if(!rows.next())throw BookingOwnership.missing();String state=rows.getString("status");LocalDateTime expiry=rows.getTimestamp("hold_expires_at").toLocalDateTime();if("PendingPayment".equals(state)&&!HourlyStay.now(observation).isBefore(expiry))state="Expired";
                 var result=new LinkedHashMap<String,Object>();result.put("success",true);result.put("bookingId",booking);result.put("reference",rows.getString("reference"));result.put("status",state);result.put("holdExpiresAt",StayPolicy.iso(expiry));result.put("amountDue",rows.getBigDecimal("amount_due"));result.put("currency","VND");result.put("quoteId",rows.getString("quote_id"));result.put("quoteVersion",rows.getInt("quote_version"));result.put("scheduledStartAt",StayPolicy.iso(rows.getTimestamp("scheduled_start_at").toLocalDateTime()));result.put("scheduledEndAt",StayPolicy.iso(rows.getTimestamp("scheduled_end_at").toLocalDateTime()));result.put("replayed",replay);result.put("paymentAvailable",false);result.put("paymentStatus","Unpaid");
+                if(rows.getString("voucher_code")!=null){
+                    result.put("voucherCode",rows.getString("voucher_code"));
+                    result.put("discountAmount",rows.getBigDecimal("discount_amount"));
+                }
                 boolean hasFunds="PendingPayment".equals(state)&&hasNetReceipts(connection,booking);
                 result.put("canCancelHold","PendingPayment".equals(state)&&!hasFunds);
                 result.put("message","PendingPayment".equals(state)?"Đã giữ phòng để thanh toán. Đơn chưa được xác nhận; chỉ server có thể xác minh tiền đã thu.":"Expired".equals(state)?"Giữ chỗ đã hết hạn và phòng đã được giải phóng. Hãy kiểm tra lại phòng để đặt mới.":"Cancelled".equals(state)?"Đã hủy giữ chỗ chưa thanh toán.":"Trạng thái đặt phòng đã được cập nhật.");return result;
@@ -133,6 +140,7 @@ public final class GuestConfirmationService {
                     try(var update=connection.prepareStatement("UPDATE dbo.Bookings SET status=? WHERE booking_id=?")){update.setString(1,next);update.setInt(2,booking);update.executeUpdate();}
                 }
             }
+            Vouchers.release(connection,booking,observation);
             return receipt(connection,actor,booking,observation,false);
         });
     }
@@ -142,6 +150,19 @@ public final class GuestConfirmationService {
         try(var connection=DBConnection.getConnection();var statement=connection.prepareStatement("SELECT DISTINCT TOP (100) room_id FROM dbo.Bookings WHERE status='PendingPayment' AND hold_expires_at<=? ORDER BY room_id")){
             statement.setTimestamp(1,Timestamp.valueOf(now));try(var rows=statement.executeQuery()){while(rows.next())rooms.add(rows.getInt(1));}
         }catch(SQLException error){throw ApiErrors.databaseFailure(error);}
-        int count=0;for(int room:rooms){var result=transaction((connection,observation)->{RoomSchedule.lockRoom(connection,room);try(var statement=connection.prepareStatement("UPDATE dbo.Bookings SET status='Expired' WHERE room_id=? AND status='PendingPayment' AND hold_expires_at<=?")){statement.setInt(1,room);statement.setTimestamp(2,Timestamp.valueOf(HourlyStay.now(observation)));return Map.of("expired",statement.executeUpdate());}});count+=((Number)result.get("expired")).intValue();}return count;
+        int count=0;
+        for(int room:rooms){
+            var result=transaction((connection,observation)->{
+                RoomSchedule.lockRoom(connection,room);
+                var expired=BookingWork.rows(connection,"""
+                    UPDATE dbo.Bookings SET status='Expired' OUTPUT inserted.booking_id
+                    WHERE room_id=? AND status='PendingPayment' AND hold_expires_at<=?
+                    """,room,Timestamp.valueOf(HourlyStay.now(observation)));
+                for(var row:expired)Vouchers.release(connection,BookingWork.number(row,"booking_id"),observation);
+                return Map.of("expired",expired.size());
+            });
+            count+=((Number)result.get("expired")).intValue();
+        }
+        return count;
     }
 }

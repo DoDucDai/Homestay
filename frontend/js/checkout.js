@@ -93,7 +93,7 @@ function renderInvoice(p, official = false) {
     for(const [id,value] of Object.entries({
         'scheduled-start':stayTimeLabel(p.scheduledStartAt), 'scheduled-end':stayTimeLabel(p.scheduledEndAt),
         'actual-checkin':stayTimeLabel(p.actualCheckinAt), 'actual-checkout':p.actualCheckoutAt?stayTimeLabel(p.actualCheckoutAt):'Chưa trả · Báo giá lúc '+stayTimeLabel(p.previewedAt),
-        'booked-total':formatMoney(p.bookedRoomTotal??p.roomTotal),'extension-total':formatMoney(p.extensionTotal??0),
+        'booked-total':formatMoney(p.bookedRoomTotal??p.roomTotal)+(p.voucherCode?' − '+formatMoney(p.discountAmount)+' (mã '+p.voucherCode+')':''),'extension-total':formatMoney(p.extensionTotal??0),
         'overstay-total':formatMoney(p.overstayTotal??0),
         'stay-policy':p.stayPolicy?'Miễn '+p.stayPolicy.graceMinutes+' phút quá giờ · Dọn '+p.stayPolicy.cleaningMinutes+' phút · Trả sớm không giảm tiền':'Điều kiện cũ; không tự áp phụ thu mới'
     }))document.getElementById('inv-'+id).textContent=value;

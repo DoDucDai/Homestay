@@ -268,7 +268,7 @@ public class BookingController {
     public List<Map<String, Object>> getAvailableRooms(@RequestParam String checkin, @RequestParam String checkout) {
         LocalDate today = RoomSchedule.today(clock);
         RoomSchedule.Range range = RoomSchedule.range(checkin, checkout, today);
-        String sql = RoomSchedule.selectRooms() + " WHERE r.status<>N'Bảo trì' ORDER BY r.room_code";
+        String sql = RoomSchedule.selectRooms() + " WHERE p.accepting_bookings=1 AND r.status<>N'Bảo trì' ORDER BY r.room_code";
         List<Map<String, Object>> rooms = new ArrayList<>();
         try (Connection conn = DBConnection.getConnection(); PreparedStatement stmt = conn.prepareStatement(sql)) {
             RoomSchedule.bindNow(stmt, clock);
@@ -307,6 +307,7 @@ public class BookingController {
                 int roomId = lockBookingRoom(conn, bookingId, expected, false);
                 if(BookingWork.amount(ledger.summary(conn,bookingId),"netReceived").signum()>0)throw new ApiProblem(409,"CANCELLATION_REVIEW_REQUIRED","Đơn đã có tiền thu. Cần xử lý yêu cầu hủy và khoản hoàn riêng.");
                 transitionBooking(conn, bookingId, expected, "Cancelled");
+                Vouchers.release(conn,bookingId,clock);
                 String roomStatus = RoomSchedule.refresh(conn, roomId, clock);
                 return Map.of("success", true, "message", "Đã hủy đặt phòng!", "roomStatus", roomStatus);
             }, "Không thể hủy đặt phòng. Vui lòng tải lại để kiểm tra!");
@@ -347,6 +348,7 @@ public class BookingController {
             return inTransaction(conn -> {
                 RoomSchedule.LockedRoom room = RoomSchedule.lockRoom(conn, roomId);
                 DeskAccess.room(conn,desk,roomId);
+                PropertyController.requireOpen(conn,roomId,null);
                 Integer booker=BookingOwnership.requestedBooker(conn,body);
                 StayPolicy.Policy policy=StayPolicy.capture(conn,roomId);
                 StayTiming.requireAvailable(conn,roomId,range.checkin().atTime(policy.checkin()),range.checkout().atTime(policy.checkout()),policy.buffer(),0,clock);
@@ -412,6 +414,7 @@ public class BookingController {
         return inTransaction(conn -> {
             RoomSchedule.lockRoom(conn,roomId);
             DeskAccess.room(conn,desk,roomId);
+            PropertyController.requireOpen(conn,roomId,null);
             var start=HourlyStay.now(clock);
             var range="Now".equals(mode)?new HourlyStay.Range(start,start.plusMinutes(Input.integer(body,"durationMinutes",1,10080))):
                 HourlyStay.range(Input.text(body,"checkinAt",40,true,null),Input.text(body,"checkoutAt",40,true,null),clock);
@@ -695,6 +698,7 @@ public class BookingController {
                 StayTiming.checkout(conn,bookingId,staff,checkoutClock);
                 invoice=BookingInvoiceSnapshot.build(conn,bookingId,checkoutClock);
                 ledger.requireSettled(conn,bookingId,invoice);
+                invoice.put("propertyId",PaymentLedger.postingProperty(conn,bookingId));
                 int paymentId = BookingInvoiceSnapshot.store(conn, invoice, "Đối soát sổ thu",java.time.LocalDateTime.now(checkoutClock));
                 transitionBooking(conn, bookingId, "CheckedIn", "CheckedOut");
                 RoomOperations.record(conn,roomId,bookingId,staff,"Dirty","Khách trả phòng; cần dọn và kiểm tra trước khi bàn giao.",checkoutClock);

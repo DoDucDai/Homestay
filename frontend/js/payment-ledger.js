@@ -18,6 +18,7 @@ class PaymentLedgerView {
             if(this.operations)info.append(textNode('p','Người xử lý #'+d.noShow.actorUserId));
             this.root.append(info);
         }
+        if(d.voucherCode)this.root.append(textNode('p','Tiền phòng ban đầu '+formatMoney(d.roomSubtotal)+' · Mã '+d.voucherCode+' giảm '+formatMoney(d.discountAmount)));
         if(d.cancellation)this.root.append(textNode('p','Đã chấp thuận hủy · Phí đã chốt '+formatMoney(d.cancellation.fee)));
         const totals=document.createElement('dl');totals.className='work-totals';for(const [label,key] of [['Tổng hiện tại','total'],['Đã thu','received'],['Đã hoàn','refunded'],['Còn phải thu','balanceDue'],['Cần hoàn / đối soát','credit']]){const pair=document.createElement('div');pair.append(textNode('dt',label),textNode('dd',formatMoney(d[key])));totals.append(pair);}this.root.append(totals);
         this.message=textNode('p','','work-status');this.message.setAttribute('role','status');this.message.setAttribute('aria-live','polite');this.root.append(this.message);
