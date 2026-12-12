@@ -35,7 +35,7 @@ function lockStay(locked) {
     stayBusy = locked;
     if (locked) stayEl('title').focus();
     document.querySelectorAll('#room-stay-modal button, #room-stay-modal input, #room-stay-modal select, #room-stay-modal textarea').forEach(el => { el.disabled = locked; });
-    stayEl('save').disabled = locked || !stayReady || !stayRoom?.hourlyPrice || stayRoom?.status === 'Bảo trì';
+    stayEl('save').disabled = locked || !stayReady || !stayRoom?.hourlyPrice || stayRoom?.status === 'Bảo trì' || !!stayRoom?.propertyPaused;
     stayEl('close').disabled = locked;
     stayEl('save').setAttribute('aria-busy',String(locked));
     if (!locked && stayReady && stayRoom) renderStayBookings();
@@ -62,6 +62,10 @@ async function openRoomStay(room) {
         if (version !== stayVersion) return;
         if (fresh.roomId !== room.roomId) throw new Error('Chưa xác nhận được thông tin phòng.');
         roomBookings = expectList(bookings);stayCustomers = expectList(customers);stayRoom = fresh;stayReady = true;
+        const gallery=RoomPhotos.create(fresh,{gallery:true});
+        stayEl('photo').replaceChildren();
+        stayEl('photo').hidden=!gallery;
+        if(gallery)stayEl('photo').append(gallery);
         stayEl('summary').textContent = [fresh.propertyName,fresh.propertyAddress,fresh.roomType,roomCardStatus(fresh)[0],
             fresh.status==='Bảo trì'?'':roomHousekeepingLabel(fresh),fresh.description || 'Chưa có mô tả'].filter(Boolean).join(' · ');
         const placeholder = textNode('option','Chọn khách hàng');placeholder.value = '';stayEl('customer').appendChild(placeholder);
@@ -69,10 +73,12 @@ async function openRoomStay(room) {
         renderStayBookings();renderTable(currentRooms);
         stayMessage(fresh.hourlyPrice ? 'Giờ Việt Nam · '+hourlyPriceLabel(fresh)+'. Làm tròn lên mỗi giờ.'+(fresh.hourlyPackages?' Tối thiểu gói 2 giờ; tự chọn gói có tổng tiền thấp nhất.':'')
             : 'Chưa khai báo giá giờ. Quản lý chọn “Sửa thông tin phòng” để nhập giá trước khi đặt.');
-        stayEl('form').hidden = fresh.status === 'Bảo trì';
+        stayEl('form').hidden = fresh.status === 'Bảo trì' || !!fresh.propertyPaused;
+        if(fresh.propertyPaused)stayMessage('Cơ sở đang tạm dừng nhận đơn mới. Vẫn có thể xử lý các đơn đã đặt.');
         stayEl('edit').hidden = !roomAdmin();
         const admin=stayEl('admin-extra');admin.replaceChildren();
         if(roomAdmin()) {
+            if(typeof openRoomPhotos==='function')admin.appendChild(actionButton('Quản lý ảnh phòng','btn btn-secondary',()=>{closeRoomStay();openRoomPhotos(fresh);}));
             if(typeof openGuestDetails==='function')admin.appendChild(actionButton('Sức chứa & tiện nghi cho khách','btn btn-secondary',()=>{const selected=stayRoom;closeRoomStay();openGuestDetails(selected);}));
             admin.appendChild(actionButton(fresh.status==='Bảo trì'?'Kích hoạt':'Bảo trì','btn btn-secondary',async()=>{closeRoomStay();await changeRoomStatus(fresh);}));
             admin.appendChild(actionButton('Xóa phòng','btn btn-danger',async()=>{closeRoomStay();await deleteRoom(fresh.roomId,fresh.roomCode);}));
@@ -128,7 +134,7 @@ function stayInput() {
 }
 // NOTE FRONTEND: Gửi booking giờ với phòng/khách đã chọn; nếu kết quả mạng không chắc chắn thì bắt tải lại trạng thái trước khi đặt tiếp.
 async function saveRoomStay() {
-    if (stayBusy || !stayReady || stayRoom?.status === 'Bảo trì') return;
+    if (stayBusy || !stayReady || stayRoom?.status === 'Bảo trì' || stayRoom?.propertyPaused) return;
     let data;
     try {
         const range=stayInput(),customerId=Number(stayEl('customer').value);
@@ -174,6 +180,7 @@ async function previewStayCheckout(booking) {
         p.services.forEach(s=>lines.appendChild(textNode('p',s.serviceName+' × '+s.quantity+' · '+formatMoney(s.totalPrice))));
         stayEl('services-link').href='checkout.html?bookingId='+p.bookingId;
         stayEl('ledger-link').href='payments.html?booking='+p.bookingId;
+        if(p.voucherCode)lines.appendChild(textNode('p','Mã '+p.voucherCode+' đã giảm '+formatMoney(p.discountAmount)));
         lines.appendChild(textNode('p','Đã thu ròng: '+formatMoney(p.ledger?.netReceived||0)+' · Còn phải thu: '+formatMoney(p.ledger?.balanceDue||0)));
         stayMessage(p.ledger?.balanceDue===0?'Đối chiếu bảng kê rồi xác nhận trả phòng.':'Cần thu hoặc đối soát số còn lại tại Sổ thanh toán, sau đó mở lại bảng kê.');
     } catch(err) {stayMessage(err.message,true);}

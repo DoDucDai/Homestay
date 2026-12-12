@@ -11,8 +11,8 @@ let roomProperties=[];
 async function roomPropertyOptions(selected){
     const select=document.getElementById('room-property');select.disabled=true;select.dataset.propertyId=String(selected || selectedPropertyId() || 1);
     try{
-        if(!roomProperties.length)roomProperties=expectList(await apiGet('/public/properties'));
-        select.replaceChildren();roomProperties.forEach(p=>select.append(selectOption(String(p.propertyId),p.propertyName)));
+        if(!roomProperties.length)roomProperties=expectList(await apiGet('/admin/properties'));
+        select.replaceChildren();roomProperties.forEach(p=>select.append(selectOption(String(p.propertyId),p.propertyName+(p.acceptingBookings===false?' · Tạm dừng':''))));
         select.value=String(selected || selectedPropertyId() || 1);select.disabled=false;
     }catch(_){select.replaceChildren(selectOption(String(selected || 1),'Cơ sở '+(selected || 1)));select.value=String(selected || 1);}
 }
@@ -103,6 +103,7 @@ function renderTable(rooms) {
         top.appendChild(textNode('span',room.roomCode,'room-code'));
         top.appendChild(textNode('span',room.roomType,'room-type'));card.appendChild(top);
         card.appendChild(textNode('strong',room.roomName,'room-tile-name'));
+        if(room.propertyPaused)card.append(textNode('span','Tạm dừng nhận đơn mới','badge badge-neutral'));
         if(room.propertyName)card.appendChild(textNode('span',room.propertyName+' · '+room.propertyAddress,'room-property-address'));
         const [status,style]=roomCardStatus(room);
         card.className+=' room-tile-'+({'badge-available':'available','badge-booked':'booked','badge-occupied':'occupied','badge-maintenance':'maintenance'}[style] || 'available');
@@ -254,6 +255,6 @@ async function changeRoomStatus(room) {
 }
 // NOTE FRONTEND: Yêu cầu xóa sau xác nhận; phòng đã có lịch sử đặt được server giữ lại và trả lỗi phù hợp.
 async function deleteRoom(id,code) {
-    if (!roomAdmin() || roomPending.has(id) || !await askConfirmation('Xóa phòng ['+code+']? Phòng có lịch sử đặt sẽ không thể xóa.')) return;
+    if (!roomAdmin() || roomPending.has(id) || !await askConfirmation('Xóa phòng ['+code+']? Ảnh của phòng cũng sẽ bị xóa. Phòng có lịch sử đặt sẽ được giữ lại.')) return;
     await roomMutation(id,() => apiDelete('/rooms/'+id));
 }

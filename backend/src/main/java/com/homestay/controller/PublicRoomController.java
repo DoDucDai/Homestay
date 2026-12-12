@@ -14,7 +14,7 @@ import java.util.*;
 @RestController
 @RequestMapping("/api/public/rooms")
 public class PublicRoomController {
-    static final String SELECT="SELECT r.*,p.property_name,p.address AS property_address,p.night_checkin_time,p.night_checkout_time,p.grace_minutes,p.cleaning_minutes FROM dbo.Rooms r JOIN dbo.Properties p ON p.property_id=r.property_id";
+    static final String SELECT="SELECT r.*,p.contact_phone,p.contact_email,p.accepting_bookings,p.property_name,p.address AS property_address,p.night_checkin_time,p.night_checkout_time,p.grace_minutes,p.cleaning_minutes FROM dbo.Rooms r JOIN dbo.Properties p ON p.property_id=r.property_id";
     private static final String CARD_SELECT = """
             SELECT r.room_id, r.room_code, r.room_name, r.room_type, r.property_id,
                    p.property_name, p.address AS property_address, r.price, r.hourly_price,
@@ -36,7 +36,7 @@ public class PublicRoomController {
         String sql = """
                 SELECT r.property_id, r.room_type, COUNT(*) AS rooms
                 FROM dbo.Rooms r JOIN dbo.Properties p ON p.property_id = r.property_id
-                WHERE r.status <> N'Bảo trì'
+                WHERE p.accepting_bookings=1 AND r.status <> N'Bảo trì'
                 GROUP BY r.property_id, r.room_type
                 ORDER BY r.room_type
                 """;
@@ -71,17 +71,19 @@ public class PublicRoomController {
     }
     // NOTE BACKEND: Đọc trường công khai của phòng và cơ sở, ẩn phòng bảo trì; có ID thì lọc một phòng và xử lý ánh xạ ID cũ.
     private List<Map<String,Object>> read(Integer id, boolean cardsOnly) {
-        String sql=(cardsOnly ? CARD_SELECT : SELECT)+(id==null?" WHERE r.status<>N'Bảo trì'":" WHERE 1=1")
+        String sql=(cardsOnly ? CARD_SELECT : SELECT)+" WHERE p.accepting_bookings=1"+(id==null?" AND r.status<>N'Bảo trì'":"")
             +(id==null?" ORDER BY r.room_code":" AND r.room_id=?");
         try(Connection conn=DBConnection.getConnection();PreparedStatement st=conn.prepareStatement(sql)) {
             if(id!=null)st.setInt(1,RoomCatalogMigration.resolveId(conn,id));
+            List<Map<String,Object>> rows=new ArrayList<>();
             try(ResultSet rs=st.executeQuery()) {
-                List<Map<String,Object>> rows=new ArrayList<>();
                 while(rs.next()) {
                     rows.add(cardsOnly ? cardFields(rs) : room(rs));
                 }
-                return rows;
             }
+            RoomPhotoController.attach(conn,rows,cardsOnly);
+            RoomReviewController.ratings(conn,rows);
+            return rows;
         } catch(SQLException error) { throw new ApiProblem(503,"CATALOG_UNAVAILABLE","Chưa tải được thông tin phòng. Vui lòng thử lại."); }
     }
     static Map<String,Object> room(ResultSet rs) throws SQLException {
@@ -110,6 +112,8 @@ public class PublicRoomController {
     static Map<String,Object> roomFields(ResultSet rs) throws SQLException {
         var row = listingFields(rs);
         row.put("description",rs.getString("description"));row.put("facts",RoomGuestDetails.readFacts(rs));
+        if(!rs.getString("contact_phone").isBlank())row.put("propertyPhone",rs.getString("contact_phone"));
+        if(!rs.getString("contact_email").isBlank())row.put("propertyEmail",rs.getString("contact_email"));
         row.put("acceptingGuests",!"Bảo trì".equals(rs.getString("status")));
         return row;
     }

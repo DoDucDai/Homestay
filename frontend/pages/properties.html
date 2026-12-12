@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Cơ sở · Homestay</title>
+    <link rel="icon" type="image/svg+xml" href="../css/images/homestay-logo.svg">
+    <link rel="stylesheet" href="../css/style.css">
+    <link rel="stylesheet" href="../css/property-admin.css">
+    <link rel="stylesheet" href="../ai/assistant.css">
+</head>
+<body class="session-pending">
+<a class="skip-link" href="#main-content">Bỏ qua điều hướng</a>
+<div id="session-status" class="session-status" role="status" aria-live="polite">
+    <span id="session-message">Đang kiểm tra phiên đăng nhập…</span>
+    <button id="session-retry" class="btn btn-secondary" hidden>Thử lại</button>
+</div>
+<div class="wrapper">
+    <nav id="app-sidebar" class="sidebar" aria-label="Điều hướng chính"></nav>
+    <main id="main-content" class="main-content" tabindex="-1">
+        <header class="property-heading">
+            <div><p class="property-kicker">QUẢN TRỊ · TOÀN CHUỖI</p><h1>Cơ sở</h1>
+                <p id="property-summary" class="text-muted" role="status">Đang tải danh sách…</p>
+            </div>
+            <button class="btn btn-primary" id="property-add" data-admin-only hidden>Thêm cơ sở</button>
+        </header>
+        <button id="property-reload" class="btn btn-secondary" hidden>Tải lại</button>
+        <div class="property-grid" id="property-list"></div>
+    </main>
+</div>
+<div class="modal-overlay" id="property-modal"><div class="modal-box">
+    <h2 id="property-title">Thêm cơ sở</h2>
+    <form id="property-form" novalidate>
+        <p id="property-errors" class="form-summary" role="status" hidden></p>
+        <div class="form-group"><label for="property-name">Tên cơ sở *</label>
+            <input id="property-name" required maxlength="100" placeholder="Ví dụ Homestay Hồ Tây">
+            <span id="property-name-error" class="form-error" hidden></span></div>
+        <div class="form-group"><label for="property-address">Địa chỉ *</label>
+            <input id="property-address" required maxlength="250" placeholder="Số nhà, đường, phường, tỉnh hoặc thành phố">
+            <span id="property-address-error" class="form-error" hidden></span></div>
+        <div class="form-grid">
+            <div class="form-group"><label for="property-phone">Điện thoại</label>
+                <input id="property-phone" type="tel" maxlength="20" placeholder="0901234567">
+                <span id="property-phone-error" class="form-error" hidden></span></div>
+            <div class="form-group"><label for="property-email">Email</label>
+                <input id="property-email" type="email" maxlength="254" placeholder="lienhe@example.com">
+                <span id="property-email-error" class="form-error" hidden></span></div>
+        </div>
+        <p class="text-muted">Điện thoại và email sẽ hiển thị công khai trên trang chi tiết phòng nếu bạn điền.</p>
+        <div class="form-group property-policy"><label for="property-state">Trạng thái đặt phòng</label>
+            <select id="property-state"><option value="open">Đang nhận đơn</option><option value="paused">Tạm dừng nhận đơn mới</option></select>
+            <p class="text-muted">Khi tạm dừng, khách vẫn có thể thanh toán lượt giữ chỗ còn hạn. Các đơn cũ vẫn được xử lý.</p>
+        </div>
+        <p id="property-status" class="form-error" role="alert"></p>
+        <div class="modal-footer">
+            <button type="button" class="btn btn-secondary" id="property-close" data-modal-close>Hủy</button>
+            <button type="submit" class="btn btn-primary" id="property-save">Lưu cơ sở</button>
+        </div>
+    </form>
+</div></div>
+<script src="../js/private-workspace.js"></script>
+<script src="../js/api.js"></script>
+<script src="../js/shell.js"></script>
+<script src="../js/account.js"></script>
+<script src="../js/form-feedback.js"></script>
+<script src="../js/properties.js"></script>
+<script src="../ai/widget.js"></script>
+</body>
+</html>

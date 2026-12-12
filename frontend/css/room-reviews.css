@@ -1,0 +1,25 @@
+.review-score,.review-stars {color:#8a5914;font-size:14px;font-weight:600;letter-spacing:.01em}
+.review-score.empty,.review-date {color:#617061;font-size:13px;font-weight:400}
+.review-date {margin-left:12px}
+.review-entry,.review-guest {border-top:1px solid #dbe3d7;margin-top:18px;padding-top:18px}
+.review-entry .review-text {white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0;line-height:1.6}
+.review-response {padding:14px 16px;border-radius:10px;background:#f2f5ee;color:#314b36}
+.review-form {display:grid;gap:10px;margin:14px 0}
+.review-form label {font-weight:600}
+.review-form textarea {width:100%;resize:vertical}
+.review-form .btn {justify-self:start}
+.review-picker,.reviews-actions,.reviews-toolbar {display:flex;align-items:center;flex-wrap:wrap;gap:10px}
+.review-picker {gap:2px}
+.review-option {border:0;background:transparent;padding:0;color:#8a9489;font-size:31px;width:44px;height:44px;cursor:pointer}
+.review-option[data-filled=true] {color:#ad6e0e}
+.review-option:focus-visible {outline:2px solid #43694c;border-radius:10px}
+.reviews-toolbar {justify-content:space-between;margin-bottom:10px}
+.reviews-toolbar .form-group {margin:0 0 0 auto}
+.review-admin {overflow-wrap:anywhere;margin:18px 0}
+.review-admin h2 {font-size:20px;margin:0}
+.reviews-actions {margin-top:14px}
+.reviews-actions[hidden] {display:none}
+#room-reviews {margin-top:22px;min-width:0;overflow-wrap:anywhere}
+#room-reviews h2 {font-size:21px;margin-bottom:8px}
+#room-reviews .btn {margin-top:14px}
+@media(max-width:560px){.reviews-toolbar .form-group {margin:0;flex-basis:100%}}

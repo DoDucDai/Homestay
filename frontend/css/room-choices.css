@@ -1,0 +1,40 @@
+.favorite-panel {margin:0 0 18px;color:#2d513e;border:1px solid #dce5d9;border-radius:14px;background:#fafbf7}
+.favorite-panel summary {cursor:pointer;padding:13px 18px;font-size:14px;font-weight:650}
+.favorite-panel summary span {display:inline-block;margin-left:6px;padding:3px 9px;border-radius:24px;background:#e3eee3}
+#favorite-list {padding:0 18px 14px;max-height:320px;overflow:auto}
+.favorite-row,.choice-controls,.choice-buttons,.compare-header,#compare-selection,#compare-tray {display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.favorite-row {padding:12px 0;border-top:1px solid #dfe6dc;flex-wrap:nowrap;justify-content:space-between;overflow-wrap:anywhere}
+.favorite-row a,.comparison-table a {color:#274e35;font-weight:650;text-decoration:underline;text-underline-offset:3px}
+.favorite-row p,.comparison-table p {font-size:13px;margin:6px 0 0}
+.choice-controls {margin-top:16px;justify-content:space-between}
+.explore-room-copy .choice-controls {border-top:1px solid #e1e7df;padding-top:14px}
+.explore-room-copy .choice-buttons {width:100%}
+#detail-choices .choice-controls {justify-content:flex-start;gap:18px;margin:0 0 14px}
+.choice-button,.choice-chip {min-height:40px;padding:8px 12px;color:#34513b;background:white;border:1px solid #ccd9ca;border-radius:10px;font:inherit;font-size:13px;font-weight:600;cursor:pointer}
+.choice-button[aria-pressed=true],.choice-button:hover:not(:disabled),.choice-chip {color:#264630;background:#eaf2e7;border-color:#8bad8a}
+.choice-button[data-choice=favorite][aria-pressed=true] {color:#993e39;background:#fff5ef;border-color:#e7c3be}
+.choice-button:disabled {opacity:.55;cursor:default}
+.choice-buttons .choice-button {flex:1;white-space:nowrap}
+.choice-button:focus-visible,.choice-chip:focus-visible {outline:3px solid #bd914b;outline-offset:2px}
+#compare-tray {position:sticky;top:10px;z-index:5;gap:12px;padding:12px 16px;margin:0 0 18px;border:1px solid #b8cfb7;border-radius:14px;background:#f4f8f1;box-shadow:0 6px 20px #20352812;color:#304e37;font-size:14px}
+#compare-tray[hidden],#compare-panel[hidden] {display:none}
+#compare-open {margin-left:auto}
+#compare-panel {scroll-margin-top:85px;background:white;border:1px solid #dbe4d8;border-radius:15px;margin:0 0 18px;padding:20px;min-width:0}
+.compare-header h2 {margin:0 auto 0 0;font-size:21px}
+#compare-status {margin:12px 0;color:#556451;font-size:14px}
+#compare-result {overflow-x:auto;max-width:100%;border-radius:10px}
+.comparison-table {width:100%;border-collapse:separate;border-spacing:0;color:#344638;font-size:14px;line-height:1.55}
+.comparison-table :is(td,th) {text-align:left;padding:14px 16px;border-bottom:1px solid #e4e9e0;white-space:normal;vertical-align:top;min-width:178px;overflow-wrap:anywhere}
+.comparison-table thead th,.comparison-table th:first-child {background:#f4f7f1;color:#334b37;font-weight:600;text-transform:none}
+.comparison-table tr > th:first-child {min-width:104px;width:14%;position:sticky;left:0}
+.compare-price,.compare-ok {font-weight:700;color:#246136}
+.compare-warn {color:#8a471c}
+@media(max-width:740px){
+    #room-reviews {grid-row:4}
+    #compare-tray {padding:10px;gap:8px}
+    #compare-tray>span {display:none}
+    #compare-panel {padding:12px}
+    .comparison-table :is(td,th) {font-size:13px;padding:10px;min-width:145px}
+    .comparison-table tr > th:first-child {min-width:86px}
+    .choice-button,.choice-chip {min-height:44px}
+}

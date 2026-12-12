@@ -102,7 +102,7 @@ final class RoomSchedule {
     static String selectRooms() {
         return """
             SELECT r.room_id,r.room_code,r.room_name,r.room_type,r.price,r.weekend_price,r.weekend_days,r.holiday_prices,r.hourly_price,r.hourly_package_2,r.hourly_package_4,r.hourly_package_8,r.description,
-                r.property_id,p.property_name,p.address AS property_address,p.grace_minutes,p.cleaning_minutes,
+                r.property_id,p.accepting_bookings,p.property_name,p.address AS property_address,p.grace_minutes,p.cleaning_minutes,
                 checkout.room_ready_at, h.ready_after_at AS move_ready_after_at, t.observed_start AS observed_at,
                 COALESCE(h.status,'Unknown') AS housekeeping_status,
             """+DISPLAY_STATUS+"""
@@ -135,6 +135,7 @@ final class RoomSchedule {
         row.put("roomName", rs.getString("room_name"));
         row.put("roomType", rs.getString("room_type"));
         row.put("propertyId",rs.getInt("property_id"));
+        if(!rs.getBoolean("accepting_bookings"))row.put("propertyPaused",true);
         row.put("propertyName",rs.getString("property_name"));
         row.put("propertyAddress",rs.getString("property_address"));
         row.put("graceMinutes",rs.getInt("grace_minutes"));

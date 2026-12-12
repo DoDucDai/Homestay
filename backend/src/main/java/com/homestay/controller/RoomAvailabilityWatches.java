@@ -56,6 +56,8 @@ final class RoomAvailabilityWatches {
             update(connection,"UPDATE dbo.RoomAvailabilityWatches SET state='Expired' WHERE owner_user_id=? AND state='Watching' AND expires_at_utc<=?",owner,now);
             Integer roomId = requestedRoom == null ? null : RoomCatalogMigration.resolveId(connection,requestedRoom);
             if (roomId != null) filters.put("room", roomId.toString());
+            Integer property = filters.containsKey("propertyId") ? Integer.valueOf(filters.get("propertyId")) : null;
+            if(roomId!=null || property!=null)PropertyController.requireOpen(connection,roomId,property);
             Timestamp expiry = expiry(connection,filters,roomId);
             if (!expiry.after(now)) throw ApiErrors.invalid("Giờ nhận phòng đã qua. Chọn lịch khác để theo dõi.");
             String data = encode(filters);

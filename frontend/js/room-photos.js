@@ -13,6 +13,10 @@ const RoomPhotos = (() => {
     const directory = '../css/images/rooms/scenes/';
 
     function lookup(room) {
+        const candidates=room?.coverPhoto?[room.coverPhoto]:room?.photos;
+        const images=Array.isArray(candidates)?candidates.filter(p=>p?.source==='property' &&
+            Number.isSafeInteger(p.photoId) && p.photoId>0 && Number.isSafeInteger(room.roomId) && p.roomId===room.roomId):[];
+        if(images.length)return {images,angles:images.length-1};
         const match=/^(?:(?:DEMO-)?P|ROOM\s*)(\d{3})$/.exec(String(room?.roomCode || '').trim().toUpperCase());
         const number=match?.[1];
         return codes.has(number)?{number,angles:number==='401'?4:5}:null;
@@ -29,7 +33,9 @@ const RoomPhotos = (() => {
         main.height=480;
         main.loading=gallery?'eager':'lazy';
         main.decoding='async';
-        const label='Ảnh minh họa AI · '+room.roomCode;
+        const real=photo.images;
+        const url=(index,thumb)=>'/api/public/room-photos/'+real[index].photoId+(thumb?'?thumb=true':'');
+        const label=(real?'Ảnh phòng · ':'Ảnh minh họa AI · ')+room.roomCode;
         const credit=document.createElement(gallery?'figcaption':'span');
         credit.className='room-photo-credit';
         credit.textContent='Ảnh minh họa AI';
@@ -40,7 +46,7 @@ const RoomPhotos = (() => {
         let usingPoster=false;
         let choices;
         main.addEventListener('error',()=>{
-            if(!usingPoster){
+            if(!real && !usingPoster){
                 usingPoster=true;
                 main.removeAttribute('srcset');
                 main.alt=label;
@@ -57,7 +63,12 @@ const RoomPhotos = (() => {
             main.hidden=false;
             unavailable.hidden=true;
             main.alt=index?label+' · góc nhìn '+index:label;
-            if(index) {
+            if(real){
+                const caption=real[index].caption||'';
+                main.alt=caption||label;
+                credit.textContent=gallery&&caption?caption:'Ảnh do cơ sở cung cấp';
+                main.src=url(index,!gallery);
+            } else if(index) {
                 main.removeAttribute('srcset');
                 main.src=directory+photo.number+'-angle-'+index+'.webp';
             } else {
@@ -75,7 +86,7 @@ const RoomPhotos = (() => {
             figure.append(frame);
         } else figure.append(main,unavailable);
         select(0);
-        if(gallery) {
+        if(gallery && photo.angles>0) {
             choices=document.createElement('div');
             choices.className='room-photo-choices';
             choices.setAttribute('role','group');
@@ -91,7 +102,7 @@ const RoomPhotos = (() => {
                 thumb.className='room-photo-visual';
                 thumb.loading='lazy';
                 thumb.decoding='async';
-                thumb.src=directory+photo.number+(index?'-angle-'+index:'-384')+'.webp';
+                thumb.src=real?url(index,true):directory+photo.number+(index?'-angle-'+index:'-384')+'.webp';
                 thumb.addEventListener('error',()=>{
                     thumb.hidden=true;
                     button.textContent=index?'Góc '+index:'Ảnh chính';

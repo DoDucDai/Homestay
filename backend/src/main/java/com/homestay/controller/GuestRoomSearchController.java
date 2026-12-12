@@ -15,8 +15,20 @@ public class GuestRoomSearchController {
     @GetMapping("/search")
     public Map<String,Object> search(@RequestParam Map<String,String> params){
         var result=search.search(params);
-        if(Integer.valueOf(0).equals(result.get("offset")))metrics.search(Integer.valueOf(0).equals(result.get("totalMatches")));
+        if(Integer.valueOf(0).equals(result.get("offset"))){
+            metrics.search(Integer.valueOf(0).equals(result.get("totalMatches")));
+            String id=params.getOrDefault("eventId","");
+            if(!id.matches("[a-fA-F0-9-]{36}"))id=UUID.randomUUID().toString();
+            metrics.impressions(id,result.get("rooms"));
+            String scope=params.get("propertyId");
+            metrics.track("Search",id,scope==null||scope.isBlank()?null:
+                com.homestay.api.Input.integer(new HashMap<>(params),"propertyId",1,Integer.MAX_VALUE));
+        }
         return result;
+    }
+    @GetMapping("/compare")
+    public Map<String,Object> compare(@RequestParam Map<String,String> params){
+        return search.compare(params);
     }
     @GetMapping("/alternatives")
     public Map<String,Object> alternatives(@RequestParam Map<String,String> params){

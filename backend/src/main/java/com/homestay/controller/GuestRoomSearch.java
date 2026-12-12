@@ -88,27 +88,86 @@ public final class GuestRoomSearch {
                 : Boolean.TRUE.equals(((Map<?,?>) ((Map<?,?>) result.get("room")).get("availability")).get("available"));
     }
 
+    static List<Integer> comparisonIds(String value) {
+        if(!value.matches("[1-9][0-9]{0,9}(,[1-9][0-9]{0,9}){1,2}"))
+            throw ApiErrors.invalid("Chọn từ 2 đến 3 phòng để so sánh.");
+        var ids=new LinkedHashSet<Integer>();
+        for(String id:value.split(",")){
+            int number=Input.integer(Map.of("roomId",id),"roomId",1,Integer.MAX_VALUE);
+            if(!ids.add(number))throw ApiErrors.invalid("Chọn các phòng khác nhau.");
+        }
+        return List.copyOf(ids);
+    }
+
+    // Use one observation even for immediate hourly stays. List filters must not hide a selected room.
+    @SuppressWarnings("unchecked")
+    public Map<String,Object> compare(Map<String,String> params) {
+        var ids=comparisonIds(params.getOrDefault("rooms",""));
+        var schedule=new HashMap<>(params);
+        schedule.keySet().retainAll(Set.of("billingUnit","checkinDate","checkoutDate","checkinAt","checkoutAt",
+                "startMode","durationMinutes","guests","includeSuggestions"));
+        var observation=Clock.fixed(clock.instant(),RoomSchedule.ZONE);
+        var criteria=new Criteria(schedule,observation);
+        if(criteria.guests==null)throw ApiErrors.invalid("Nhập số khách để so sánh phòng.");
+        try(var connection=DBConnection.getConnection()){
+            var rooms=new ArrayList<Map<String,Object>>();
+            var resolved=new HashSet<Integer>();
+            for(int id:ids){
+                var room=(Map<String,Object>)execute(connection,schedule,id,observation).get("room");
+                if(!resolved.add((Integer)room.get("roomId")))throw ApiErrors.invalid("Chọn các phòng khác nhau.");
+                room.keySet().retainAll(Set.of("roomCode","roomId","roomName","propertyName","availability","selection","facts","estimatedRoomTotal"));
+                rooms.add(room);
+            }
+            return Map.of("rooms",rooms,"guests",criteria.guests,"checkedAt",StayPolicy.iso(HourlyStay.now(observation)));
+        }catch(SQLException e){throw ApiErrors.databaseFailure(e);}
+    }
+
+    @SuppressWarnings("unchecked")
     public Map<String,Object> alternatives(Map<String,String> params) {
         Clock observation = Clock.fixed(clock.instant(), RoomSchedule.ZONE);
         // Validate before opening a connection. Every candidate uses the same business clock and read rules.
         List<AlternativeQuery> queries = alternativeQueries(params, observation);
+        Integer previous = params.containsKey("rebookRoomId")
+                ? Input.integer(new HashMap<>(params),"rebookRoomId",1,Integer.MAX_VALUE) : null;
         try (var connection = DBConnection.getConnection()) {
             List<Map<String,Object>> options = new ArrayList<>();
+            int lastDistance=-1;
             for (var query : queries) {
+                // Both directions at the same distance must compete on price.
+                int distance=Math.abs(query.shiftMinutes());
+                if(options.size()>=3 && distance>lastDistance)break;
+                lastDistance=distance;
                 var result = execute(connection, query.filters(), null, observation, 0, true);
-                var rooms = (List<?>) result.get("rooms");
-                if (!rooms.isEmpty()) {
-                    options.add(Map.of("room", rooms.getFirst(), "filters", query.filters(),
+                var rooms = (List<Map<String,Object>>)result.get("rooms");
+                for (var room : rooms) {
+                    if (query.shiftMinutes()==0 && Objects.equals(previous,room.get("roomId"))) continue;
+                    options.add(Map.of("room", room, "filters", query.filters(),
                             "shiftMinutes", query.shiftMinutes()));
                 }
             }
             options.sort(Comparator.comparingInt((Map<String,Object> option) -> Math.abs((int) option.get("shiftMinutes")))
                     .thenComparing(option -> (BigDecimal) ((Map<?,?>) option.get("room")).get("estimatedRoomTotal")));
-            return Map.of("success", true, "alternatives", options.stream().limit(3).toList(),
+            var chosen=options.stream().limit(3).toList();
+            var rooms=chosen.stream().map(option->(Map<String,Object>)option.get("room")).toList();
+            attachAlternativeDetails(connection,rooms);
+            return Map.of("success", true, "alternatives", chosen,
                     "checkedAt", StayPolicy.iso(HourlyStay.now(observation)));
         } catch (SQLException error) {
             throw ApiErrors.databaseFailure(error);
         }
+    }
+
+    // One room can be offered at different times. Share only the public metadata.
+    static void attachAlternativeDetails(Connection connection,List<Map<String,Object>> rooms)throws SQLException{
+        var details=new LinkedHashMap<Integer,Map<String,Object>>();
+        for(var room:rooms){
+            int id=BookingWork.number(room,"roomId");
+            details.computeIfAbsent(id,key->new HashMap<>(Map.of("roomId",key)));
+        }
+        var unique=List.copyOf(details.values());
+        RoomPhotoController.attach(connection,unique,true);
+        RoomReviewController.ratings(connection,unique);
+        for(var room:rooms)room.putAll(details.get(BookingWork.number(room,"roomId")));
     }
 
     record AlternativeQuery(Map<String,String> filters, int shiftMinutes) {}
@@ -126,6 +185,26 @@ public final class GuestRoomSearch {
         if ("true".equals(other)) common.remove("propertyId");
 
         List<AlternativeQuery> candidates = new ArrayList<>();
+        // A returning guest may want to keep the dates and change just the room.
+        // Keep only search fields, never a previous booking, contact, voucher or quote.
+        if (params.containsKey("rebookRoomId")) {
+            if (criteria.type.isEmpty() || criteria.guests==null)
+                throw ApiErrors.invalid("Cần loại phòng và số khách để tìm phòng tương tự.");
+            common.put("includeSuggestions","false");
+            var exact = new LinkedHashMap<>(common);
+            exact.put("limit","4"); // Up to three other rooms after excluding the original.
+            if (criteria.nights!=null) {
+                exact.put("checkinDate",criteria.nights.checkin().toString());
+                exact.put("checkoutDate",criteria.nights.checkout().toString());
+            } else if ("Now".equals(params.get("startMode"))) {
+                exact.put("startMode","Now");
+                exact.put("durationMinutes",params.get("durationMinutes"));
+            } else {
+                exact.put("checkinAt",params.get("checkinAt"));
+                exact.put("checkoutAt",params.get("checkoutAt"));
+            }
+            candidates.add(new AlternativeQuery(exact,0));
+        }
         if (criteria.nights != null) {
             LocalDate today = RoomSchedule.today(observation);
             for (int shift : List.of(-1, 1, -2, 2)) {
@@ -161,8 +240,17 @@ public final class GuestRoomSearch {
     private Map<String,Object> execute(Map<String,String> params,Integer requestedRoom) {
         Clock observation=Clock.fixed(clock.instant(),RoomSchedule.ZONE);
         try(var connection=DBConnection.getConnection()) {
-            return execute(connection,params,requestedRoom,observation);
+            var result=execute(connection,params,requestedRoom,observation);
+            attachPublicDetails(connection,result,requestedRoom);
+            return result;
         }catch(SQLException error){throw ApiErrors.databaseFailure(error);}
+    }
+    @SuppressWarnings("unchecked")
+    private static void attachPublicDetails(Connection connection,Map<String,Object> result,Integer requestedRoom)throws SQLException {
+        var rooms=requestedRoom==null?(List<Map<String,Object>>)result.get("rooms"):
+                List.of((Map<String,Object>)result.get("room"));
+        RoomPhotoController.attach(connection,rooms,requestedRoom==null);
+        RoomReviewController.ratings(connection,rooms);
     }
     // Quotes use the same rules and the same JDBC transaction for all captured fields.
     Map<String,Object> execute(Connection connection,Map<String,String> params,Integer requestedRoom,Clock observation) throws SQLException {return execute(connection,params,requestedRoom,observation,0);}
@@ -179,12 +267,16 @@ public final class GuestRoomSearch {
             Criteria criteria=new Criteria(params,observation);
             Integer roomId=requestedRoom==null?null:RoomCatalogMigration.resolveId(connection,requestedRoom);
             List<Map<String,Object>> candidates=new ArrayList<>();Map<Integer,StayPolicy.Policy> properties=new LinkedHashMap<>();
-            try(var statement=connection.prepareStatement(PublicRoomController.SELECT+" WHERE 1=1"+(roomId==null?"":" AND r.room_id=?")+(criteria.property==null?"":" AND r.property_id=?"))) {
+            try(var statement=connection.prepareStatement(PublicRoomController.SELECT+(roomId==null?" WHERE p.accepting_bookings=1":" WHERE 1=1")+(roomId==null?"":" AND r.room_id=?")+(criteria.property==null?"":" AND r.property_id=?"))) {
                 int index=1;if(roomId!=null)statement.setInt(index++,roomId);if(criteria.property!=null)statement.setInt(index,criteria.property);
                 try(var rows=statement.executeQuery()) {while(rows.next()) {
                     Map<String,Object> room=PublicRoomController.roomFields(rows);
                     int propertyId=(Integer)room.get("propertyId");
                     if(!properties.containsKey(propertyId))properties.put(propertyId,PublicRoomController.policy(rows));
+                    if(excludeBooking==0 && !rows.getBoolean("accepting_bookings")){
+                        room.put("acceptingGuests",false);
+                        room.put("propertyPaused",true);
+                    }
                     candidates.add(room);
                 }}
             }
@@ -205,7 +297,8 @@ public final class GuestRoomSearch {
             for(var room:candidates) {
                 int id=((Number)room.get("roomId")).intValue();
                 String reason=null;
-                if(!Boolean.TRUE.equals(room.get("acceptingGuests")))reason="MAINTENANCE";
+                if(Boolean.TRUE.equals(room.get("propertyPaused")))reason="PROPERTY_PAUSED";
+                else if(!Boolean.TRUE.equals(room.get("acceptingGuests")))reason="MAINTENANCE";
                 else if(!available.contains(id))reason="UNAVAILABLE";
                 if(roomId==null && reason!=null) {
                     excluded.merge(reason,1,Integer::sum);
@@ -264,6 +357,7 @@ public final class GuestRoomSearch {
     private static String message(String code) {
         if(code==null)return "Còn phòng theo lịch đang tìm; giá tạm tính chưa gồm dịch vụ.";
         return switch(code) {
+            case "PROPERTY_PAUSED" -> "Cơ sở đang tạm dừng nhận đơn mới.";
             case "MAINTENANCE" -> "Phòng đang tạm ngừng nhận khách.";
             case "UNAVAILABLE" -> "Phòng không còn phù hợp khung ở hoặc cần thời gian dọn. Thử thời gian/phòng khác.";
             case "NO_HOURLY_RATE" -> "Phòng chưa khai báo giá theo giờ.";

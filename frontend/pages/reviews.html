@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Đánh giá phòng · Homestay</title>
+    <link rel="icon" type="image/svg+xml" href="../css/images/homestay-logo.svg">
+    <link rel="stylesheet" href="../css/style.css">
+    <link rel="stylesheet" href="../css/room-reviews.css">
+    <link rel="stylesheet" href="../ai/assistant.css">
+    <link rel="stylesheet" href="../css/stay-tools.css">
+</head>
+<body class="session-pending">
+<a class="skip-link" href="#main-content">Bỏ qua điều hướng</a>
+<div id="session-status" class="session-status" role="status" aria-live="polite">
+    <span id="session-message">Đang kiểm tra phiên đăng nhập…</span>
+    <button id="session-retry" class="btn btn-secondary" hidden>Thử lại</button>
+</div>
+<div class="wrapper">
+    <nav id="app-sidebar" class="sidebar" aria-label="Điều hướng chính"></nav>
+    <main id="main-content" class="main-content" tabindex="-1">
+        <header class="reviews-toolbar">
+            <div><h1>Đánh giá phòng</h1><p class="text-muted" data-property-label>Tất cả cơ sở</p></div>
+            <div class="form-group">
+                <label for="reviews-filter">Lọc đánh giá</label>
+                <select id="reviews-filter">
+                    <option value="all">Tất cả</option><option value="unanswered">Chưa phản hồi</option>
+                    <option value="visible">Công khai</option><option value="hidden">Đã ẩn</option>
+                </select>
+            </div>
+            <button id="reviews-reload" class="btn btn-secondary">Tải lại</button>
+        </header>
+        <p id="reviews-status" role="status" class="text-muted"></p>
+        <div id="reviews-list"></div>
+        <button id="reviews-more" class="btn btn-secondary" hidden>Xem thêm đánh giá</button>
+    </main>
+</div>
+<script src="../js/private-workspace.js"></script>
+<script src="../js/api.js"></script>
+<script src="../js/stay-tools.js"></script>
+<script src="../js/shell.js"></script>
+<script src="../js/account.js"></script>
+<script src="../js/room-reviews.js"></script>
+<script src="../js/review-admin.js"></script>
+<script src="../ai/widget.js"></script>
+</body>
+</html>

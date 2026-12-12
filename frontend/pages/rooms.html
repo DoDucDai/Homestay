@@ -7,6 +7,7 @@
     <link rel="stylesheet" href="../css/style.css">
     <link rel="stylesheet" href="../css/rooms.css">
     <link rel="stylesheet" href="../css/room-photos.css">
+    <link rel="stylesheet" href="../css/property-admin.css">
     <link rel="icon" type="image/svg+xml" href="../css/images/homestay-logo.svg">
 <link rel="stylesheet" href="../ai/assistant.css">
 </head>
@@ -174,6 +175,23 @@
         <div class="modal-footer"><button id="guest-details-close" type="button" data-modal-close class="btn btn-secondary" onclick="closeGuestDetails()">Đóng</button><button id="guest-details-save" type="submit" class="btn btn-primary" disabled>Lưu thông tin khách xem</button></div>
     </form>
 </div></div>
+<div class="modal-overlay" id="album-modal"><div class="modal-box album-box">
+    <div class="property-heading">
+        <h2 id="album-title">Ảnh phòng</h2>
+        <button type="button" id="album-close" data-modal-close class="btn btn-secondary">Đóng</button>
+    </div>
+    <p class="text-muted">Ảnh đầu tiên là ảnh bìa. Tải lên và gỡ ảnh sẽ cập nhật ngay trên trang khách.</p>
+    <div class="album-picker">
+        <label for="album-files">Thêm ảnh · JPEG, PNG hoặc WebP · Tối đa 5 MB mỗi ảnh</label>
+        <input type="file" id="album-files" multiple accept="image/jpeg,image/png,image/webp">
+    </div>
+    <p id="album-status" role="status" aria-live="polite"></p>
+    <div id="album-list"></div>
+    <div class="modal-footer">
+        <p id="album-count" class="text-muted"></p>
+        <button type="button" class="btn btn-primary" id="album-save" disabled>Lưu thứ tự và mô tả</button>
+    </div>
+</div></div>
 <!-- JS tien ich chung -->
 <script src="../js/private-workspace.js"></script>
 <script src="../js/api.js"></script>
@@ -181,6 +199,7 @@
 <script src="../js/account.js"></script>
 <!-- JS xu ly phong -->
 <script src="../js/room-photos.js"></script>
+<script src="../js/room-photo-admin.js"></script>
 <script src="../js/room-stay.js"></script>
 <script src="../js/rooms.js"></script>
 

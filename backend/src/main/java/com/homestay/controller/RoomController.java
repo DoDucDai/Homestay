@@ -52,6 +52,7 @@ public class RoomController {
             try (ResultSet rs = stmt.executeQuery()) {
                 while (rs.next()) rooms.add(RoomSchedule.roomRow(rs));
             }
+            RoomPhotoController.attach(conn,rooms,true);
         } catch (SQLException e) { throw new RoomSchedule.QueryFailure(e); }
         return rooms;
     }
@@ -84,12 +85,14 @@ public class RoomController {
                  PreparedStatement stmt = conn.prepareStatement(RoomSchedule.selectRooms() + " WHERE r.room_id=?")) {
                 RoomSchedule.bindNow(stmt, clock);
                 stmt.setInt(3, com.homestay.db.RoomCatalogMigration.resolveId(conn,id));
+                Map<String,Object> room;
                 try (ResultSet rs = stmt.executeQuery()) {
-                    if (rs.next()) return RoomSchedule.roomRow(rs);
+                    if(!rs.next())return ApiErrors.missing("Không tìm thấy phòng!");
+                    room=RoomSchedule.roomRow(rs);
                 }
+                RoomPhotoController.attach(conn,List.of(room),false);
+                return room;
             } catch (SQLException e) { throw new RoomSchedule.QueryFailure(e); }
-            return ApiErrors.missing("Không tìm thấy phòng!");
-
 
         });
     }
