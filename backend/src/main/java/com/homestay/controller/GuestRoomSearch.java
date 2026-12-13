@@ -258,7 +258,6 @@ public final class GuestRoomSearch {
     Map<String,Object> execute(Connection connection,Map<String,String> params,Integer requestedRoom,Clock observation,int excludeBooking) throws SQLException {
         return execute(connection,params,requestedRoom,observation,excludeBooking,false);
     }
-    @SuppressWarnings("unchecked")
     private Map<String,Object> execute(Connection connection,Map<String,String> params,Integer requestedRoom,Clock observation,int excludeBooking,boolean verifiedFirst) throws SQLException {
         return execute(connection,params,requestedRoom,observation,excludeBooking,verifiedFirst,false);
     }
@@ -301,7 +300,7 @@ public final class GuestRoomSearch {
                 else if(!Boolean.TRUE.equals(room.get("acceptingGuests")))reason="MAINTENANCE";
                 else if(!available.contains(id))reason="UNAVAILABLE";
                 if(roomId==null && reason!=null) {
-                    excluded.merge(reason,1,Integer::sum);
+                    excluded.merge(reason, 1, (count, increment) -> count + increment);
                     continue;
                 }
                 BigDecimal estimate=null;
@@ -326,7 +325,7 @@ public final class GuestRoomSearch {
                     describe(room,criteria,properties.get(room.get("propertyId")),checkedAt,duration,reason);
                     return Map.of("success",true,"room",room);
                 }
-                if(reason==null)matches.add(room);else excluded.merge(reason,1,Integer::sum);
+                if(reason==null)matches.add(room);else excluded.merge(reason, 1, (count, increment) -> count + increment);
             }
             Comparator<Map<String,Object>> order=Comparator.comparing(room->String.valueOf(room.get("roomCode")));
             if(!"code".equals(criteria.sort)){order=Comparator.comparing(room->(BigDecimal)room.get("estimatedRoomTotal"));if("price-down".equals(criteria.sort))order=order.reversed();}

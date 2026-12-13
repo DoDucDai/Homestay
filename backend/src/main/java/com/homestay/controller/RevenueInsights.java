@@ -175,11 +175,11 @@ public class RevenueInsights {
                     var date=time(row,"ends").toLocalDate();
                     if(date.isBefore(today)){
                         if("CheckedOut".equals(row.get("status"))&&row.get("moneyDue")!=null){
-                            history.merge(date,amount(row,"moneyDue").longValue(),Long::sum);completed++;
+                            history.merge(date,amount(row,"moneyDue").longValue(), (total, value) -> total + value);completed++;
                         }else if(Set.of("Cancelled","NoShow").contains(row.get("status")))cancelled++;
                     }else if(date.isBefore(today.plusDays(days))&&Set.of("Confirmed","CheckedIn").contains(row.get("status"))){
                         if("Hour".equals(unit)&&(row.get("checkin_at")==null||row.get("checkout_at")==null||row.get("price_per_hour")==null)){missing++;continue;}
-                        upcoming.merge(date,confirmedAmount(row),Long::sum);
+                        upcoming.merge(date,confirmedAmount(row), (total, value) -> total + value);
                     }
                 }
                 var result=forecast(history,upcoming,days,today,cancelled,completed);

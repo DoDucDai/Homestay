@@ -11,11 +11,12 @@ import java.util.regex.Pattern;
 import static com.homestay.controller.BookingWork.*;
 
 @RestController
+@RequestMapping("/api")
 public class RoomReviewController {
     @org.springframework.beans.factory.annotation.Value("${homestay.upgrade.enabled:true}")
     private boolean upgradeEnabled=true;
-    private static final String OWN="/api/guest/bookings/{bookingId}/review";
-    private static final String ADMIN="/api/admin/reviews";
+    private static final String OWN="/guest/bookings/{bookingId}/review";
+    private static final String ADMIN="/admin/reviews";
     private static final Pattern CONTACT=Pattern.compile("[@＠]|(?:\\p{Nd}[\\s.()\\p{Pd}+/]*){8,}");
     static String publicText(Map<String,Object> body,String key) {
         String text=Input.text(body,key,1000,true,null).strip();
@@ -82,7 +83,7 @@ public class RoomReviewController {
         }
     }
 
-    @GetMapping("/api/public/rooms/{roomId}/reviews")
+    @GetMapping("/public/rooms/{roomId}/reviews")
     public List<Map<String,Object>> published(@PathVariable int roomId,@RequestParam(required=false) Integer beforeId) {
         String cursor=beforeId==null?"":" AND v.review_id<"+Input.id(beforeId);
         return transaction(c->withImages(c,rows(c,"""

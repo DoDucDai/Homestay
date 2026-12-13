@@ -17,20 +17,20 @@ public final class DatabaseReadinessChecks {
         Connection open() throws SQLException {
             opened++;
             if(!available) throw new SQLException("private SQL diagnostic must not appear in health");
-            return (Connection)Proxy.newProxyInstance(Connection.class.getClassLoader(),new Class<?>[]{Connection.class},(p,m,a)->{
+            return (Connection)Proxy.newProxyInstance(Connection.class.getClassLoader(),new Class<?>[]{Connection.class},(_, m, _) -> {
                 if(m.getName().equals("close")){connectionsClosed++;return null;}
                 if(m.getName().equals("createStatement")) return statement();
                 throw new UnsupportedOperationException(m.getName());
             });
         }
         Statement statement() {
-            return (Statement)Proxy.newProxyInstance(Statement.class.getClassLoader(),new Class<?>[]{Statement.class},(p,m,a)->{
+            return (Statement)Proxy.newProxyInstance(Statement.class.getClassLoader(),new Class<?>[]{Statement.class}, (_, m, a) -> {
                 if(m.getName().equals("close")){statementsClosed++;return null;}
                 if(m.getName().equals("setQueryTimeout")){check(a[0].equals(2),"Query needs an explicit timeout");return null;}
                 if(m.getName().equals("executeQuery")) {
                     check(a[0].equals("SELECT 1"),"Probe must be read-only SELECT 1");
                     if(queryFails) throw new SQLException("private query diagnostic");
-                    return Proxy.newProxyInstance(ResultSet.class.getClassLoader(),new Class<?>[]{ResultSet.class},(r,method,args)->{
+                    return Proxy.newProxyInstance(ResultSet.class.getClassLoader(),new Class<?>[]{ResultSet.class},(_, method, _) -> {
                         return switch(method.getName()) {
                             case "next" -> hasRow;
                             case "getInt" -> answer;
@@ -45,7 +45,7 @@ public final class DatabaseReadinessChecks {
     }
     private static ApplicationAvailability availability(ReadinessState state) {
         return (ApplicationAvailability)Proxy.newProxyInstance(ApplicationAvailability.class.getClassLoader(),
-            new Class<?>[]{ApplicationAvailability.class},(p,m,a)->{
+            new Class<?>[]{ApplicationAvailability.class},(_, m, _) -> {
                 if(m.getName().equals("getReadinessState")) return state;
                 throw new UnsupportedOperationException(m.getName());
             });
@@ -62,8 +62,10 @@ public final class DatabaseReadinessChecks {
         check(ready.readiness().getStatusCode().value()==200 && db.opened==1,"Cached health should avoid another query");
         clock.addAndGet(5_000_000_001L);
         var failed=ready.readiness();
-        check(failed.getStatusCode().value()==503 && "database_unavailable".equals(failed.getBody().get("status")),"SQL outage must return generic 503");
-        check(!failed.getBody().toString().contains("private"),"Private diagnostics must not leak");
+        var failureBody = failed.getBody();
+        if (failureBody == null) throw new AssertionError("Missing readiness response body");
+        check(failed.getStatusCode().value()==503 && "database_unavailable".equals(failureBody.get("status")),"SQL outage must return generic 503");
+        check(!failureBody.toString().contains("private"),"Private diagnostics must not leak");
         check(!probe.isReady() && db.opened==2,"Failures must also be cached");
         db.available=true;clock.addAndGet(5_000_000_001L);
         check(probe.isReady() && db.opened==3,"Recovery must be detected after cache expiry");

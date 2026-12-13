@@ -26,7 +26,7 @@ public final class GuestRoomAlternativesChecks {
                 "checkoutAt", "2031-01-16T01:00:00+07:00", "guests", "2", "maxTotal", "400000", "propertyId", "42",
                 "amenities", "wifi", "includeSuggestions", "true", "offset", "24"));
         var nearby = GuestRoomSearch.alternativeQueries(hourly, CLOCK);
-        require(nearby.stream().map(GuestRoomSearch.AlternativeQuery::shiftMinutes).toList().equals(List.of(-30, 30, -60, 60)), "Hour intervals");
+        require(nearby.stream().map(query -> query.shiftMinutes()).toList().equals(List.of(-30, 30, -60, 60)), "Hour intervals");
         for (var option : nearby) {
             var f = option.filters();
             var start = OffsetDateTime.parse(f.get("checkinAt"));
@@ -61,14 +61,14 @@ public final class GuestRoomAlternativesChecks {
         require(sameNight.shiftMinutes()==0&&"2031-01-18".equals(sameNight.filters().get("checkoutDate")), "Return stay shortened");
 
         var instant = GuestRoomSearch.alternativeQueries(Map.of("billingUnit", "Hour", "startMode", "Now", "durationMinutes", "120"), CLOCK);
-        require(instant.stream().map(GuestRoomSearch.AlternativeQuery::shiftMinutes).toList().equals(List.of(30, 60, 90)), "Future windows only for now");
+        require(instant.stream().map(query -> query.shiftMinutes()).toList().equals(List.of(30, 60, 90)), "Future windows only for now");
         var first = instant.getFirst().filters();
         require("Scheduled".equals(first.get("startMode")) && !first.containsKey("durationMinutes"), "Alternative is a fixed schedule");
         require(OffsetDateTime.parse(first.get("checkinAt")).equals(OffsetDateTime.parse("2031-01-15T10:31+07:00")), "Server clock rounded up");
         require(Duration.between(OffsetDateTime.parse(first.get("checkinAt")),OffsetDateTime.parse(first.get("checkoutAt"))).toMinutes() == 120, "Preserve now duration");
 
         var nights = GuestRoomSearch.alternativeQueries(Map.of("billingUnit", "Night", "checkinDate", "2031-01-15", "checkoutDate", "2031-01-18"), CLOCK);
-        require(nights.stream().map(GuestRoomSearch.AlternativeQuery::shiftMinutes).toList().equals(List.of(1440, 2880)), "No past dates");
+        require(nights.stream().map(query -> query.shiftMinutes()).toList().equals(List.of(1440, 2880)), "No past dates");
         for (var option : nights) {
             var f = option.filters();
             require(ChronoUnit.DAYS.between(LocalDate.parse(f.get("checkinDate")), LocalDate.parse(f.get("checkoutDate"))) == 3, "Preserve number of nights");
@@ -85,11 +85,11 @@ public final class GuestRoomAlternativesChecks {
     // Capture the actual JDBC round trips without requiring the SQL Server fixture.
     private static void metadataBatch() throws Exception {
         var statements=new java.util.ArrayList<String>();
-        var connection=(Connection)Proxy.newProxyInstance(Connection.class.getClassLoader(),new Class<?>[]{Connection.class},(p,method,args)->{
+        var connection=(Connection)Proxy.newProxyInstance(Connection.class.getClassLoader(),new Class<?>[]{Connection.class},(_, method, args) -> {
             if(!method.getName().equals("prepareStatement"))throw new AssertionError(method);
             String sql=(String)args[0];
             var ids=new java.util.HashSet<>();
-            return Proxy.newProxyInstance(PreparedStatement.class.getClassLoader(),new Class<?>[]{PreparedStatement.class},(q,call,params)->{
+            return Proxy.newProxyInstance(PreparedStatement.class.getClassLoader(),new Class<?>[]{PreparedStatement.class},(_, call, params) -> {
                 switch(call.getName()){
                     case "setObject" -> {require(ids.add(params[1]),"Duplicate room parameter");return null;}
                     case "close" -> {return null;}

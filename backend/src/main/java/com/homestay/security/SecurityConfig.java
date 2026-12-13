@@ -51,7 +51,7 @@ public class SecurityConfig {
     }
     // NOTE BACKEND: Kiểm tra hash; prod chỉ cho ngoại lệ demo khi bật rõ cấu hình, đúng tên, vai trò và mật khẩu demo đã cấu hình.
     public ApplicationRunner checkAccountMigration(org.springframework.core.env.Environment environment) {
-        return args -> {
+        return _ -> {
             var policy = AccountStartupPolicy.from(environment);
             try(Connection conn=DBConnection.getConnection();PreparedStatement stmt=conn.prepareStatement(
                     "SELECT username,role,password,password_scheme FROM Users");ResultSet rs=stmt.executeQuery()) {
@@ -81,7 +81,7 @@ public class SecurityConfig {
             .csrf(c -> c.csrfTokenRepository(csrf).ignoringRequestMatchers("/api/simulator/callback"))
             .securityContext(c -> c.securityContextRepository(repository).requireExplicitSave(true))
             .requestCache(c -> c.disable())
-            .exceptionHandling(c -> c.authenticationEntryPoint((request,response,error) -> {
+            .exceptionHandling(c -> c.authenticationEntryPoint((request, response, _) -> {
                 if (request.getServletPath().startsWith("/api/")) SecurityJson.error(response,401,"UNAUTHENTICATED","Vui lòng đăng nhập lại!");
                 else {
                     String target=request.getRequestURI()+(request.getQueryString()==null?"":"?"+request.getQueryString());

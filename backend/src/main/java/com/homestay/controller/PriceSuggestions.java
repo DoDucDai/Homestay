@@ -38,7 +38,7 @@ public class PriceSuggestions {
             }
         }
         ranges.add(new HolidayPricing.Rate(target,target,amount));
-        ranges.sort(Comparator.comparing(HolidayPricing.Rate::start));
+        ranges.sort(Comparator.comparing(rate -> rate.start()));
         if(ranges.size()>30)throw ApiErrors.invalid("Đã đạt giới hạn 30 khoảng giá. Hãy gộp hoặc xóa các ngày cũ.");
         return HolidayPricing.encode(ranges);
     }

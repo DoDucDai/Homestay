@@ -67,7 +67,7 @@ final class NightlyPricing {
         if(holidays.isEmpty())return weekend;
         var prices=new LinkedHashMap<String,Object>();
         if(weekend!=null)prices.putAll(weekend);
-        prices.put("holidayRates",holidays.stream().map(HolidayPricing.Rate::fields).toList());
+        prices.put("holidayRates",holidays.stream().map(rate -> rate.fields()).toList());
         return prices;
     }
 

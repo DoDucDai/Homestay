@@ -11,8 +11,9 @@ import java.util.*;
 import static com.homestay.controller.BookingWork.*;
 
 @RestController
+@RequestMapping("/api")
 public class RoomPhotoController {
-    private static final String PATH="/api/admin/rooms/{roomId}/photos";
+    private static final String PATH="/admin/rooms/{roomId}/photos";
     private static final String META="SELECT room_id AS roomId,photo_id AS photoId,caption FROM dbo.RoomPhotos ";
     private static final String ORDER=" ORDER BY room_id,sort_order,photo_id";
 
@@ -28,7 +29,7 @@ public class RoomPhotoController {
                 int room=number(photo,"roomId");
                 photo.put("url","/api/public/room-photos/"+photo.get("photoId"));
                 photo.put("source","property");
-                groups.computeIfAbsent(room,k->new ArrayList<>()).add(photo);
+                groups.computeIfAbsent(room, _ -> new ArrayList<>()).add(photo);
             }
             groups.forEach((id,photos)->{
                 if(coversOnly)byId.get(id).put("coverPhoto",photos.getFirst());
@@ -37,14 +38,14 @@ public class RoomPhotoController {
         }
     }
 
-    @GetMapping(value="/api/public/room-photos/{id}",produces=MediaType.IMAGE_JPEG_VALUE)
+    @GetMapping(value="/public/room-photos/{id}",produces=MediaType.IMAGE_JPEG_VALUE)
     public ResponseEntity<byte[]> image(@PathVariable int id,@RequestParam(defaultValue="false") boolean thumb) {
         String column=thumb?"thumbnail":"full_image";
         try(var c=DBConnection.getConnection();var s=c.prepareStatement("SELECT "+column+" FROM dbo.RoomPhotos WHERE photo_id=?")){
             s.setInt(1,Input.id(id));
             try(var rs=s.executeQuery()){
                 if(!rs.next())return ResponseEntity.notFound().build();
-                return ResponseEntity.ok().contentType(MediaType.IMAGE_JPEG).cacheControl(CacheControl.noCache()).body(rs.getBytes(1));
+                return ResponseEntity.ok().contentType(Objects.requireNonNull(MediaType.IMAGE_JPEG)).cacheControl(CacheControl.noCache()).body(rs.getBytes(1));
             }
         }catch(SQLException e){throw ApiErrors.databaseFailure(e);}
     }

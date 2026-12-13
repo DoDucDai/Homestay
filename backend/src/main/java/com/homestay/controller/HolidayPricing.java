@@ -33,7 +33,7 @@ final class HolidayPricing {
             if (end.isBefore(start)) throw ApiErrors.invalid("Ngày kết thúc giá lễ phải cùng ngày hoặc sau ngày bắt đầu.");
             rates.add(new Rate(start,end,Input.money(Map.of("price",row.get("price")),"price",true)));
         }
-        rates.sort(Comparator.comparing(Rate::start));
+        rates.sort(Comparator.comparing(rate -> rate.start()));
         for (int index=1;index<rates.size();index++) {
             if (!rates.get(index).start().isAfter(rates.get(index-1).end())) throw ApiErrors.invalid("Các khoảng giá ngày lễ của cùng một phòng không được chồng ngày.");
         }
@@ -42,7 +42,7 @@ final class HolidayPricing {
 
     static String encode(List<Rate> rates) throws SQLException {
         if (rates.isEmpty()) return null;
-        try { return JSON.writeValueAsString(rates.stream().map(Rate::fields).toList()); }
+        try { return JSON.writeValueAsString(rates.stream().map(rate -> rate.fields()).toList()); }
         catch (JsonProcessingException error) { throw new SQLException("Cannot store holiday prices",error); }
     }
 

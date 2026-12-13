@@ -42,7 +42,7 @@ public final class BookingLifecycleHttpSqlServerIT {
         require("0".equals(child(north,"real").get("expenses"))&&"90000".equals(child(south,"real").get("expenses")),"Duplicate or misattributed expense");
         require("0".equals(child(south,"demo").get("completed")),"Test cancellation counted as stay");
         require("0".equals(child(data(admin.get(report+"3")),"real").get("result")),"Unexpected empty period result");
-        sql("INSERT dbo.PaymentEntries(booking_id,kind,amount,method,reason,created_at_utc,document_snapshot,posted_property_id) VALUES("+completed+",'Refund',10000,'Cash',N'Adjustment','2031-02-01T02:00','{}',43)");
+        sql("INSERT dbo.PaymentEntries(booking_id,kind,amount,method,reason,created_at_utc,document_snapshot,posted_property_id) VALUES("+completed+",'Refund',10000,'Cash',N'Adjustment','2031-02-01T02:00:00','{}',43)");
         var feb=child(data(admin.get(report+"2&propertyId=43")),"real");
         require("-10000".equals(feb.get("net"))&&"-10000".equals(feb.get("result")),"Later refund in wrong period");
         // The only posting since January 30 is the refund. Check both windows at the same cutoff.

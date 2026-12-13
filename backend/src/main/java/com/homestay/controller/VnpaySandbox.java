@@ -26,6 +26,7 @@ import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.util.HexFormat;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.stream.Collectors;
@@ -35,6 +36,7 @@ import static com.homestay.controller.PaymentLedger.VNPAY_SANDBOX;
 import static java.nio.charset.StandardCharsets.UTF_8;
 
 @RestController
+@RequestMapping("/api")
 final class VnpaySandbox {
     private static final String GATEWAY="https://sandbox.vnpayment.vn/paymentv2/vpcpay.html";
     private static final DateTimeFormatter VNPAY_TIME=DateTimeFormatter.ofPattern("uuuuMMddHHmmss");
@@ -54,7 +56,7 @@ final class VnpaySandbox {
             throw new IllegalStateException("VNPay Sandbox needs a merchant code, hash secret and HTTPS APP_PUBLIC_URL.");
     }
 
-    @PostMapping("/api/guest/bookings/{booking}/vnpay")
+    @PostMapping("/guest/bookings/{booking}/vnpay")
     Map<String,Object> start(@AuthenticationPrincipal AppUser actor,@PathVariable int booking,
                              @RequestBody Map<String,Object> body,
                              @RequestHeader(value="Idempotency-Key",required=false) String requestKey,
@@ -84,7 +86,7 @@ final class VnpaySandbox {
     }
 
     // Only the signed server-to-server notice may post a receipt.
-    @GetMapping("/api/vnpay/ipn")
+    @GetMapping("/vnpay/ipn")
     ResponseEntity<Map<String,String>> ipn(@RequestParam MultiValueMap<String,String> request) {
         enabled();
         var fields=verified(request);
@@ -127,7 +129,7 @@ final class VnpaySandbox {
         }
     }
 
-    @GetMapping("/api/vnpay/return")
+    @GetMapping("/vnpay/return")
     ResponseEntity<Void> browserReturn(@RequestParam MultiValueMap<String,String> request) {
         enabled();
         var fields=verified(request);
@@ -137,7 +139,7 @@ final class VnpaySandbox {
             var order=id==null?null:transaction(c->find(c,id));
             if(order!=null)path+="?booking="+number(order,"booking_id")+"&view=payment&gateway=vnpay";
         }
-        return ResponseEntity.status(303).location(URI.create(path)).cacheControl(CacheControl.noStore()).build();
+        return ResponseEntity.status(303).location(Objects.requireNonNull(URI.create(path))).cacheControl(CacheControl.noStore()).build();
     }
 
     private static Map<String,Object> find(java.sql.Connection connection,String id)throws java.sql.SQLException {

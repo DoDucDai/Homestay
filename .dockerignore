@@ -20,8 +20,6 @@ database
 .vscode
 /docs
 /tailieu
-/installer
-/setup
 /UBUNTU.md
 /SOMEE_TLS_REQUEST.txt
 *.zip

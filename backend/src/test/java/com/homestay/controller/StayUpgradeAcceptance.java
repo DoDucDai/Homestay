@@ -166,14 +166,23 @@ final class StayUpgradeAcceptance {
         Client anonymous=new Client();
         String list="/api/public/rooms/6/reviews",insights="/api/public/rooms/6/insights";
         status(anonymous.get(publicImage),404);
-        require(JSON.readTree(anonymous.get(list).body()).at("/0/images").isEmpty(),"Pending image visible");
+        var pending = anonymous.get(list);
+        status(pending, 200);
+        var publicReview = JSON.readTree(pending.body()).path(0);
+        require(publicReview.path("reviewId").equals(review.get("reviewId")), "Missing public review");
+        require(!publicReview.has("images"), "Pending image metadata visible");
         require(data(anonymous.get(insights)).equals(Map.of("samples",1)),"Sparse review trends exposed");
         var approval=Map.of("revision",1,"approved",true);
         status(other.write("PUT",moderate,approval),403);
         status(admin.write("PUT",moderate,approval),200);
         status(admin.write("PUT",moderate,approval),409);
         status(anonymous.get(publicImage),200);
-        require(JSON.readTree(anonymous.get(list).body()).at("/0/images").size()==1,"Unapproved images published");
+        var published = anonymous.get(list);
+        status(published, 200);
+        var approvedImages = JSON.readTree(published.body()).at("/0/images");
+        require(approvedImages.isArray() && approvedImages.size() == 1, "Unapproved images published");
+        require(approvedImages.get(0).size() == 2 && approvedImages.at("/0/id").asInt() == image
+                && approvedImages.at("/0/reviewId").equals(review.get("reviewId")), "Unexpected public image metadata");
         status(admin.write("PUT",moderate,Map.of("revision",2,"approved",false)),200);
         status(anonymous.get(publicImage),404);
         status(admin.write("PUT",moderate,Map.of("revision",3,"approved",true)),200);

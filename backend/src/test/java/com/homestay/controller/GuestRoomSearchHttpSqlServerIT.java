@@ -281,7 +281,7 @@ public final class GuestRoomSearchHttpSqlServerIT {
 
     private static void sandboxCallbacks(Client anonymous,Client admin,Client alice)throws Exception {
         int booking=book(admin,6,"18:00","19:00");
-        sql("UPDATE dbo.Bookings SET status='PendingPayment',booker_user_id=(SELECT user_id FROM dbo.Users WHERE username='alice'),hold_expires_at='2031-01-15T17:11' WHERE booking_id="+booking);
+        sql("UPDATE dbo.Bookings SET status='PendingPayment',booker_user_id=(SELECT user_id FROM dbo.Users WHERE username='alice'),hold_expires_at='2031-01-15T17:11:00' WHERE booking_id="+booking);
         sql("UPDATE dbo.Properties SET accepting_bookings=0 WHERE property_id=43");
         String basePath="/api/guest/bookings/"+booking;
         Object total=data(alice.get(basePath+"/ledger")).get("total");
@@ -428,11 +428,11 @@ public final class GuestRoomSearchHttpSqlServerIT {
 
     private static void reminderAndDesk(BookingReminders reminders,Client admin,Client alice,Client bob)throws Exception {
         reminders.createDue();reminders.createDue();
-        require("1".equals(value("SELECT COUNT(*) FROM dbo.BookingReminders r JOIN dbo.Bookings b ON b.booking_id=r.booking_id WHERE r.kind='Arrival' AND b.scheduled_start_at='2031-01-15T18:00' AND b.booker_user_id=(SELECT user_id FROM dbo.Users WHERE username='alice')")),"Arrival notice omitted or duplicated");
+        require("1".equals(value("SELECT COUNT(*) FROM dbo.BookingReminders r JOIN dbo.Bookings b ON b.booking_id=r.booking_id WHERE r.kind='Arrival' AND b.scheduled_start_at='2031-01-15T18:00:00' AND b.booker_user_id=(SELECT user_id FROM dbo.Users WHERE username='alice')")),"Arrival notice omitted or duplicated");
         require(alice.get("/api/guest/notices").body().contains("Nhắc nhận phòng"),"Reminder not visible to booker");
         require(!bob.get("/api/guest/notices").body().contains("Nhắc nhận phòng"),"Reminder disclosed to another account");
 
-        int stayId=Integer.parseInt(value("SELECT b.booking_id FROM dbo.Bookings b JOIN dbo.Users u ON u.user_id=b.booker_user_id WHERE u.username='alice' AND b.scheduled_start_at='2031-01-15T18:00'"));
+        int stayId=Integer.parseInt(value("SELECT b.booking_id FROM dbo.Bookings b JOIN dbo.Users u ON u.user_id=b.booker_user_id WHERE u.username='alice' AND b.scheduled_start_at='2031-01-15T18:00:00'"));
         String issue="/api/guest/bookings/"+stayId+"/arrival-code";
         status(bob.write("POST",issue,Map.of()),404);
         var qr=alice.write("POST",issue,Map.of());status(qr,200);
@@ -441,6 +441,9 @@ public final class GuestRoomSearchHttpSqlServerIT {
         status(alice.write("POST",lookup,scan),403);
         status(admin.write("PUT","/api/desk/assignments",Map.of("username","alice","propertyId",42)),200);
         status(admin.write("PUT","/api/desk/assignments",Map.of("username","bob","propertyId",43)),200);
+        // Changing roles invalidates both customer sessions before the new desk logins.
+        status(alice.get("/api/auth/csrf"),401);
+        status(bob.get("/api/auth/csrf"),401);
         alice.login("alice");bob.login("bob");
         status(alice.write("POST",lookup,scan),403);
         status(bob.write("POST",lookup,scan),200);

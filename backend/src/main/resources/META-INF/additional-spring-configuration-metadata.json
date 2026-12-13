@@ -27,6 +27,46 @@
       "name": "homestay.payment.simulator-secret",
       "type": "java.lang.String",
       "description": "Secret used to verify simulated payment callbacks."
+    },
+    {
+      "name": "homestay.payment.vnpay-enabled",
+      "type": "java.lang.Boolean",
+      "defaultValue": false,
+      "description": "Enable VNPay Sandbox payments."
+    },
+    {
+      "name": "homestay.payment.vnpay-merchant",
+      "type": "java.lang.String",
+      "description": "Merchant terminal code for VNPay Sandbox."
+    },
+    {
+      "name": "homestay.payment.vnpay-secret",
+      "type": "java.lang.String",
+      "description": "Signing secret for VNPay Sandbox."
+    },
+    {
+      "name": "homestay.reminder.arrival-minutes",
+      "type": "java.lang.Integer",
+      "defaultValue": 120,
+      "description": "Minutes before arrival to notify the guest."
+    },
+    {
+      "name": "homestay.reminder.checkout-minutes",
+      "type": "java.lang.Integer",
+      "defaultValue": 30,
+      "description": "Minutes before checkout to notify the guest."
+    },
+    {
+      "name": "homestay.reminder.email-enabled",
+      "type": "java.lang.Boolean",
+      "defaultValue": false,
+      "description": "Send reminders to verified guest email addresses."
+    },
+    {
+      "name": "homestay.upgrade.enabled",
+      "type": "java.lang.Boolean",
+      "defaultValue": true,
+      "description": "Enable extended guest and operations features."
     }
   ]
 }

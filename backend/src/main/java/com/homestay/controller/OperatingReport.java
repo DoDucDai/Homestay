@@ -42,7 +42,7 @@ public class OperatingReport {
             if(propertyId!=null)PropertyController.require(c,propertyId);
             var expenses=OperatingExpenses.list(c,from,until,propertyId);
             var costs=expenses.stream().filter(e->!Boolean.TRUE.equals(e.get("voided")))
-                .map(e->amount(e,"amount")).reduce(BigDecimal.ZERO,BigDecimal::add);
+                .map(e->amount(e,"amount")).reduce(BigDecimal.ZERO,(total, amount) -> total.add(amount));
             var events=one(c,"""
                 SELECT COUNT(CASE WHEN kind='Search' THEN 1 END) AS searches,
                        COUNT(CASE WHEN kind='Quote' THEN 1 END) AS quotes,

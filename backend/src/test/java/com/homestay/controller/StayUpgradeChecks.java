@@ -44,7 +44,7 @@ public class StayUpgradeChecks {
         var edited=PriceSuggestions.replace(HolidayPricing.encode(List.of(block)),date,770000);
         var rates=HolidayPricing.decode(edited);
         check(rates.size()==3&&rates.getLast().price()==700000);
-        var rules=Map.<String,Object>of("weekendDays",List.of(6,7),"weekendPrice",500000,"holidayRates",rates.stream().map(HolidayPricing.Rate::fields).toList());
+        var rules=Map.<String,Object>of("weekendDays",List.of(6,7),"weekendPrice",500000,"holidayRates",rates.stream().map(rate -> rate.fields()).toList());
         check(NightlyPricing.quote(BigDecimal.valueOf(400000),rules,date.minusDays(1),date.plusDays(2)).total().longValue()==2170000);
         var desk=new HashMap<String,Object>();
         desk.put("billing_unit","Night");desk.put("price_per_night",400000);desk.put("extension_total",60000);

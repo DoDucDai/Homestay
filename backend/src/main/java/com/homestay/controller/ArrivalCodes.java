@@ -13,6 +13,7 @@ import java.util.*;
 import static com.homestay.controller.BookingWork.*;
 
 @RestController
+@RequestMapping("/api")
 public class ArrivalCodes {
     private static final SecureRandom RANDOM=new SecureRandom();
     private final Clock clock;
@@ -31,7 +32,7 @@ public class ArrivalCodes {
         return number(one(c,"SELECT property_id FROM dbo.Rooms WITH(HOLDLOCK) WHERE room_id=?",stay.get("room_id")),"property_id");
     }
 
-    @PostMapping("/api/guest/bookings/{id}/arrival-code")
+    @PostMapping("/guest/bookings/{id}/arrival-code")
     public ResponseEntity<Map<String,Object>> issue(@AuthenticationPrincipal AppUser actor,@PathVariable int id){
         return transaction(c->{
             var stay=lock(c,id,actor,false);
@@ -58,7 +59,7 @@ public class ArrivalCodes {
         return new ApiProblem(409,"ARRIVAL_CODE_INVALID","Mã không đúng, đã dùng hoặc đã hết hạn. Hãy xin mã mới hoặc nhập mã đơn.");
     }
 
-    @PostMapping("/api/desk/arrival-lookup")
+    @PostMapping("/desk/arrival-lookup")
     public Map<String,Object> find(@AuthenticationPrincipal AppUser actor,@RequestBody Map<String,Object> body){
         fields(body,"token","reference","propertyId");
         boolean scan=body.containsKey("token");

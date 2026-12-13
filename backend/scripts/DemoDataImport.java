@@ -10,14 +10,16 @@ import java.security.MessageDigest;
 import java.util.*;
 
 /** Manual, append-only CSV demo import. No endpoints, schema changes or account edits. */
-@SuppressWarnings({"unchecked", "rawtypes"})
 // NOTE BACKEND: Công cụ nhập dữ liệu demo thủ công, có preview/apply/test và bằng chứng trước/sau; không phải API của website.
 public final class DemoDataImport {
  static final ObjectMapper JSON=new ObjectMapper();
  static final String DATASET="DEMO-LH-20261029",PREFIX="["+DATASET+":";
  static final String[] TABLES={"Users","Rooms","Customers","Services","Bookings","Booking_Services","Payments"};
  static final String[] KEYS={"user_id","room_id","customer_id","service_id","booking_id","id","payment_id"};
- static Map<String,Object> input;static Map<String,List<Map<String,String>>> data;
+ record ValidatedInput(Map<String, Object> manifest, Map<String, List<Map<String, String>>> data,
+                       Map<String, Number> monthlyTotals, Number totalRevenue) {}
+ static ValidatedInput input;
+ static Map<String,List<Map<String,String>>> data;
  static void require(boolean ok,String message){if(!ok)throw new IllegalStateException(message);}
  static String quote(String s){return s.replace("'","''");}
  static String scalar(Connection c,String sql)throws Exception{try(Statement s=c.createStatement();ResultSet r=s.executeQuery(sql)){require(r.next(),"Missing query result");return r.getString(1);}}
@@ -27,7 +29,7 @@ public final class DemoDataImport {
  static String nullable(String s){return s==null||s.isEmpty()?null:s;}
  static BigDecimal money(String s){BigDecimal n=new BigDecimal(s);require(n.scale()==0&&n.signum()>=0&&n.compareTo(new BigDecimal("999999999999"))<=0,"Invalid VND");return n;}
  static String note(Map<String,String> b){return PREFIX+b.get("booking_code")+"] "+b.get("note");}
- static String idList(Collection<Integer> ids){return String.join(",",ids.stream().map(Object::toString).toList());}
+ static String idList(Collection<Integer> ids){return String.join(",",ids.stream().map(id -> id.toString()).toList());}
  // NOTE BACKEND: Chụp số lượng, ID lớn nhất và SHA-256 của dữ liệu có sẵn để chứng minh quá trình nhập không sửa bản ghi cũ.
  static Map<String,Object> baseline(Connection c)throws Exception{
   Map<String,Object> result=new LinkedHashMap<>();for(int i=0;i<TABLES.length;i++){
@@ -42,7 +44,7 @@ public final class DemoDataImport {
  }
  // NOTE BACKEND: So sánh dấu kiểm tra dữ liệu cũ sau thao tác nhập; khác nhau sẽ dừng thay vì coi là nhập thành công.
  static void unchanged(Connection c,Map<String,Object> before)throws Exception{
-  for(int i=0;i<TABLES.length;i++){Map<String,Object> b=(Map<String,Object>)before.get(TABLES[i]);require(b.get("sha256").equals(hash(c,TABLES[i],KEYS[i],((Number)b.get("maxId")).intValue())),"Existing rows changed: "+TABLES[i]);}
+  for(int i=0;i<TABLES.length;i++){var b=(Map<?,?>)before.get(TABLES[i]);require(b.get("sha256").equals(hash(c,TABLES[i],KEYS[i],((Number)b.get("maxId")).intValue())),"Existing rows changed: "+TABLES[i]);}
  }
  static int find(Connection c,String table,String key,String column,String value)throws Exception{
   try(PreparedStatement s=c.prepareStatement("SELECT "+key+" FROM "+table+" WHERE "+column+"=?")){s.setString(1,value);try(ResultSet r=s.executeQuery()){if(!r.next())return 0;int id=r.getInt(1);require(!r.next(),"Ambiguous existing key: "+table);return id;}}
@@ -65,8 +67,8 @@ public final class DemoDataImport {
    if(paid.isPresent())try(PreparedStatement s=c.prepareStatement("SELECT * FROM Payments WHERE booking_id=?")){s.setInt(1,id);try(ResultSet r=s.executeQuery()){require(r.next(),"Missing payment");var p=paid.get();for(String field:List.of("room_total","service_total","grand_total"))require(r.getBigDecimal(field).compareTo(money(p.get(field)))==0,"Payment total differs");require(r.getString("payment_status").equals("Đã thanh toán")&&r.getString("payment_method").equals(p.get("payment_method"))&&r.getTimestamp("paid_at").equals(Timestamp.valueOf(p.get("paid_at"))),"Payment metadata differs");var snapshot=JSON.readValue(r.getString("invoice_snapshot"),Map.class);require(new BigDecimal(snapshot.get("grandTotal").toString()).compareTo(money(p.get("grand_total")))==0&&new BigDecimal(snapshot.get("roomTotal").toString()).compareTo(money(p.get("room_total")))==0&&new BigDecimal(snapshot.get("serviceTotal").toString()).compareTo(money(p.get("service_total")))==0&&snapshot.get("roomCode").equals("DEMO-"+b.get("room_code"))&&snapshot.get("customerName").equals(customer.get("full_name"))&&((Number)snapshot.get("bookingId")).intValue()==id&&((Number)snapshot.get("paymentId")).intValue()==r.getInt("payment_id")&&((List<?>)snapshot.get("services")).size()==expected.size(),"Frozen invoice differs");}}
   }
   var monthly=new LinkedHashMap<String,Object>();try(Statement s=c.createStatement();ResultSet r=s.executeQuery("SELECT CONVERT(char(7),paid_at,126),SUM(grand_total) FROM Payments WHERE booking_id IN("+idList(ids.values())+") AND payment_status=N'Đã thanh toán' GROUP BY CONVERT(char(7),paid_at,126) ORDER BY 1")){while(r.next())monthly.put(r.getString(1),r.getBigDecimal(2).longValueExact());}
-  var expectedMonths=(Map<String,Number>)input.get("monthlyTotals");require(monthly.size()==12,"Expected twelve revenue months");for(var entry:expectedMonths.entrySet())require(((Number)monthly.get(entry.getKey())).longValue()==entry.getValue().longValue(),"Monthly revenue mismatch");
-  return Map.of("dataset",DATASET,"bookingIds",ids,"payments",40,"serviceLines",52,"monthlyTotals",monthly,"totalRevenue",input.get("totalRevenue"));
+  var expectedMonths=input.monthlyTotals();require(monthly.size()==12,"Expected twelve revenue months");for(var entry:expectedMonths.entrySet())require(((Number)monthly.get(entry.getKey())).longValue()==entry.getValue().longValue(),"Monthly revenue mismatch");
+  return Map.of("dataset",DATASET,"bookingIds",ids,"payments",40,"serviceLines",52,"monthlyTotals",monthly,"totalRevenue",input.totalRevenue());
  }
  // NOTE BACKEND: Nhập trong giao dịch SERIALIZABLE có khóa ứng dụng, tái dùng dữ liệu phù hợp và chỉ thêm mới; lỗi sẽ rollback.
  static Map<String,Object> apply(Connection c,boolean failAfterLines)throws Exception{
@@ -106,13 +108,15 @@ public final class DemoDataImport {
     for(var pair:Map.of("roomTotal","room_total","serviceTotal","service_total","grandTotal","grand_total").entrySet())require(((BigDecimal)invoice.get(pair.getKey())).compareTo(money(p.get(pair.getValue())))==0,"Source payment differs from captured booking/services");
     BookingInvoiceSnapshot.store(c,invoice,p.get("payment_method"),Timestamp.valueOf(p.get("paid_at")).toLocalDateTime());
    }
-   for(int id:rooms.values())RoomSchedule.refresh(c,id,LocalDate.parse(((Map<String,String>)input.get("manifest")).get("cutoff")));
+   for(int id:rooms.values())RoomSchedule.refresh(c,id,LocalDate.parse((String) input.manifest().get("cutoff")));
    var result=new LinkedHashMap<>(verify(c));unchanged(c,before);c.commit();result.put("alreadyImported",false);result.put("existingRowsUnchanged",true);result.put("before",before);result.put("after",baseline(c));return result;
   }catch(Exception error){c.rollback();throw error;}finally{c.setAutoCommit(true);}
  }
  // NOTE BACKEND: Tạo bản sao lưu SQL trước thao tác nhập theo cấu hình lưu trữ của SQL Server.
  static String backup(Connection c)throws Exception{
-  String folder=scalar(c,"SELECT CONVERT(nvarchar(4000),SERVERPROPERTY('InstanceDefaultBackupPath'))");if(folder==null)folder=scalar(c,"SELECT CONVERT(nvarchar(4000),SERVERPROPERTY('InstanceDefaultDataPath'))");require(folder!=null,"No SQL backup directory");
+  String folder=scalar(c,"SELECT CONVERT(nvarchar(4000),SERVERPROPERTY('InstanceDefaultBackupPath'))");
+  if (folder == null || folder.isBlank()) folder = scalar(c,"SELECT CONVERT(nvarchar(4000),SERVERPROPERTY('InstanceDefaultDataPath'))");
+  if (folder == null || folder.isBlank()) throw new IllegalStateException("No SQL backup directory");
   String db=c.getCatalog(),path=folder+(folder.endsWith("\\")||folder.endsWith("/")?"":"\\")+db+"_before_"+DATASET+"_"+UUID.randomUUID().toString().replace("-","")+".bak";
   require(db.matches("[A-Za-z0-9_]+"),"Unexpected database name");try(Statement s=c.createStatement()){s.execute("BACKUP DATABASE ["+db+"] TO DISK=N'"+quote(path)+"' WITH COPY_ONLY,CHECKSUM");s.execute("RESTORE VERIFYONLY FROM DISK=N'"+quote(path)+"' WITH CHECKSUM");}return path;
  }
@@ -134,7 +138,7 @@ public final class DemoDataImport {
     var p=data.get("payments").get(0);String saved=p.get("grand_total");p.put("grand_total",Long.toString(Long.parseLong(saved)+1));boolean rejected=false;try{apply(c,false);}catch(IllegalStateException expected){rejected=true;}finally{p.put("grand_total",saved);}require(rejected&&after.equals(baseline(c)),"Changed input was not rejected safely");System.out.println("PASS changed payment input is rejected without modifying an existing import");
     Path checks=Path.of(System.getProperty("demo.checks","../contributions/long/queries_check.sql"));
     String queries=Files.readString(checks);var clean=resultSets(s,queries);require(clean.size()==9,"Expected nine read-only result sets");
-    Set<String> demoIds=new HashSet<>(bookingIds(c).values().stream().map(Object::toString).toList());
+    Set<String> demoIds=new HashSet<>(bookingIds(c).values().stream().map(id -> id.toString()).toList());
     for(int index:new int[]{1,2,3,7,8})for(var row:clean.get(index))require(!demoIds.contains(row.get("booking_id"))&&!demoIds.contains(row.get("booking_a"))&&!demoIds.contains(row.get("booking_b")),"New demo data failed SQL check "+index);
     System.out.println("PASS corrected SELECT checks accept every new booking/payment, while retaining any pre-existing seed diagnostics");
     s.executeUpdate("UPDATE Rooms SET price=price+100000 WHERE room_code LIKE 'DEMO-%'");
@@ -151,17 +155,18 @@ public final class DemoDataImport {
  // NOTE BACKEND: Đọc tham số thao tác/database/file đầu vào, kiểm tra đích kết nối rồi chọn preview, apply hoặc test.
  public static void main(String[] args)throws Exception{
   require(args.length==4,"Usage: DemoDataImport preview|apply|test validated-data.json expected-database evidence-directory");
-  input=JSON.readValue(Files.readString(Path.of(args[1])),Map.class);data=(Map<String,List<Map<String,String>>>)input.get("data");
-  require(((Map<String,Object>)input.get("manifest")).get("datasetId").equals(DATASET),"Unexpected dataset");
+  input = JSON.readValue(Files.readString(Path.of(args[1])), ValidatedInput.class);
+  data = input.data();
+  require(DATASET.equals(input.manifest().get("datasetId")),"Unexpected dataset");
   require(data.get("customers").size()==50&&data.get("services").size()==12&&data.get("rooms").size()==20&&data.get("bookings").size()==60&&data.get("booking_services").size()==52&&data.get("payments").size()==40,"Unexpected data counts");
   Path evidence=Path.of(args[3]);Files.createDirectories(evidence);
   try(Connection c=DBConnection.getConnection()){
    require(c.getCatalog().equals(args[2]),"Configured database differs from explicit expected database; no writes performed");
    if(args[0].equals("test")){integration(c,evidence);return;}
    require(args[0].equals("preview")||args[0].equals("apply"),"Unknown operation");
-   var result=new LinkedHashMap<String,Object>();result.put("database",c.getCatalog());result.put("before",baseline(c));result.put("dataset",DATASET);result.put("expectedRevenue",input.get("totalRevenue"));
+   var result=new LinkedHashMap<String,Object>();result.put("database",c.getCatalog());result.put("before",baseline(c));result.put("dataset",DATASET);result.put("expectedRevenue",input.totalRevenue());
    if(args[0].equals("apply")){
-    require(LocalDate.now(ZoneId.of("Asia/Ho_Chi_Minh")).toString().equals(((Map<?,?>)input.get("manifest")).get("cutoff")),"Dataset cutoff is no longer today; review active stays before importing");
+    require(LocalDate.now(ZoneId.of("Asia/Ho_Chi_Minh")).toString().equals(input.manifest().get("cutoff")),"Dataset cutoff is no longer today; review active stays before importing");
     String backup=backup(c);Files.writeString(evidence.resolve("verified-backup.json"),JSON.writerWithDefaultPrettyPrinter().writeValueAsString(Map.of("database",c.getCatalog(),"backup",backup,"checksumVerified",true)));
     result.put("backup",backup);result.put("import",apply(c,false));
    }else if(!bookingIds(c).isEmpty())result.put("existingImport",verify(c));

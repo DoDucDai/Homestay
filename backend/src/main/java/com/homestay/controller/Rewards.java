@@ -11,6 +11,7 @@ import static com.homestay.controller.BookingWork.*;
 
 /** The policy at checkout fixes the conversion rate, including later refund corrections. */
 @RestController
+@RequestMapping("/api")
 @org.springframework.boot.autoconfigure.condition.ConditionalOnProperty(name="homestay.upgrade.enabled",havingValue="true",matchIfMissing=true)
 public class Rewards {
     private final Clock clock;
@@ -19,10 +20,10 @@ public class Rewards {
     private static Map<String,Object> policy(Connection c)throws SQLException{
         return one(c,POLICY+"WITH(HOLDLOCK) ORDER BY revision DESC");
     }
-    @GetMapping("/api/admin/plus/rewards")
+    @GetMapping("/admin/plus/rewards")
     public Object rules(){return transaction(Rewards::policy);}
 
-    @PutMapping("/api/admin/plus/rewards")
+    @PutMapping("/admin/plus/rewards")
     public Object change(@AuthenticationPrincipal AppUser actor,@RequestBody Map<String,Object> body){
         admin(actor);
         fields(body,"revision","unitAmount","silver","gold","cost","voucherValue","daysValid","enabled");
@@ -75,7 +76,7 @@ public class Rewards {
         rules.put("tier",tier(amount(sums,"earned").longValue(),number(rules,"silver"),number(rules,"gold")));
         return rules;
     }
-    @PostMapping("/api/guest/plus/wallet")
+    @PostMapping("/guest/plus/wallet")
     public Object wallet(@AuthenticationPrincipal AppUser actor){
         return transaction(c->{
             var info=sync(c,actor);
@@ -91,7 +92,7 @@ public class Rewards {
             return info;
         });
     }
-    @PostMapping("/api/guest/plus/exchange")
+    @PostMapping("/guest/plus/exchange")
     public Object exchange(@AuthenticationPrincipal AppUser actor,@RequestBody Map<String,Object> body,
                            @RequestHeader("Idempotency-Key") String token){
         fields(body,"revision","balance");

@@ -52,7 +52,7 @@ public final class RoomCatalogMigration {
             try(var rs=st.executeQuery("SELECT room_id,room_code FROM dbo.Rooms ORDER BY room_id")) {
                 while(rs.next()) {
                     var code=rs.getString(2);var match=CODE.matcher(code.trim());
-                    if(match.matches())groups.computeIfAbsent(match.group(1),n->new ArrayList<>()).add(new Room(rs.getInt(1),code,match.group(1)));
+                    if(match.matches())groups.computeIfAbsent(match.group(1), _ -> new ArrayList<>()).add(new Room(rs.getInt(1),code,match.group(1)));
                 }
             }
             for(var entry:groups.entrySet()) {

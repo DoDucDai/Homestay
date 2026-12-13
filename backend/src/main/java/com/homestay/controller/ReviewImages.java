@@ -5,7 +5,6 @@ import com.homestay.security.AppUser;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 import java.sql.*;
-import java.time.*;
 import java.util.*;
 import static com.homestay.controller.BookingWork.*;
 
@@ -14,9 +13,10 @@ import jakarta.servlet.http.HttpServletRequest;
 import java.io.IOException;
 
 @RestController
+@RequestMapping("/api")
 @org.springframework.boot.autoconfigure.condition.ConditionalOnProperty(name="homestay.upgrade.enabled",havingValue="true",matchIfMissing=true)
 public class ReviewImages {
-    private static final String PATH="/api/guest/plus/reviews/{booking}/photos";
+    private static final String PATH="/guest/plus/reviews/{booking}/photos";
     private static final String PUBLIC="""
         FROM dbo.RoomReviews v JOIN dbo.Rooms r ON r.room_id=v.room_id
         JOIN dbo.Properties p ON p.property_id=r.property_id
@@ -41,23 +41,23 @@ public class ReviewImages {
     static List<Map<String,Object>> attach(Connection c,List<Map<String,Object>> reviews,boolean admin)throws SQLException{
         if(reviews.isEmpty())return reviews;
         var byId=new HashMap<Integer,List<Map<String,Object>>>();
-        for(var review:reviews){
-            List<Map<String,Object>> images=new ArrayList<>();
-            review.put("images",images);
-            byId.put(number(review,"reviewId"),images);
-        }
+        for(var review:reviews)byId.put(number(review,"reviewId"),new ArrayList<>());
         String sql="SELECT image_id AS id,review_id AS reviewId"+(admin?",approved,revision":"")+
             " FROM dbo.ReviewImages WHERE "+(admin?"":"approved=1 AND ")+"review_id IN ("+
             String.join(",",Collections.nCopies(byId.size(),"?"))+") ORDER BY slot";
         for(var image:rows(c,sql,byId.keySet().toArray()))byId.get(number(image,"reviewId")).add(image);
+        for(var review:reviews){
+            var images=byId.get(number(review,"reviewId"));
+            if(admin || !images.isEmpty())review.put("images",images);
+        }
         return reviews;
     }
 
-    @GetMapping(value="/api/public/review-images/{id}",produces="image/jpeg")
+    @GetMapping(value="/public/review-images/{id}",produces="image/jpeg")
     public ResponseEntity<byte[]> publicImage(@PathVariable int id){
         return image(id," AND approved=1 AND review_id IN (SELECT v.review_id "+PUBLIC+")");
     }
-    @GetMapping(value="/api/admin/plus/review-images/{id}",produces="image/jpeg")
+    @GetMapping(value="/admin/plus/review-images/{id}",produces="image/jpeg")
     public ResponseEntity<byte[]> adminImage(@PathVariable int id){return image(id,"");}
     private ResponseEntity<byte[]> image(int id,String extra){
         return transaction(c->{
@@ -67,7 +67,7 @@ public class ReviewImages {
         });
     }
 
-    @PutMapping("/api/admin/plus/review-images/{id}")
+    @PutMapping("/admin/plus/review-images/{id}")
     public Object moderate(@AuthenticationPrincipal AppUser actor,@PathVariable int id,@RequestBody Map<String,Object> body){
         admin(actor);
         fields(body,"approved","revision");
@@ -81,7 +81,7 @@ public class ReviewImages {
     }
 
     // Counts of mentions, never claims of sentiment or verified amenities.
-    @GetMapping("/api/public/rooms/{roomId}/insights")
+    @GetMapping("/public/rooms/{roomId}/insights")
     public Object insights(@PathVariable int roomId){
         return transaction(c->{
             var stats=one(c,"""

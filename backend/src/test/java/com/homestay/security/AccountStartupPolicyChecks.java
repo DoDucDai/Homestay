@@ -2,7 +2,7 @@ package com.homestay.security;
 
 import org.springframework.core.env.MapPropertySource;
 import org.springframework.core.env.StandardEnvironment;
-import java.util.Map;
+import java.util.HashMap;
 
 public final class AccountStartupPolicyChecks {
     private static int checks;
@@ -37,8 +37,10 @@ public final class AccountStartupPolicyChecks {
         environment.getPropertySources().remove("systemProperties");
         environment.setActiveProfiles("prod");
         rejected(() -> AccountStartupPolicy.from(environment).validate("admindemo", "admin", weak, PasswordHashing.SCHEME));
-        environment.getPropertySources().addFirst(new MapPropertySource("test", Map.of(
-                "DEMO_ACCOUNTS_ENABLED", "true", "DEMO_ACCOUNT_PASSWORD", "123456")));
+        var demoProperties = new HashMap<String, Object>();
+        demoProperties.put("DEMO_ACCOUNTS_ENABLED", "true");
+        demoProperties.put("DEMO_ACCOUNT_PASSWORD", "123456");
+        environment.getPropertySources().addFirst(new MapPropertySource("test", demoProperties));
         AccountStartupPolicy.from(environment).validate("admindemo", "admin", weak, PasswordHashing.SCHEME); checks++;
         System.out.println("PASS " + checks + " account startup checks; no database or account writes.");
     }

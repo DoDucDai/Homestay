@@ -124,7 +124,8 @@ public class BookingController {
         if(beforeId!=null)Input.id(beforeId);
         String search=q.strip();
         if(search.length()>100)throw ApiErrors.invalid("Tìm kiếm tối đa 100 ký tự.");
-        if((from==null)!=(to==null) || from!=null && (!from.isBefore(to) || from.getYear()<1 || to.getYear()>9999)) {
+        if ((from != null || to != null) &&
+                (from == null || to == null || !from.isBefore(to) || from.getYear() < 1 || to.getYear() > 9999)) {
             throw ApiErrors.invalid("Chọn khoảng ngày hợp lệ. Ngày kết thúc phải sau ngày bắt đầu.");
         }
         String filter=status==null || status.isBlank() || status.equalsIgnoreCase("all")?null:status.trim();
@@ -139,7 +140,7 @@ public class BookingController {
                    b.scheduled_start_at,b.scheduled_end_at,b.actual_checkin_at,b.actual_checkout_at,b.room_ready_at,b.pricing_policy_snapshot,b.extension_total,b.stay_revision,
                    COALESCE(c.full_name,JSON_VALUE(g.contact_snapshot,'$.fullName')) AS customer_name, COALESCE(c.phone,JSON_VALUE(g.contact_snapshot,'$.phone')) AS phone, c.cccd,
                    b.hold_expires_at,g.reference,g.amount_due,COALESCE(funds.net,0) AS net_received,
-                   """+StayTiming.END+"""
+            """+StayTiming.END+"""
                    AS arrival_deadline,
                    CASE WHEN b.status IN ('NoShow','Cancelled','Expired') THEN
                        CASE WHEN refund.pending>0 THEN 'Pending'
@@ -358,7 +359,7 @@ public class BookingController {
                     st.setInt(1,roomId);try(var rs=st.executeQuery()){rs.next();nightly=NightlyPricing.room(rs);}
                 }
                 checkDeskPrice(body,NightlyPricing.quote(capturedPrice,nightly,range.checkin(),range.checkout()).total());
-                int customerId=desk==null?existingCustomer:deskCustomer(conn,body);
+                int customerId = existingCustomer != null ? existingCustomer : deskCustomer(conn, body);
                 try (PreparedStatement stmt = conn.prepareStatement("SELECT customer_id FROM Customers WHERE customer_id=?")) {
                     stmt.setInt(1, customerId);
                     try (ResultSet rs = stmt.executeQuery()) {
@@ -435,7 +436,7 @@ public class BookingController {
                 }
             }
             StayTiming.requireAvailable(conn,roomId,range.start(),range.end(),policy.buffer(),0,clock);
-            int customerId=desk==null?existingCustomer:deskCustomer(conn,body);
+            int customerId = existingCustomer != null ? existingCustomer : deskCustomer(conn, body);
             try(var stmt=conn.prepareStatement("SELECT customer_id FROM Customers WHERE customer_id=?")) {
                 stmt.setInt(1,customerId);try(var rs=stmt.executeQuery()){if(!rs.next())throw ApiErrors.notFound("Khách hàng không tồn tại!");}
             }

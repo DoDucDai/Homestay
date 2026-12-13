@@ -125,7 +125,7 @@ public final class RoomOperations {
                     g.reference,COALESCE(JSON_VALUE(g.contact_snapshot,'$.fullName'),p.full_name) AS customerName,
                     CASE WHEN b.status='PendingPayment' AND b.hold_expires_at<=o.observedAt THEN 'Expired' ELSE b.status END AS status,
                     o.observedAt,
-                """+StayTiming.CHECKIN_START+" AS scheduledStartAt, "+StayTiming.END+"""
+            """+StayTiming.CHECKIN_START+" AS scheduledStartAt, "+StayTiming.END+"""
                     AS scheduledEndAt,b.actual_checkin_at AS actualCheckinAt,
                     COALESCE(pending_refunds.total,0) AS pendingRefunds,
                     COALESCE(payment_reviews.total,0) AS paymentsToReview,balances.net,

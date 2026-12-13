@@ -43,7 +43,7 @@ public class AssistantBridgeController {
             calls.removeIf(stamp -> stamp <= cutoff);
             return calls.isEmpty();
         });
-        var calls = chatSessions.computeIfAbsent(session, key -> new ArrayDeque<>());
+        var calls = chatSessions.computeIfAbsent(session, _ -> new ArrayDeque<>());
         if (calls.size() >= 8) return false;
         calls.addLast(now);
         publicCalls.addLast(now);
