@@ -57,9 +57,26 @@ document.getElementById('register-form').addEventListener('submit',async event=>
         window.location.replace(user?loginDestination(user):authPageUrl('login.html?registered=1'));
     } catch(error) { customerPreviewResult('register-status',error.message || 'Chưa xác nhận được đăng ký. Hãy thử đăng nhập trước khi gửi lại.',true);registering=false;lockCustomerForm(document.getElementById('register-form'),false); }
 });
+async function checkPasswordRecovery() {
+    const info=document.getElementById('recovery-info');
+    try {
+        const capabilities=await readPageJson(API_BASE+'/auth/capabilities',{credentials:'include'});
+        if(capabilities.passwordRecoveryAvailable===true) {
+            document.getElementById('recovery-availability').hidden=true;
+            document.getElementById('forgot-password-form').hidden=false;
+            return;
+        }
+        info.textContent='Dịch vụ gửi email khôi phục mật khẩu chưa được kích hoạt. Vui lòng liên hệ trực tiếp với cơ sở lưu trú để được hỗ trợ.';
+    } catch {
+        info.textContent='Chưa thể kiểm tra dịch vụ gửi email. Vui lòng thử lại hoặc liên hệ cơ sở lưu trú.';
+    }
+    document.getElementById('recovery-help').hidden=false;
+}
+if(requestedCustomerView==='forgot-password')checkPasswordRecovery();
+
 // NOTE FRONTEND: Gửi email đến /auth/forgot-password và hiện thông báo chung của server, không suy email có tài khoản từ thông báo.
 document.getElementById('forgot-password-form').addEventListener('submit',async event=>{
-    event.preventDefault();if(recovering)return;customerPreviewResult('recovery-status','');
+    event.preventDefault();if(recovering || event.currentTarget.hidden)return;customerPreviewResult('recovery-status','');
     if (!recoveryFeedback.check()) return;
     const email=document.getElementById('recovery-email').value.trim();
     recovering=true;lockCustomerForm(event.currentTarget,true);

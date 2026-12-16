@@ -88,9 +88,13 @@
             <div class="auth-mail-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="m4 7 8 6 8-6"/></svg></div>
             <p class="login-form-eyebrow">KHÔI PHỤC TÀI KHOẢN</p>
             <h1 id="forgot-password-title">Quên mật khẩu?</h1>
-            <p class="login-form-description">Nhập email bạn đã dùng khi đăng ký để yêu cầu hướng dẫn đặt lại mật khẩu.</p>
-            <p class="auth-preview-note">Liên kết đặt lại mật khẩu chỉ dùng một lần và hết hạn sau 15 phút.</p>
-            <form id="forgot-password-form" method="post" novalidate>
+            <div id="recovery-availability" role="status">
+                <p class="login-form-description" id="recovery-info">Đang kiểm tra dịch vụ gửi email…</p>
+                <p class="auth-switch" id="recovery-help" hidden><a href="support.html">Trung tâm trợ giúp</a> · <a href="login.html?view=forgot-password" data-auth-view-link>Thử lại</a></p>
+            </div>
+            <form id="forgot-password-form" method="post" novalidate hidden>
+                <p class="login-form-description">Nhập email bạn đã dùng khi đăng ký để yêu cầu hướng dẫn đặt lại mật khẩu.</p>
+                <p class="auth-preview-note">Liên kết đặt lại mật khẩu chỉ dùng một lần và hết hạn sau 15 phút.</p>
                 <p id="forgot-password-errors" class="form-summary" role="status" hidden></p>
                 <div class="form-group"><label for="recovery-email">Email đăng ký *</label><input id="recovery-email" name="email" type="email" autocomplete="email" maxlength="254" placeholder="ban@example.com" required aria-describedby="recovery-email-error"><span id="recovery-email-error" class="form-error" hidden></span></div>
                 <button type="submit" class="btn btn-primary login-submit">Gửi hướng dẫn đặt lại mật khẩu</button>

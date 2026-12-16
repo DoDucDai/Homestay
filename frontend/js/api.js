@@ -201,18 +201,36 @@ async function responseJson(response) {
     }
     return data;
 }
-// NOTE API: Gọi GET /auth/me kèm cookie để biết tài khoản và quyền thực sự từ server.
+// Bound only reads. A timed-out write needs its own reconciliation flow.
+async function readPageJson(url,options={}) {
+    const signal=globalThis.AbortSignal?.timeout?.(30000);
+    try {
+        return await responseJson(await fetch(url,{cache:'no-store',...options,signal}));
+    } catch(error) {
+        if(signal?.aborted)throw Error('Máy chủ phản hồi quá lâu. Vui lòng thử lại.');
+        if(error.name==='TypeError')throw Error('Không kết nối được máy chủ. Kiểm tra mạng và thử lại.');
+        throw error;
+    }
+}
+
+// Trang công khai cho phép khách chưa đăng nhập, còn trang riêng vẫn yêu cầu /auth/me.
+const publicSessionPages = new Set(['/', '/pages/landing.html', '/pages/explore.html', '/pages/reserve.html',
+    '/pages/login.html', '/pages/policies.html', '/pages/assistant.html', '/pages/support.html']);
 // force=true buộc tải lại; nếu hết phiên thì chuyển trang bảo vệ về đăng nhập, còn trang công khai vẫn xem được.
 async function checkLogin(force = false) {
     if (force) { authVersion++; authPromise = null; csrfPromise = null; }
     if (authPromise && !force) return authPromise;
     const version = authVersion;
+    const publicPage = publicSessionPages.has(window.location.pathname);
     authPromise = (async () => {
         try {
-            const data = await responseJson(await fetch(API_BASE + '/auth/me', {
-                credentials: 'include', cache: 'no-store'
-            }));
+            const data = await readPageJson(API_BASE + (publicPage ? '/auth/session' : '/auth/me'),{credentials:'include'});
             if (version !== authVersion) return null;
+            if (publicPage && data.authenticated === false) {
+                currentUser = null;
+                authPromise = null;
+                return null;
+            }
             if (!data.success || !data.user || !['admin','customer','receptionist'].includes(data.user.role)) throw new Error('Không thể xác nhận tài khoản.');
             currentUser = data.user;
             return currentUser;
@@ -221,7 +239,7 @@ async function checkLogin(force = false) {
             currentUser = null;
             authPromise = null;
             if (error.status === 401) {
-                if (!['/pages/landing.html','/pages/explore.html','/pages/reserve.html','/pages/policies.html','/pages/assistant.html','/pages/support.html'].includes(window.location.pathname)) goToLogin();
+                if (!publicPage) goToLogin();
             }
             else showAlert(error.message || 'Không thể kiểm tra đăng nhập.', 'error');
             return null;
@@ -357,6 +375,7 @@ function bindPasswordVisibility(input, toggle, label = 'mật khẩu') {
 // NOTE FRONTEND: Mở modal và gọi cơ chế focus/trợ năng của shell nếu đã nạp.
 function openModal(modalId) {
     const overlay = document.getElementById(modalId);
+    if (!overlay) return;
     if (typeof prepareModalAccessibility === 'function') prepareModalAccessibility(overlay);
     overlay.classList.add('show');
     if (typeof syncModalAccessibility === 'function') syncModalAccessibility();

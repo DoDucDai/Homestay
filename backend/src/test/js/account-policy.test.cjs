@@ -11,10 +11,12 @@ assert.equal(p.validAccountUsername('admin1'),true);assert.equal(p.validAccountU
 for(const value of ['Abc@12','  Abc@12  ','Password1!'])assert.equal(p.validAccountPassword(value),true);
 for(const value of ['Ab@12','abc@12','ABC@12','Abcd@!','Abcd12','Abc 12','123456'])assert.equal(p.validAccountPassword(value),false);
 console.log('PASS general email, phone, username and password policy boundaries');
-function authEnv(view='register',token='') {
+function authEnv(view='register',token='',available=true) {
     const e=env('profile');e.context.window.location={origin:'http://localhost:8080',href:'http://localhost:8080/pages/login.html',pathname:'/pages/login.html',search:'?view='+view,hash:token?'#token='+token:'',replace:value=>{e.redirect=value;}};
     e.context.window.history={replaceState:(_,__,value)=>{e.cleaned=value;}};e.context.document.querySelector=()=>new Element('section');e.context.document.body.classList.toggle=()=>{};
     e.context.URL=URL;e.context.checkLogin=async()=>({role:'customer'});
+    e.el('forgot-password-form').hidden=true;
+    e.context.readPageJson=async url=>{assert.equal(url,'/api/auth/capabilities');return {passwordRecoveryAvailable:available};};
     const getElement=e.context.document.getElementById;
     e.context.document.getElementById=id=>id==='login-form'?null:getElement(id);
     vm.runInContext(fs.readFileSync(path.join(root,'auth.js'),'utf8'),e.context);
@@ -33,7 +35,11 @@ function authEnv(view='register',token='') {
     assert.equal(calls.length,1);assert.equal(calls[0].path,'/auth/register');assert.equal(calls[0].body.password,'Abc@12');assert.equal(calls[0].body.role,undefined);
     finish({success:true});await submitting;assert.equal(e.redirect,'landing.html');assert.equal(e.el('customer-password').value,'');
     console.log('PASS registration validates and posts once, never selects role, clears passwords and continues customer session');
-    e=authEnv('forgot-password');e.el('recovery-email').value='unknown@example.org';let recovery;
+    e=authEnv('forgot-password','',false);await new Promise(setImmediate);
+    assert.equal(e.el('forgot-password-form').hidden,true);
+    assert.match(e.el('recovery-info').textContent,/chưa được kích hoạt/);
+    assert.equal(e.el('recovery-help').hidden,false);
+    e=authEnv('forgot-password');await new Promise(setImmediate);e.el('recovery-email').value='unknown@example.org';let recovery;
     e.context.apiPost=async(path,body)=>{recovery={path,body};return {success:true,message:'Generic recovery message'};};
     await e.el('forgot-password-form').events.submit({preventDefault(){},currentTarget:e.el('forgot-password-form')});
     assert.equal(recovery.path,'/auth/forgot-password');assert.equal(e.el('recovery-status').textContent,'Generic recovery message');

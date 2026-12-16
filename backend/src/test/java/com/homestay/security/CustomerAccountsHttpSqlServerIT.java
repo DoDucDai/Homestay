@@ -114,6 +114,7 @@ public class CustomerAccountsHttpSqlServerIT {
         ServletWebServerApplicationContext context=start();
         try {
             Client a=new Client(),b=new Client(),admin=new Client();
+            require(Boolean.TRUE.equals(data(a.get("/api/auth/capabilities")).get("passwordRecoveryAvailable")),"Configured recovery unavailable");
             status(a.send("POST","/api/auth/register",registration("membera","a@example.org"),false),403);
             a.csrf();status(a.post("/api/auth/register",registration("membera","a@example.org")),200);a.csrf();
             var identity=a.me();require("customer".equals(identity.get("role")) && Boolean.FALSE.equals(identity.get("emailVerified")),"Registration trusted forged role/verification");
@@ -209,6 +210,7 @@ public class CustomerAccountsHttpSqlServerIT {
             pass("five-attempt lockout, expired/failed email fail closed, restart persistence and concurrent single-use OTP");
             // Exercise the same HTTP/server booking paths with verification temporarily disabled.
             System.setProperty("EMAIL_VERIFICATION_ENABLED","false");MAIL.enabled=false;
+            require(Boolean.FALSE.equals(data(new Client().get("/api/auth/capabilities")).get("passwordRecoveryAvailable")),"Missing mail gateway advertised recovery");
             Client demo=new Client();demo.csrf();status(demo.post("/api/auth/register",registration("demomember","demo@not-a-real-mailbox.invalid")),200);demo.csrf();
             require(Boolean.FALSE.equals(demo.me().get("emailVerified")) && Boolean.FALSE.equals(demo.me().get("emailVerificationEnabled")),"Demo mode falsely verified an email or hid its policy");
             int mailCount=MAIL.messages.size();String challengeCount=value("SELECT COUNT(*) FROM AccountChallenges");

@@ -38,7 +38,7 @@ public class ReleaseSqlServerIT {
         }
         pass("RELEASE-01 executable JAR embeds frontend and excludes .env");
         boolean created=false,restoredCreated=false;String backup=null;
-        try(Connection connection=DBConnection.getConnection();Statement stmt=connection.createStatement()) {
+        try(Connection connection=DBConnection.openMaintenanceConnection();Statement stmt=connection.createStatement()) {
             try {
                 stmt.execute("CREATE DATABASE ["+source+"]");created=true;stmt.execute("USE ["+source+"]");
                 String schema=Files.readString(Path.of("../database/schema.sql"));batches(stmt,schema.substring(schema.indexOf("CREATE TABLE Users")));

@@ -21,9 +21,18 @@ public class SecurityHttpSqlServerIT {
             if (database == null || !database.matches("HomestaySec01Test_[a-f0-9]{32}")) {
                 throw new IllegalStateException("Refusing tests outside a disposable database");
             }
+            com.microsoft.sqlserver.jdbc.SQLServerConnection physical;
             try (Connection conn = DBConnection.getConnection()) {
                 if (!database.equals(conn.getCatalog())) throw new IllegalStateException("Wrong database");
+                physical=conn.unwrap(com.microsoft.sqlserver.jdbc.SQLServerConnection.class);
             }
+            try (Connection next=DBConnection.getConnection();Connection probe=DBConnection.getConnection(3)) {
+                require(next.unwrap(com.microsoft.sqlserver.jdbc.SQLServerConnection.class)==physical,"Connection was not reused");
+                require(probe.unwrap(com.microsoft.sqlserver.jdbc.SQLServerConnection.class)!=physical,"Probe used the business pool");
+            }
+            DBConnection.configure(new org.springframework.core.env.StandardEnvironment());
+            require(physical.isClosed(),"Reconfiguration left the old SQL connection open");
+            pass("pool reuses business sessions, isolates readiness and closes on configuration change");
             runChecks();
             return;
         }
@@ -158,6 +167,19 @@ public class SecurityHttpSqlServerIT {
     private static Map<String,Object> user(java.net.http.HttpResponse<String> response) throws Exception {
         return (Map<String,Object>)data(response).get("user");
     }
+    private static void requireKey(Client client,String... paths) throws Exception {
+        for(String path:paths) {
+            for(boolean missing:List.of(true,false)) {
+                var headers=new HashMap<>(Map.of("X-CSRF-TOKEN",client.token));
+                if(!missing)headers.put("Idempotency-Key","");
+                var response=client.send("POST",path,Map.of(),headers);
+                status(response,400);
+                var error=data(response);
+                require("INVALID_INPUT".equals(error.get("code")) && error.get("message").toString().contains("Idempotency-Key"),
+                        "Expected key validation before transaction at "+path);
+            }
+        }
+    }
     private static void expire(org.springframework.boot.web.servlet.context.ServletWebServerApplicationContext app,Client client) throws Exception {
         var tomcat=((org.springframework.boot.web.embedded.tomcat.TomcatWebServer)app.getWebServer()).getTomcat();
         for(var container:tomcat.getHost().findChildren()) {
@@ -227,7 +249,13 @@ public class SecurityHttpSqlServerIT {
             base="http://localhost:"+context.getWebServer().getPort();com.homestay.controller.OperationsTestSupport.readyAll();
             Client anonymous=new Client();
             status(anonymous.get("/pages/login.html"),200);status(anonymous.get("/js/api.js"),200);
-            status(anonymous.get("/pages/landing.html"),200);
+            var landing=anonymous.get("/pages/landing.html");status(landing,200);
+            require(landing.headers().firstValue("Referrer-Policy").orElse("").equals("strict-origin-when-cross-origin"),"Missing referrer policy");
+            require(landing.headers().firstValue("Content-Security-Policy").orElse("").contains("object-src 'none'"),"Missing CSP");
+            var session=anonymous.get("/api/auth/session");status(session,200);
+            require(Boolean.FALSE.equals(data(session).get("authenticated")) && user(session)==null,"Anonymous session");
+            var capabilities=anonymous.get("/api/auth/capabilities");status(capabilities,200);
+            require(data(capabilities).get("passwordRecoveryAvailable") instanceof Boolean,"Missing recovery capability");
             status(anonymous.get("/pages/explore.html"),200);
             var catalog=anonymous.get("/api/public/rooms");status(catalog,200);
             require(!catalog.body().contains("customerId") && !catalog.body().contains("bookingId"),"Public catalog leaked operational data");
@@ -275,6 +303,14 @@ public class SecurityHttpSqlServerIT {
 
             Client staff=new Client();var staffLogin=staff.login("customer",STAFF_PASSWORD);status(staffLogin,200);
             require("customer".equals(user(staffLogin).get("role")),"Forged login role trusted");
+            var signed=staff.get("/api/auth/session");status(signed,200);
+            require(Boolean.TRUE.equals(data(signed).get("authenticated")) && "customer".equals(user(signed).get("role")),"Authenticated session");
+            status(admin.get("/api/assistant/chat"),405);
+            status(admin.get("/api/assistant/support/reply"),405);
+            requireKey(admin,"/api/admin/plus/inventory","/api/admin/expenses","/api/admin/plus/prices?roomId=1&date=2026-12-16",
+                    "/api/bookings/1/desk-cancellation","/api/desk/plus/messages");
+            requireKey(staff,"/api/guest/plus/exchange","/api/guest/plus/stays/1/messages");
+            pass("seven writes reject missing and blank keys before DB work, assistant GET returns 405");
             status(staff.get("/api/services"),200);
             status(staff.get("/pages/account.html"),200);
             status(staff.send("PUT","/api/rooms/1",Map.of("role","admin","userId",1),Map.of("X-CSRF-TOKEN",staff.token,"X-Role","admin")),403);
@@ -335,6 +371,24 @@ public class SecurityHttpSqlServerIT {
             require(PasswordHashing.encoder().matches(newPassword,value("SELECT password FROM Users WHERE username='admin'")),"New password not hashed");
             pass("password policy/old password checked, userId ignored, spaces preserved, old/all current sessions revoked");
 
+            Client pageSession=new Client();status(pageSession.login("customer",STAFF_PASSWORD),200);
+            // Only the disposable child DB is in scope. Simulate an unavailable account table.
+            sql("EXEC sp_rename 'dbo.Users','UsersOffline'");
+            try {
+                var unavailable=pageSession.get("/pages/account.html");status(unavailable,503);
+                require(unavailable.headers().firstValue("Content-Type").orElse("").startsWith("text/html")
+                        && unavailable.body().contains("Tải lại trang"),"No retry page for temporary SQL failure");
+                var api=pageSession.get("/api/auth/me");status(api,503);
+                require("AUTH_UNAVAILABLE".equals(data(api).get("code")),"API must keep JSON for temporary SQL failure");
+            } finally { sql("EXEC sp_rename 'dbo.UsersOffline','Users'"); }
+            status(pageSession.get("/api/auth/me"),200);
+            pass("temporary DB failure shows a retry page and preserves session and API error format");
+            sql("UPDATE Users SET auth_version=auth_version+1 WHERE username='customer'");
+            var expiredPage=pageSession.get("/pages/account.html?view=security");status(expiredPage,302);
+            require(expiredPage.headers().firstValue("Location").orElse("").endsWith("/pages/login.html?next=%2Fpages%2Faccount.html%3Fview%3Dsecurity"),
+                    "Expired HTML session must redirect to local login with next");
+            status(pageSession.get("/api/auth/me"),401);
+            pass("auth_version mismatch redirects HTML and revokes the session");
             Client changedRole=new Client();status(changedRole.login("customer",STAFF_PASSWORD),200);
             sql("UPDATE Users SET role='admin' WHERE username='customer'");status(changedRole.get("/api/rooms"),401);
             sql("UPDATE Users SET role='customer' WHERE username='customer'");

@@ -79,6 +79,16 @@ public class AuthController {
             return error(401,"INVALID_CREDENTIALS","Sai tên đăng nhập hoặc mật khẩu!");
         }
     }
+    @GetMapping("/session")
+    public Map<String,Object> session(Authentication auth) throws SQLException {
+        boolean authenticated=auth!=null && auth.getPrincipal() instanceof AppUser;
+        Map<String,Object> result=new HashMap<>();
+        result.put("success",true);
+        result.put("authenticated",authenticated);
+        result.put("user",authenticated ? me(auth).get("user") : null);
+        return result;
+    }
+
     // NOTE API: GET /api/auth/me trả tài khoản đang đăng nhập cùng hồ sơ và trạng thái email.
     // Danh tính lấy từ phiên trên server; không tin userId hoặc role tự gửi từ trình duyệt.
     @GetMapping("/me")

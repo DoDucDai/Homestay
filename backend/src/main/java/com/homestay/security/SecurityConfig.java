@@ -14,6 +14,8 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.*;
 import org.springframework.security.web.authentication.session.*;
 import org.springframework.security.web.context.*;
+import org.springframework.security.web.header.HeaderWriterFilter;
+import org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter.ReferrerPolicy;
 import org.springframework.security.web.csrf.*;
 import org.springframework.web.cors.*;
 import org.springframework.web.filter.OncePerRequestFilter;
@@ -72,22 +74,57 @@ public class SecurityConfig {
         config.setAllowedHeaders(List.of("Idempotency-Key","Content-Type","X-CSRF-TOKEN")); config.setMaxAge(600L);
         UrlBasedCorsConfigurationSource source=new UrlBasedCorsConfigurationSource();source.registerCorsConfiguration("/**",config);return source;
     }
+    private static boolean pageNavigation(HttpServletRequest request) {
+        return ("GET".equals(request.getMethod()) || "HEAD".equals(request.getMethod()))
+                && request.getServletPath().startsWith("/pages/");
+    }
+
+    private static void loginRedirect(HttpServletRequest request,HttpServletResponse response) throws IOException {
+        String path=request.getServletPath();
+        String login=request.getContextPath()+"/pages/login.html";
+        if(path.matches("/pages/[a-zA-Z0-9_-]+[.]html") && !path.equals("/pages/login.html")) {
+            String target=path+(request.getQueryString()==null?"":"?"+request.getQueryString());
+            login+="?next="+java.net.URLEncoder.encode(target,java.nio.charset.StandardCharsets.UTF_8);
+        }
+        response.sendRedirect(login);
+    }
+
+    private static void sessionUnavailable(HttpServletResponse response) throws IOException {
+        response.setStatus(503);
+        response.setContentType("text/html;charset=UTF-8");
+        response.setHeader("Cache-Control","no-store");
+        response.setHeader("Retry-After","10");
+        response.getWriter().write("""
+            <!doctype html><html lang="vi"><meta charset="utf-8">
+            <meta name="viewport" content="width=device-width,initial-scale=1">
+            <link rel="icon" href="../css/images/homestay-logo.svg">
+            <title>Tạm thời gián đoạn — Homestay</title>
+            <main style="max-width:32rem;margin:12vh auto;padding:1.5rem;font:1rem/1.6 system-ui;color:#293e32">
+            <h1>Chưa thể kiểm tra phiên đăng nhập</h1>
+            <p>Homestay đang gặp sự cố kết nối. Bạn có thể tải lại trang sau ít giây.</p>
+            <a href="" style="display:inline-block;padding:.7rem 1.25rem;background:#293e32;color:white;border-radius:.6rem">Tải lại trang</a>
+            </main></html>
+            """);
+    }
+
     // NOTE BACKEND: Lắp chuỗi bộ lọc và quy tắc đường dẫn: trang công khai, API đăng nhập, API chung và thao tác chỉ dành cho admin.
     @Bean SecurityFilterChain security(HttpSecurity http,SecurityContextRepository repository,
             HttpSessionCsrfTokenRepository csrf,UserAccounts accounts,
             @org.springframework.beans.factory.annotation.Qualifier("corsConfiguration") CorsConfigurationSource cors) throws Exception {
         http.formLogin(config -> config.disable()).httpBasic(config -> config.disable()).logout(config -> config.disable())
+            .headers(h -> h
+                .referrerPolicy(r -> r.policy(ReferrerPolicy.STRICT_ORIGIN_WHEN_CROSS_ORIGIN))
+                .contentSecurityPolicy(c -> c.policyDirectives(
+                    "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; "
+                    + "script-src 'self'; script-src-attr 'unsafe-inline'; style-src 'self' 'unsafe-inline'; "
+                    + "img-src 'self' data: blob:; font-src 'self' data:; form-action 'self' https://sandbox.vnpayment.vn")))
             .cors(c -> c.configurationSource(cors))
             .csrf(c -> c.csrfTokenRepository(csrf).ignoringRequestMatchers("/api/simulator/callback"))
             .securityContext(c -> c.securityContextRepository(repository).requireExplicitSave(true))
             .requestCache(c -> c.disable())
             .exceptionHandling(c -> c.authenticationEntryPoint((request, response, _) -> {
                 if (request.getServletPath().startsWith("/api/")) SecurityJson.error(response,401,"UNAUTHENTICATED","Vui lòng đăng nhập lại!");
-                else {
-                    String target=request.getRequestURI()+(request.getQueryString()==null?"":"?"+request.getQueryString());
-                    response.sendRedirect(request.getContextPath()+"/pages/login.html?next="+
-                        java.net.URLEncoder.encode(target,java.nio.charset.StandardCharsets.UTF_8));
-                }
+                else loginRedirect(request,response);
             }).accessDeniedHandler((request,response,error) -> {
                 boolean authenticated=SecurityContextHolder.getContext().getAuthentication()!=null
                         && !(SecurityContextHolder.getContext().getAuthentication() instanceof AnonymousAuthenticationToken);
@@ -101,11 +138,10 @@ public class SecurityConfig {
                     response.getWriter().write("""
                         <!doctype html><html lang="vi"><meta charset="utf-8">
                         <meta name="viewport" content="width=device-width,initial-scale=1">
+                        <link rel="icon" href="../css/images/homestay-logo.svg">
                         <title>Khu vực vận hành — Homestay</title><main>
-                        <h1>Trang này dành cho quản trị viên</h1>
-                        <p>Tài khoản khách hàng không được truy cập dữ liệu và thao tác vận hành.</p>
-                        <p>Bạn có thể xem danh mục phòng hoặc gửi yêu cầu để cơ sở hỗ trợ đặt phòng.
-                        Tính năng đặt phòng trực tuyến dành cho khách đang được hoàn thiện.</p>
+                        <h1>Bạn không có quyền truy cập trang này</h1>
+                        <p>Bạn có thể tìm và đặt phòng trực tuyến hoặc liên hệ cơ sở để được hỗ trợ.</p>
                         <a href="explore.html">Khám phá phòng</a> ·
                         <a href="account.html">Tài khoản của tôi</a> ·
                         <a href="support.html#contact-request">Liên hệ hỗ trợ</a></main></html>
@@ -129,7 +165,7 @@ public class SecurityConfig {
                 .requestMatchers("/api/assistant/**").hasAnyRole("ADMIN","CUSTOMER")
                 .requestMatchers(HttpMethod.GET,"/api/public/room-photos/*","/api/public/rooms","/api/public/rooms/*","/api/public/rooms/*/availability","/api/public/rooms/*/reviews","/api/public/properties","/api/public/services").permitAll()
                 .requestMatchers(HttpMethod.HEAD,"/api/public/room-photos/*","/api/public/rooms","/api/public/rooms/*","/api/public/rooms/*/availability","/api/public/rooms/*/reviews","/api/public/properties","/api/public/services").permitAll()
-                .requestMatchers(HttpMethod.GET,"/api/auth/csrf").permitAll()
+                .requestMatchers(HttpMethod.GET,"/api/auth/csrf","/api/auth/session","/api/auth/capabilities").permitAll()
                 .requestMatchers(HttpMethod.POST,"/api/auth/login","/api/auth/register","/api/auth/forgot-password","/api/auth/reset-password").permitAll()
                 .requestMatchers("/api/auth/profile","/api/auth/me","/api/auth/logout","/api/auth/change-password","/api/auth/email-verification/**","/pages/account.html").hasAnyRole("ADMIN","CUSTOMER","RECEPTIONIST")
                 .requestMatchers("/pages/guest-services.html","/pages/guest-bookings.html","/pages/documents.html").hasAnyRole("ADMIN","CUSTOMER")
@@ -177,7 +213,7 @@ public class SecurityConfig {
                     "/api/operations","/api/payments","/api/payments/**","/api/statistics/**","/api/services","/api/services/**").hasRole("ADMIN")
                 .requestMatchers("/pages/bookings.html","/pages/customers.html","/pages/services.html",
                     "/pages/checkin.html","/pages/checkout.html","/pages/rooms.html","/pages/properties.html",
-                    "/pages/statistics.html","/pages/rag-documents.html","/pages/payments.html","/pages/operations.html").hasRole("ADMIN")
+                    "/pages/statistics.html","/pages/rag-documents.html","/pages/payments.html").hasRole("ADMIN")
                 .anyRequest().denyAll());
         // NOTE BACKEND: Mỗi yêu cầu đã đăng nhập được kiểm tra lại phiên bản/quyền trong database.
         // Nếu đã đổi quyền hoặc mật khẩu thì hủy session; lỗi truy cập database trả 503 thay vì cho qua.
@@ -190,15 +226,19 @@ public class SecurityConfig {
                         if (!accounts.sessionCurrent(user)) {
                             if (request.getSession(false)!=null) request.getSession(false).invalidate();
                             SecurityContextHolder.clearContext();
-                            SecurityJson.error(response,401,"UNAUTHENTICATED","Thông tin đăng nhập đã thay đổi. Vui lòng đăng nhập lại!");return;
+                            if(pageNavigation(request)) loginRedirect(request,response);
+                            else SecurityJson.error(response,401,"UNAUTHENTICATED","Thông tin đăng nhập đã thay đổi. Vui lòng đăng nhập lại!");
+                            return;
                         }
                     } catch(SQLException e) {
-                        SecurityJson.error(response,503,"AUTH_UNAVAILABLE","Không thể kiểm tra phiên đăng nhập. Vui lòng thử lại!");return;
+                        if(pageNavigation(request)) sessionUnavailable(response);
+                        else SecurityJson.error(response,503,"AUTH_UNAVAILABLE","Không thể kiểm tra phiên đăng nhập. Vui lòng thử lại!");
+                        return;
                     }
                 }
                 chain.doFilter(request,response);
             }
-        },SecurityContextHolderFilter.class);
+        },HeaderWriterFilter.class);
         return http.build();
     }
 }

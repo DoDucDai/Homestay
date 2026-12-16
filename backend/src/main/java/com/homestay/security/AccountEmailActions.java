@@ -21,7 +21,10 @@ public class AccountEmailActions {
     private void ready() { settings.tokenSecret();settings.publicUrl();if(!mail.configured())throw AccountSettings.unavailable(); }
 
     public boolean verificationAvailable() {
-        if(!settings.emailVerificationEnabled())return false;
+        return settings.emailVerificationEnabled() && passwordRecoveryAvailable();
+    }
+
+    public boolean passwordRecoveryAvailable() {
         try { ready();return true; }
         catch(ApiProblem unavailable) { return false; }
     }

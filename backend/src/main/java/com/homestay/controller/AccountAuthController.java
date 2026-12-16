@@ -57,6 +57,11 @@ public class AccountAuthController {
     public Map<String,Object> confirmVerification(@RequestBody Map<String,Object> body,Authentication authentication,HttpServletRequest request) {
         return email.confirmVerification((AppUser)authentication.getPrincipal(),Input.text(body,"code",6,true,null),request.getRemoteAddr());
     }
+    @GetMapping("/capabilities")
+    public Map<String,Object> capabilities() {
+        return Map.of("success",true,"passwordRecoveryAvailable",email.passwordRecoveryAvailable());
+    }
+
     // NOTE API: POST /api/auth/forgot-password nhận email để yêu cầu liên kết đặt lại mật khẩu.
     // Chỉ gửi cho tài khoản đủ điều kiện; phản hồi chung để không tiết lộ email có tồn tại hay không.
     @PostMapping("/forgot-password")

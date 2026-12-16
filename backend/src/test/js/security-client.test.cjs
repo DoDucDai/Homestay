@@ -38,12 +38,29 @@ function pass(name) { passed++; console.log('PASS ' + name); }
     assert.equal(env.redirects[0], 'login.html?next=%2Fpages%2Frooms.html');
     pass('forged browser storage cannot authorize a protected request');
 
-    env=environment(async()=>response(401,{message:'Anonymous'}));
+    env=environment(async()=>response(200,{success:true,authenticated:false,user:null}));
     env.context.window.location.pathname='/pages/landing.html';
     assert.equal(await env.context.checkLogin(),null);
     assert.equal(env.redirects.length,0);
     assert.equal(env.calls.length,1);
+    assert.equal(env.calls[0].url,'/api/auth/session');
+    assert.doesNotThrow(()=>env.context.openModal('missing'));
     pass('anonymous visitors remain on the public landing page without requesting protected data');
+
+    const sessionProbe = deferred();
+    let signedInOnExplore = false;
+    env = environment(async () => signedInOnExplore ? response(200, { success: true, authenticated: true, user }) : sessionProbe.promise);
+    env.context.window.location.pathname = '/pages/explore.html';
+    const checkA = env.context.checkLogin();
+    const checkB = env.context.checkLogin();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(env.calls.length, 1);
+    sessionProbe.resolve(response(200, { success: true, authenticated: false, user: null }));
+    assert.deepEqual(await Promise.all([checkA, checkB]), [null, null]);
+    signedInOnExplore = true;
+    assert.deepEqual(await env.context.checkLogin(), user);
+    assert.equal(env.calls.length, 2);
+    pass('anonymous public session shares in-flight check without caching null across tabs');
 
     env=environment(async()=>response(401,{message:'Anonymous'}));
     env.context.window.location.pathname='/pages/assistant.html';
