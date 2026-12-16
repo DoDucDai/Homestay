@@ -14,7 +14,15 @@ try {
     Copy-Item -LiteralPath (Join-Path $backendRoot '../README.md') -Destination $releaseDirectory
     Copy-Item -LiteralPath (Join-Path $backendRoot '../.env.example') -Destination $releaseDirectory
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'start-release.ps1') -Destination $releaseDirectory
-    Copy-Item -LiteralPath (Join-Path $backendRoot '../database') -Destination $releaseDirectory -Recurse
+    # Only ship SQL sources. Local backups and private manifests must stay on the developer machine.
+    $databaseRoot = Join-Path $backendRoot '../database'
+    $databaseRelease = Join-Path $releaseDirectory 'database'
+    foreach ($folder in @('.', 'maintenance', 'migrations', 'reports')) {
+        $destination = Join-Path $databaseRelease $folder
+        New-Item -ItemType Directory -Force -Path $destination | Out-Null
+        Get-ChildItem -LiteralPath (Join-Path $databaseRoot $folder) -File -Filter '*.sql' |
+            Copy-Item -Destination $destination
+    }
     $checksum = (Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $releaseDirectory 'homestay.jar')).Hash.ToLowerInvariant()
     [IO.File]::WriteAllText((Join-Path $releaseDirectory 'homestay.jar.sha256'), "$checksum  homestay.jar`n")
     Compress-Archive -Path (Join-Path $releaseDirectory '*') -DestinationPath (Join-Path $backendRoot 'target/homestay-release.zip') -Force

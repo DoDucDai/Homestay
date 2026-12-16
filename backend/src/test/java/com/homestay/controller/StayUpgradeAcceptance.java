@@ -139,6 +139,17 @@ final class StayUpgradeAcceptance {
             require(List.of(a.get(),b.get()).stream().sorted().toList().equals(List.of(200,409)),"Transfer concurrency");
         }
         require("1".equals(value("SELECT quantity FROM dbo.SupplyStock WHERE property_id=43 AND sku='Pillow'")),"Destination");
+        var reverse=Map.of("operation","Transfer","site",43,"destination",42,"item","Pillow","reason","Return","qty",1);
+        status(admin.writeKey(INVENTORY,reverse,key()),200);
+        var stale=Map.of("operation","Count","site",42,"item","Pillow","reason","Stale count","qty",9,"expected",0);
+        status(admin.writeKey(INVENTORY,stale,key()),409);
+        var out=Map.of("operation","Out","site",42,"item","Pillow","reason","Last unit","qty",1);
+        try(var pool=Executors.newFixedThreadPool(2)){
+            Callable<Integer> issue=()->admin.writeKey(INVENTORY,out,key()).statusCode();
+            var a=pool.submit(issue);var b=pool.submit(issue);
+            require(List.of(a.get(),b.get()).stream().sorted().toList().equals(List.of(200,409)),"Last unit issued twice");
+        }
+        require("0".equals(value("SELECT SUM(quantity) FROM dbo.SupplyStock WHERE sku='Pillow'")),"Stock reconciliation");
         status(admin.get(INVENTORY),200);
         status(admin.get("/api/admin/plus/insights?propertyId=43&days=7"),200);
         status(bob.get("/api/admin/plus/insights?propertyId=43&days=7"),403);

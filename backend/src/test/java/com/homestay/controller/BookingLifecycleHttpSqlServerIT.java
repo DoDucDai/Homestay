@@ -154,7 +154,13 @@ public final class BookingLifecycleHttpSqlServerIT {
             require(value("SELECT CONVERT(varchar(16),actual_checkin_at,126) FROM dbo.Bookings WHERE booking_id="+early).equals("2031-01-15T10:00"),"Early arrival not captured");
             require(value("SELECT CONVERT(varchar(16),scheduled_start_at,126) FROM dbo.Bookings WHERE booking_id="+early).equals("2031-01-15T11:00"),"Early arrival rewrote agreed schedule");
             int blocked=book(admin,8,"12:00","14:00");var move=Map.<String,Object>of("kind","RoomMove","targetRoomId",8,"guests",2,"expectedStayRevision",2,"accepted",true,"reason","Khách đồng ý đổi phòng, giữ nguyên giá");
+            String options="/api/bookings/"+early+"/move-options";
+            status(alice.get(options),403);
+            var unavailable=admin.get(options);status(unavailable,200);
+            require(!JSON.readTree(unavailable.body()).findValuesAsText("roomId").contains("8"),"Overlapping room offered for a move");
             status(admin.write("POST",exception,move),409);status(admin.write("PUT","/api/bookings/"+blocked+"/cancel",null),200);
+            var available=admin.get(options);status(available,200);
+            require(JSON.readTree(available.body()).findValuesAsText("roomId").contains("8"),"Released room missing from move options");
             var crowded=new LinkedHashMap<>(move);crowded.put("guests",3);status(admin.write("POST",exception,crowded),400);
             sql("UPDATE dbo.Rooms SET hourly_price=99000 WHERE room_id=8");status(admin.write("POST",exception,move),200);status(admin.write("POST",exception,move),409);
             require(value("SELECT COUNT(*) FROM dbo.BookingStayEvents WHERE booking_id="+early).equals("2"),"Exception replay duplicated history");

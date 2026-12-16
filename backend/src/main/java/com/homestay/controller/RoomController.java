@@ -15,6 +15,8 @@ import java.util.*;
 
 public class RoomController {
     private final Clock clock;
+    private record RoomFilter(String type,String status,String search,Integer property) {}
+    private final ConcurrentReads<RoomFilter,List<Map<String,Object>>> roomLists=new ConcurrentReads<>();
     public RoomController() { this(RoomSchedule.CLOCK); }
     @org.springframework.beans.factory.annotation.Autowired
     RoomController(Clock clock) { this.clock = clock; }
@@ -34,6 +36,11 @@ public class RoomController {
         if (status != null && !status.isBlank()) Input.oneOf(status,Set.of("Trống","Đã đặt","Đang sử dụng","Bảo trì"),"Trạng thái phòng");
         String keyword = search == null ? "" : search.trim();
         if (keyword.length() > 100) throw new ApiProblem(400,"INVALID_INPUT","Tìm kiếm tối đa 100 ký tự!");
+        return roomLists.read(new RoomFilter(type,status,keyword,propertyId),
+            () -> loadRooms(type,status,keyword,propertyId));
+    }
+
+    private List<Map<String,Object>> loadRooms(String type,String status,String keyword,Integer propertyId) {
         List<Map<String, Object>> rooms = new ArrayList<>();
         // Filter the calculated status, including when the business date has changed.
         String query = "SELECT * FROM (" + RoomSchedule.selectRooms() + ") q WHERE 1=1";

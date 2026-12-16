@@ -117,6 +117,9 @@ public class ServiceStatController {
             default -> throw ApiErrors.invalid("Chọn bảng kê thực hoặc thử.");
         };
     }
+    private record OverviewFilter(Integer propertyId, String mode) {}
+    private final ConcurrentReads<OverviewFilter,Map<String,Object>> overviews = new ConcurrentReads<>();
+
     public Map<String,Object> getOverview(Integer site){return getOverview(site,"all");}
     public List<Map<String,Object>> getRevenue(int month,int year,Integer site){return getRevenue(month,year,site,"all");}
     public List<java.math.BigDecimal> getYearly(int year,Integer site){return getYearly(year,site,"all");}
@@ -126,6 +129,10 @@ public class ServiceStatController {
     @GetMapping("/statistics/overview")
     public Map<String, Object> getOverview(@RequestParam(required=false) Integer propertyId,@RequestParam(defaultValue="all") String mode) {
         if(propertyId!=null)Input.id(propertyId);
+        return overviews.read(new OverviewFilter(propertyId,mode), () -> loadOverview(propertyId,mode));
+    }
+
+    private Map<String,Object> loadOverview(Integer propertyId,String mode) {
         return ApiErrors.guard(() -> {
             Map<String, Object> result = new LinkedHashMap<>();
             var observed = java.time.Clock.fixed(clock.instant(), RoomSchedule.ZONE);

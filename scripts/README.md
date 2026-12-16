@@ -46,7 +46,7 @@ python3 scripts/ubuntu.py build
 
 | File | Mục đích và điều kiện |
 | --- | --- |
-| [`rehearse_shared_demo.py`](rehearse_shared_demo.py) | Diễn tập nâng cấp trên bản khôi phục tạm; cần manifest và backup local của đợt shared-demo-20261130 |
+| [`rehearse_shared_demo.py`](rehearse_shared_demo.py) | Diễn tập nâng cấp trên bản khôi phục tạm; đọc manifest và bản sao lưu tại `database/backups/shared-demo-20261130/`, ghi kết quả vào `backend/target/shared-demo-20261130/` |
 
 ### Lệnh kiểm thử
 

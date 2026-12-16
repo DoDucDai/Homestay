@@ -3,11 +3,44 @@ package com.homestay.controller;
 import java.sql.Timestamp;
 import java.time.LocalDateTime;
 import java.util.*;
+import java.util.concurrent.*;
 import static java.math.BigDecimal.valueOf;
 
 public final class ArrivalPerformanceChecks {
     private static void check(boolean ok){if(!ok)throw new AssertionError();}
-    public static void main(String[] args){
+    private static void concurrentReads() throws Exception {
+        var reads = new ConcurrentReads<String,Integer>();
+        var started = new CountDownLatch(1);
+        var release = new CountDownLatch(1);
+        try (var pool = Executors.newFixedThreadPool(3)) {
+            var first = pool.submit(() -> reads.read("site-a", () -> {
+                started.countDown();
+                try { check(release.await(5, TimeUnit.SECONDS)); }
+                catch (InterruptedException e) { throw new AssertionError(e); }
+                return 1;
+            }));
+            try {
+                check(started.await(5, TimeUnit.SECONDS));
+                var next = pool.submit(() -> reads.read("site-a", () -> 2));
+                var other = pool.submit(() -> reads.read("site-b", () -> 3));
+                check(other.get(5, TimeUnit.SECONDS) == 3);
+                release.countDown();
+                check(first.get(5, TimeUnit.SECONDS) == 1);
+                check(next.get(5, TimeUnit.SECONDS) == 2);
+                check(reads.read("site-a", () -> 4) == 4);
+            } finally { release.countDown(); }
+        }
+        try {
+            reads.read("site-a", () -> { throw new IllegalStateException(); });
+            throw new AssertionError("Read failure suppressed");
+        } catch (IllegalStateException expected) {
+            check(reads.read("site-a", () -> 5) == 5);
+        }
+        System.out.println("PASS independent filters, fresh reads and recovery after query failure");
+    }
+
+    public static void main(String[] args) throws Exception {
+        concurrentReads();
         Set<String> tokens=new HashSet<>();
         for(int i=0;i<1000;i++){
             String code=ArrivalCodes.token();

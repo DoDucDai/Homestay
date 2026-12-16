@@ -35,6 +35,11 @@ with sync_playwright() as p:
     booking_button.click()
     detail_title=page.locator('#guest-booking-detail h2').first
     expect(detail_title).to_be_focused()
+    directions=page.get_by_role('link',name='Chỉ đường trên Google Maps')
+    expect(directions).to_be_visible()
+    destination=urlsplit(directions.get_attribute('href'))
+    assert (destination.scheme,destination.netloc,destination.path)==('https','www.google.com','/maps/dir/')
+    assert parse_qs(destination.query)['destination'][0].strip()
     assert 0<=detail_title.bounding_box()['y']<600
     page.get_by_role('button',name='Đi tới thanh toán',exact=True).click()
     expect(page.get_by_role('region',name='Sổ thanh toán',exact=True)).to_be_focused()
@@ -112,7 +117,7 @@ with sync_playwright() as p:
     for width in [390,1440]:
         for tab in [page,staff]:tab.set_viewport_size({'width':width,'height':900})
         page.goto(BASE+'/pages/guest-bookings.html?booking=2');expect(page.get_by_role('heading',name='Sổ thanh toán',exact=True)).to_be_visible();shot(page,'guest-stay',width)
-        staff.goto(BASE+'/pages/payments.html?booking=1');expect(staff.get_by_role('heading',name='Sổ thanh toán',exact=True)).to_be_visible();shot(staff,'payments',width)
+        staff.goto(BASE+'/pages/payments.html?booking=1');expect(staff.get_by_role('heading',name='Sổ thanh toán',level=2,exact=True)).to_be_visible();shot(staff,'payments',width)
         staff.goto(BASE+'/pages/operations.html');expect(staff.get_by_text('Đã tải công việc.',exact=False)).to_be_visible();shot(staff,'operations',width)
         page.goto(BASE+'/pages/documents.html?statement=1');expect(page.get_by_role('heading',name='Bảng kê lưu trú',exact=True)).to_be_visible();shot(page,'stay-statement',width)
     page.set_viewport_size({'width':1440,'height':900})

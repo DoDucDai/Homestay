@@ -15,7 +15,7 @@ with sync_playwright() as p:
         r=context.request.post(BASE+path,data=body,headers={csrf['headerName']:csrf['token']})
         assert r.ok,r.text()
         return r.json()
-    for room in [1,8]:
+    for room in [1,2,8]:
         post('/api/rooms/'+str(room)+'/housekeeping',{'status':'Ready','expectedRevision':0,'reason':'Physical inspection of test fixture only'})
     booking=post('/api/bookings',{'billingUnit':'Hour','customerId':1,'roomId':8,'checkinAt':'2031-01-15T11:00','checkoutAt':'2031-01-15T13:00'})['bookingId']
     page=context.new_page();errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
@@ -36,12 +36,15 @@ with sync_playwright() as p:
     assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
     page.screenshot(path=str(OUT/'operations-early-390.png'),full_page=True)
     open_panel('GS-LATE')
-    page.get_by_label('Phòng đích đã kiểm tra').select_option('1')
+    target=page.get_by_label('Phòng đích đã kiểm tra')
+    # Room 1 is held by Alice during this stay. Room 2 is available.
+    expect(target.locator('option[value="1"]')).to_have_count(0)
+    target.select_option('2')
     page.get_by_label('Số khách đã xác nhận').fill('2')
     consent('Khách đồng ý đổi phòng và giữ nguyên giá cùng giờ trả')
     page.get_by_role('button',name='Xác nhận chuyển phòng',exact=True).click()
     expect(page.get_by_role('heading',name='Chuyển phòng',exact=True)).to_be_visible()
-    expect(page.locator('#operations-bookings').get_by_role('heading',name=f'BK{booking} · GS-A',exact=True)).to_be_visible()
+    expect(page.locator('#operations-bookings').get_by_role('heading',name=f'BK{booking} · GS-B',exact=True)).to_be_visible()
     assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
     page.screenshot(path=str(OUT/'operations-move-390.png'),full_page=True)
     assert not errors,errors

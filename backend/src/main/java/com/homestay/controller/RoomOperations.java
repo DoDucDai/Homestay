@@ -12,6 +12,9 @@ import static com.homestay.controller.BookingWork.*;
 @Service
 public final class RoomOperations {
     private final Clock clock;
+    private record BoardFilter(Integer property,int offset,int bookingOffset,String status,LocalDate date,
+                               String view,String group,String search) {}
+    private final ConcurrentReads<BoardFilter,Map<String,Object>> adminBoards=new ConcurrentReads<>();
     public RoomOperations(Clock clock){this.clock=clock;}
     static void requireReady(Connection c,int room,Clock clock)throws SQLException{var state=one(c,"SELECT status,ready_after_at FROM dbo.RoomHousekeeping WHERE room_id=?",room);if(state==null||!"Ready".equals(state.get("status")))conflict("ROOM_NOT_READY","Phòng chưa được xác nhận sạch và sẵn sàng. Kiểm tra tại màn hình vận hành.");if(time(state,"ready_after_at")!=null&&HourlyStay.now(clock).isBefore(time(state,"ready_after_at")))conflict("ROOM_CLEANING_BUFFER","Phòng chưa qua thời gian dọn sau chuyển phòng.");}
     static void record(Connection c,int room,Integer booking,Integer actor,String next,String reason,Clock clock)throws SQLException{
@@ -35,6 +38,17 @@ public final class RoomOperations {
         Input.oneOf(group,Set.of("","arrivals","departures","overdue","finance"),"Nhóm công việc");
         if(status!=null && !status.isBlank()) Input.oneOf(status,STATUSES,"Trạng thái");
         if(search.length()>100) throw ApiErrors.invalid("Tìm theo mã đơn hoặc tên khách (tối đa 100 ký tự).");
+        // Receptionists always need a fresh assignment check, even during a concurrent admin read.
+        if (actor != null && "admin".equals(actor.role())) {
+            admin(actor);
+            return adminBoards.read(new BoardFilter(property,offset,bookingOffset,status,date,view,group,search),
+                () -> loadBoard(actor,property,offset,bookingOffset,status,date,view,group,search));
+        }
+        return loadBoard(actor,property,offset,bookingOffset,status,date,view,group,search);
+    }
+
+    private Map<String,Object> loadBoard(AppUser actor,Integer property,int offset,int bookingOffset,String status,
+            LocalDate date,String view,String group,String search) {
         try (var c=DBConnection.getConnection()) {
             property=DeskAccess.scope(c,actor,property);
             String scope=property==null?"":" AND r.property_id=?";
@@ -82,6 +96,18 @@ public final class RoomOperations {
         if(property!=null) {
             scope.append(" AND r.property_id=?");
             args.add(property);
+        }
+        // Closed stays without a ledger, pending refund or payment review cannot need desk work.
+        // Narrow the input before joining historical statements and parsing guest snapshots.
+        if ("work".equals(view)) {
+            scope.append("""
+                 AND b.booking_id IN (
+                     SELECT booking_id FROM dbo.Bookings WHERE status IN ('Confirmed','CheckedIn','PendingPayment')
+                     UNION ALL SELECT booking_id FROM dbo.PaymentRefundRequests WHERE status='Pending'
+                     UNION ALL SELECT booking_id FROM dbo.PaymentIntents WHERE status='Review'
+                     UNION ALL SELECT booking_id FROM dbo.PaymentEntries
+                 )
+                """);
         }
         var filter=new StringBuilder("history".equals(view)
             ? "needsFinance=0 AND status IN ('CheckedOut','Cancelled','Expired','NoShow')"

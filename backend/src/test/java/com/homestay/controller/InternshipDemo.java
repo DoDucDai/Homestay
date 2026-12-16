@@ -21,6 +21,7 @@ final class InternshipDemo {
         HourlyPricingMigration.migrate(c);
         c.setAutoCommit(true);
         AccountRegistrationMigration.migrate(c);
+        BookingDeskMigration.migrate(c);
         try(var s=c.createStatement()){
             execute(s,"""
                 UPDATE dbo.Properties SET property_name=N'Nhà Mộc · DEMO',address=N'Địa chỉ minh họa' WHERE property_id=1;

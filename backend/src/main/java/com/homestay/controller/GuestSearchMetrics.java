@@ -26,7 +26,7 @@ final class GuestSearchMetrics {
         update(c,"""
             INSERT dbo.GuestFunnelEvents(event_hash,kind,property_id,event_at_utc,simulated)
             SELECT ?,?,?,?,? WHERE NOT EXISTS
-            (SELECT 1 FROM dbo.GuestFunnelEvents WITH(UPDLOCK,HOLDLOCK) WHERE event_hash=?)
+            (SELECT 1 FROM dbo.GuestFunnelEvents WITH(UPDLOCK,HOLDLOCK) WHERE event_hash=CAST(? AS char(64)))
             """,digest,kind,property,utc(clock),simulated,digest);
     }
 
@@ -46,7 +46,7 @@ final class GuestSearchMetrics {
                 List<Object> args=new ArrayList<>();
                 args.add(hash("Search/"+id));args.add(utc(clock));args.addAll(ids);args.add(args.getFirst());
                 update(c,"INSERT dbo.RoomSearchViews(event_hash,viewed_utc,room_id) SELECT ?,?,v.id FROM (VALUES "+values+
-                    ") v(id) WHERE NOT EXISTS (SELECT 1 FROM dbo.RoomSearchViews WITH(UPDLOCK,HOLDLOCK) WHERE event_hash=? AND room_id=v.id)",args.toArray());
+                    ") v(id) WHERE NOT EXISTS (SELECT 1 FROM dbo.RoomSearchViews WITH(UPDLOCK,HOLDLOCK) WHERE event_hash=CAST(? AS char(64)) AND room_id=v.id)",args.toArray());
                 return null;
             });
         }catch(RuntimeException e){LOG.warn("Room impression counts unavailable");}

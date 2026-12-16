@@ -18,7 +18,7 @@ from playwright.sync_api import expect, sync_playwright
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / 'backend/target/booking-plan'
 BASE = 'http://127.0.0.1:18081'
-WIDTHS = [320, 390, 767, 768, 820, 1024, 1440]
+WIDTHS = [320, 360, 390, 767, 768, 820, 1024, 1366, 1440]
 
 
 def login(context, user):
@@ -37,6 +37,26 @@ def go(page, path):
 
 def room_link(page):
     return page.locator('#explore-grid article').filter(has_text='Room 101').get_by_role('heading').get_by_role('link')
+
+
+def check_mobile_choices(page):
+    page.set_viewport_size({'width': 390, 'height': 844})
+    go(page, 'explore.html?billingUnit=Night&checkinDate=2031-01-21&checkoutDate=2031-01-22&guests=2&search=1')
+    favorite = page.locator('#explore-grid [data-choice=favorite]').first
+    expect(favorite).to_be_enabled()
+    favorite.click()
+    expect(favorite).to_have_attribute('aria-pressed', 'true')
+    page.reload()
+    expect(favorite).to_have_attribute('aria-pressed', 'true')
+    favorite.click()
+    expect(favorite).to_have_attribute('aria-pressed', 'false')
+    choices = page.locator('#explore-grid [data-choice=compare]')
+    choices.nth(0).click()
+    choices.nth(1).click()
+    page.locator('#compare-open').click()
+    expect(page.locator('#compare-status')).to_contain_text('2 khách')
+    expect(page.locator('#compare-result table')).to_be_visible()
+    assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
 
 
 def night_search(page):
@@ -191,24 +211,36 @@ def check_guest_flow(guest, staff, headers, query):
 
 def check_gallery(browser, query):
     context = browser.new_context(viewport={'width':390,'height':844},locale='vi-VN')
-    context.route('**/scenes/101-*.webp',lambda route: route.continue_() if '-angle-' in route.request.url else route.abort())
     page = context.new_page()
     go(page,'explore.html?' + query)
-    expect(page.locator('.room-photo-unavailable')).to_be_visible()
     angle = page.get_by_role('button',name='Xem góc nhìn 1')
     angle.focus()
     angle.press('Enter')
     expect(angle).to_have_attribute('aria-pressed','true')
     expect(page.locator('.room-photo-frame img')).to_have_attribute('src','../css/images/rooms/scenes/101-angle-1.webp')
     expect(page.locator('.room-photo-unavailable')).to_be_hidden()
+    # A broken scene falls back to the poster. Only report failure if both are missing.
+    context.route('**/scenes/101-*.webp',lambda route: route.abort())
+    page.reload()
+    poster = page.locator('.room-photo-frame img')
+    expect(poster).to_have_attribute('src','../css/images/rooms/room-101.webp')
+    poster.evaluate('(image) => image.decode()')
+    expect(page.locator('.room-photo-unavailable')).to_be_hidden()
+    context.route('**/rooms/room-101.webp',lambda route: route.abort())
+    page.reload()
+    expect(page.locator('.room-photo-unavailable')).to_be_visible()
     context.close()
 
 
 def check_staff_flow(staff):
     go(staff,'operations.html')
+    status = staff.locator('#operations-status')
+    expect(status).to_have_text('Đã tải công việc.')
     staff.get_by_role('button', name='Trả hôm nay', exact=True).click()
+    expect(status).to_have_text('Đã tải công việc.')
     expect(staff.locator('#operations-bookings').get_by_role('link',name='Trả phòng')).to_be_visible()
     staff.get_by_role('button', name='Quá hạn nhận', exact=True).click()
+    expect(status).to_have_text('Đã tải công việc.')
     booking = staff.locator('#operations-bookings article').filter(has_text='Room 101')
     expect(booking).to_be_visible()
     booking.get_by_text('Ghi nhận khách không đến',exact=True).click()
@@ -296,6 +328,7 @@ def main():
         for name,page in [('guest',guest),('staff',staff)]:
             page.on('pageerror',lambda error, key=name:errors[key].append(str(error)))
 
+        check_mobile_choices(guest)
         query=night_search(guest)
         layouts=check_layouts(guest,staff,query)
         with baseline_server(args.baseline_jar) as baseline:
@@ -307,7 +340,7 @@ def main():
         check_staff_flow(staff)
         assert not errors, errors
         evidence={'chrome':browser.version,'layouts':layouts,'imageBytes':{'viewport':[390,844],'cache':'cold','before':before,'after':after},
-                  'tested':['hour/night search with filters and back navigation','room quote review and price change','accepted policy and unpaid cancellation',
+                  'tested':['mobile favorites and comparison','hour/night search with filters and back navigation','room quote review and price change','accepted policy and unpaid cancellation',
                             'quote expiry recovery','keyboard gallery with a missing image','no-show closure and lookup in history']}
         (OUT/'browser.json').write_text(json.dumps(evidence,ensure_ascii=False,indent=2)+'\n')
         print(json.dumps(evidence,ensure_ascii=False))

@@ -14,7 +14,8 @@ import zipfile
 from java_runtime import project_environment
 
 ROOT = Path(__file__).resolve().parents[1]
-EVIDENCE = ROOT / "backend/target/shared-demo-20261130"
+EVIDENCE = ROOT / "database/backups/shared-demo-20261130"
+OUTPUT = ROOT / "backend/target/shared-demo-20261130"
 CONTAINER = "homestay-sqlserver"
 CLASS = "com.homestay.db.SharedDemoMigrationChecks"
 
@@ -151,7 +152,7 @@ def main():
         '{"image":{{json .Config.Image}},"bindings":{{json .HostConfig.PortBindings}},"running":{{.State.Running}}}', CONTAINER]))
     validate_container(info)
     runtime = project_environment(os.environ)
-    work = EVIDENCE / ("rehearsal-" + name.rsplit("_", 1)[1]);work.mkdir(parents=True)
+    work = OUTPUT / ("rehearsal-" + name.rsplit("_", 1)[1]);work.mkdir(parents=True)
     build = work / "build"
     build_log = work / "build.log"
     with build_log.open("w") as log:

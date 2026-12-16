@@ -46,9 +46,12 @@ public class ReleaseSqlServerIT {
                 try(var migrations=Files.list(Path.of("../database/migrations"))) {
                     for(Path file:migrations.filter(p->p.toString().endsWith(".sql")).sorted().toList()) {String script=Files.readString(file);batches(stmt,script);batches(stmt,script);}
                 }
+                // The application also applies pricing changes implemented in Java.
+                com.homestay.db.HourlyPricingMigration.migrate(connection);
+                connection.setAutoCommit(true);
                 require("2".equals(scalar(stmt,"SELECT COUNT(*) FROM Users WHERE password_scheme='pbkdf2-v58'")),"Migration changed account schemes");
                 require("1".equals(scalar(stmt,"SELECT COUNT(*) FROM Payments WHERE ISJSON(invoice_snapshot)=1")),"Migration lost invoice snapshot");
-                pass("RELEASE-01 schema/seed and migrations 001-005 run repeatedly without losing accounts/invoices");
+                pass("RELEASE-01 schema/seed and SQL migrations run repeatedly without losing accounts/invoices");
                 var isolatedEnvironment=new org.springframework.core.env.StandardEnvironment();
                 isolatedEnvironment.getPropertySources().addFirst(new org.springframework.core.env.MapPropertySource("release-fixture",new LinkedHashMap<>(Map.of("DB_NAME",source))));
                 DBConnection.configure(isolatedEnvironment);

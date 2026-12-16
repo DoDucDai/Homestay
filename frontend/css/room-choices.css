@@ -8,7 +8,7 @@
 .favorite-row p,.comparison-table p {font-size:13px;margin:6px 0 0}
 .choice-controls {margin-top:16px;justify-content:space-between}
 .explore-room-copy .choice-controls {border-top:1px solid #e1e7df;padding-top:14px}
-.explore-room-copy .choice-buttons {width:100%}
+.explore-room-copy .choice-buttons {position:relative;z-index:1;width:100%}
 #detail-choices .choice-controls {justify-content:flex-start;gap:18px;margin:0 0 14px}
 .choice-button,.choice-chip {min-height:40px;padding:8px 12px;color:#34513b;background:white;border:1px solid #ccd9ca;border-radius:10px;font:inherit;font-size:13px;font-weight:600;cursor:pointer}
 .choice-button[aria-pressed=true],.choice-button:hover:not(:disabled),.choice-chip {color:#264630;background:#eaf2e7;border-color:#8bad8a}

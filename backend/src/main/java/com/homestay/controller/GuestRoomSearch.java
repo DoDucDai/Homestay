@@ -51,7 +51,12 @@ public final class GuestRoomSearch {
         private static Long money(Map<String,Object> body,String key){return !body.containsKey(key)||body.get(key).toString().isBlank()?null:Input.money(body,key,false);}
         Period period(StayPolicy.Policy policy){return hours!=null?new Period(hours.start(),hours.end()):new Period(nights.checkin().atTime(policy.checkin()),nights.checkout().atTime(policy.checkout()));}
     }
-    public Map<String,Object> search(Map<String,String> params){return execute(params,null);}
+    private final ConcurrentReads<Map<String,String>,Map<String,Object>> searches=new ConcurrentReads<>();
+    public Map<String,Object> search(Map<String,String> params){
+        var filters=new HashMap<>(params);
+        filters.remove("eventId"); // Per-visit metrics still run in the controller.
+        return searches.read(filters,()->execute(filters,null));
+    }
     public Map<String,Object> availability(int roomId,Map<String,String> params){Input.id(roomId);return execute(params,roomId);}
 
     static Map<String,String> watchFilters(Map<String,String> params, Clock observation) {

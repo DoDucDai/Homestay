@@ -33,7 +33,7 @@ final class CurrentPricingTestSchema {
             HourlyPricingMigration.migrate(connection);
             connection.setAutoCommit(true);
             try (var files=Files.list(Path.of("../database/migrations")); var statement=connection.createStatement()) {
-                for (Path file : files.filter(path -> path.getFileName().toString().matches("(?:00[7-9]|01[0-9]|02[0-9]|03[01])_.*\\.sql")).sorted().toList()) {
+                for (Path file : files.filter(path -> path.getFileName().toString().matches("(?:00[7-9]|01[0-9]|02[0-9]|03[0-7])_.*\\.sql")).sorted().toList()) {
                     for (String batch : Files.readString(file).split("(?im)^\\s*GO\\s*$")) {
                         if (!batch.isBlank()) execute(statement,batch);
                     }

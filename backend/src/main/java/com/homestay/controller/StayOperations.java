@@ -17,18 +17,47 @@ public final class StayOperations {
     private final PaymentLedger ledger;
     public StayOperations(Clock clock,PaymentLedger ledger){this.clock=clock;this.ledger=ledger;}
 
+    private static Map<String,Object> guestCount(Connection c,int booking) throws SQLException {
+        return one(c,"""
+            SELECT COALESCE(s.guests,TRY_CONVERT(int,JSON_VALUE(g.accepted_snapshot,'$.guests'))) AS guests
+            FROM dbo.Bookings b LEFT JOIN dbo.BookingGuestState s ON s.booking_id=b.booking_id
+            LEFT JOIN dbo.GuestBookingReservations g ON g.booking_id=b.booking_id WHERE b.booking_id=?
+            """,booking);
+    }
+
     @GetMapping("/move-options")
     public List<Map<String,Object>> moveOptions(@AuthenticationPrincipal AppUser actor,@PathVariable int booking){
         return transaction(c->{
             var stay=lock(c,booking,actor,true);
-            return rows(c,"""
+            var now=HourlyStay.now(clock);
+            var end=time(stay,"scheduled_end_at");
+            var policy=StayPolicy.decode((String)stay.get("pricing_policy_snapshot"));
+            if(!"CheckedIn".equals(stay.get("status")) || end==null || !now.isBefore(end) || policy==null)
+                return List.of();
+            var occupants=guestCount(c,booking);
+            String sql="""
                 SELECT r.room_id AS roomId,r.room_code AS roomCode,r.room_name AS roomName
                 FROM dbo.Rooms current_room JOIN dbo.Rooms r ON r.property_id=current_room.property_id
                 JOIN dbo.RoomHousekeeping h ON h.room_id=r.room_id AND h.status='Ready'
                 WHERE current_room.room_id=? AND r.room_id<>current_room.room_id AND r.status<>N'Bảo trì'
-                    AND NOT EXISTS(SELECT 1 FROM dbo.Bookings b WHERE b.room_id=r.room_id AND b.status='CheckedIn')
+                    AND r.guest_details_source='confirmed' AND r.guest_details_verified_at_utc IS NOT NULL
+                    AND TRY_CONVERT(int,JSON_VALUE(r.guest_details,'$.maxGuests'))>=?
+                    AND (h.ready_after_at IS NULL OR h.ready_after_at<=?)
+                    AND NOT %s
                 ORDER BY r.room_code,r.room_id
-                """,number(stay,"room_id"));
+                """.formatted(StayTiming.unavailable("r.room_id"));
+            try(var query=c.prepareStatement(sql)){
+                query.setInt(1,number(stay,"room_id"));
+                query.setInt(2,occupants.get("guests")==null?1:number(occupants,"guests"));
+                query.setTimestamp(3,Timestamp.valueOf(now));
+                StayTiming.bind(query,4,booking,now,end,policy.buffer(),clock);
+                var options=new ArrayList<Map<String,Object>>();
+                try(var result=query.executeQuery()){
+                    while(result.next())options.add(Map.of("roomId",result.getInt("roomId"),
+                        "roomCode",result.getString("roomCode"),"roomName",result.getString("roomName")));
+                }
+                return options;
+            }
         });
     }
 
@@ -66,7 +95,7 @@ public final class StayOperations {
                 var property=one(c,"SELECT property_id FROM dbo.Rooms WHERE room_id=?",oldRoom);
                 var room=one(c,"SELECT property_id,guest_details_source,guest_details_verified_at_utc,TRY_CONVERT(int,JSON_VALUE(guest_details,'$.maxGuests')) AS capacity FROM dbo.Rooms WHERE room_id=?",newRoom);
                 if(!Objects.equals(property.get("property_id"),room.get("property_id")))throw ApiErrors.invalid("Chỉ chuyển phòng trong cùng cơ sở.");
-                var currentGuests=one(c,"SELECT COALESCE(s.guests,TRY_CONVERT(int,JSON_VALUE(g.accepted_snapshot,'$.guests'))) AS guests FROM dbo.Bookings b LEFT JOIN dbo.BookingGuestState s ON s.booking_id=b.booking_id LEFT JOIN dbo.GuestBookingReservations g ON g.booking_id=b.booking_id WHERE b.booking_id=?",booking);
+                var currentGuests=guestCount(c,booking);
                 if(currentGuests.get("guests")!=null&&number(currentGuests,"guests")!=guests)throw ApiErrors.invalid("Không thay đổi số khách trong thao tác chuyển phòng; dùng đúng số khách đã chốt.");
                 if(!"confirmed".equals(room.get("guest_details_source"))||room.get("guest_details_verified_at_utc")==null||room.get("capacity")==null||number(room,"capacity")<guests)conflict("CAPACITY_UNVERIFIED","Phòng đích cần sức chứa đã xác nhận phù hợp số khách.");
             }
