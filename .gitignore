@@ -43,7 +43,15 @@ Thumbs.db
 logs/
 
 # Internal reports, local operation notes and contributor datasets stay on the machine.
-/docs/
+/docs/*
+!/docs/guides/
+/docs/guides/*
+!/docs/guides/DEPLOY.md
+!/docs/guides/EMAIL_SETUP.md
+!/docs/guides/DEMO.md
+/.agents/
+/.codex/
+/.aws/
 /tailieu/
 /UBUNTU.md
 /SOMEE_TLS_REQUEST.txt

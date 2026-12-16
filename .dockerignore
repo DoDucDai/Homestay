@@ -1,5 +1,9 @@
 # NOTE TRIỂN KHAI: Loại metadata Git, secret, build, dữ liệu vận hành và kiểm thử khỏi ngữ cảnh Docker; chỉ mở lại migration cần đóng gói.
 .git
+.agents
+.codex
+.aws
+*.code-workspace
 .env
 .env.*
 **/.env

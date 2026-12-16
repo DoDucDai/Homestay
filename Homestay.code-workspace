@@ -1,0 +1,49 @@
+{
+  "folders": [{ "name": "Homestay", "path": "." }],
+  "settings": {
+    "window.title": "Homestay · ${activeEditorShort}",
+    "explorer.compactFolders": true,
+    "explorer.fileNesting.enabled": true,
+    "explorer.fileNesting.expand": false,
+    "explorer.fileNesting.patterns": {
+      "README.md": "ubuntu.py, start-mochi.cmd",
+      "pom.xml": "mvnw, mvnw.cmd",
+      "explore.js": "guest-room-search.js, guest-quotes.js, guest-confirmation.js, guest-payment.js, guest-service-picker.js, reservation-calendar.js",
+      "bookings.js": "booking-calendar.js, booking-changes.js, arrival-code.js, stay-*.js",
+      "rooms.js": "room-*.js",
+      "account.js": "account-auth.js, auth.js, profile*.js",
+      "GuestConfirmationController.java": "GuestConfirmationService.java, RoomSchedule.java, StayTiming.java, StayPolicy.java",
+      "GuestQuoteController.java": "GuestQuoteService.java, NightlyPricing.java, HourlyPricing.java, HolidayPricing.java",
+      "GuestRoomSearchController.java": "GuestRoomSearch.java, GuestSearchMetrics.java",
+      "BookingController.java": "BookingWork.java, BookingNotices.java, BookingReminders.java, BookingNoShows.java, BookingTerms.java, BookingInvoiceSnapshot.java, BookingDocuments.java",
+      "PaymentLedgerController.java": "PaymentLedger.java, PaymentRefunds.java, VnpaySandbox.java",
+      "RoomController.java": "RoomImage.java, RoomOperations.java, RoomGuestDetails.java",
+      "schema.sql": "seed_data.sql"
+    },
+    "files.exclude": {
+      "**/.*": true,
+      "**/target": true,
+      "**/__pycache__": true,
+      "**/*.log": true,
+      "*.code-workspace": true,
+      "Dockerfile*": true,
+      "compose*.yaml": true,
+      "render.yaml": true,
+      "vercel.json": true,
+      "contributions": true,
+      "docker": true,
+      "tailieu": true,
+      "scripts": true,
+      "docs/*.md": true,
+      "docs/*.json": true,
+      "docs/local": true,
+      "docs/luu-tru": true,
+      "database/backups": true,
+      "database/reports": true,
+      "database/maintenance": true,
+      "ai-rag/data": true,
+      "frontend/css/images": true,
+      "frontend/css/fonts": true
+    }
+  }
+}

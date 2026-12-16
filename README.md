@@ -3,7 +3,13 @@
 Hệ thống quản lý chuỗi homestay và đặt phòng trực tuyến, gồm quản lý cơ sở, phòng,
 khách hàng, đặt phòng, vận hành lưu trú, dịch vụ, thanh toán và trợ lý Mochi.
 
-[Chạy từ mã nguồn](#3-chạy-từ-mã-nguồn) · [Kiểm thử](scripts/README.md#kiểm-thử) · [Sửa lỗi và thêm tính năng](#6-sửa-lỗi-và-thêm-tính-năng) · [Triển khai](DEPLOY.md)
+[Demo luồng đặt phòng](docs/guides/DEMO.md) · [Chạy từ mã nguồn](#3-chạy-từ-mã-nguồn) · [Kiểm thử](scripts/README.md#kiểm-thử) · [Sửa lỗi và thêm tính năng](#6-sửa-lỗi-và-thêm-tính-năng) · [Triển khai](docs/guides/DEPLOY.md)
+
+## Mở dự án khi bảo vệ
+
+Từ thư mục gốc, chạy `code Homestay.code-workspace` để mở chế độ trình bày.
+Nhấn **Ctrl+P**, nhập `DEMO.md` rồi **Ctrl+Shift+V** để xem hướng dẫn và mở từng file qua liên kết.
+Mở lại bằng `code .` để xem đầy đủ công cụ, cấu hình và kiểm thử.
 
 ## 1. Chuẩn bị môi trường phát triển
 
@@ -73,26 +79,26 @@ mã nguồn.
 Sau khi cài JDK 25, Maven, Python và Node.js, kiểm tra môi trường:
 
 ```bash
-python3 scripts/ubuntu.py doctor
+python3 ubuntu.py doctor
 ```
 
 **Chỉ với database phát triển mới vừa tạo**, lần đầu chạy bật migration:
 
 ```bash
-HOMESTAY_DATABASE_MIGRATE_ON_STARTUP=true python3 scripts/ubuntu.py start
+HOMESTAY_DATABASE_MIGRATE_ON_STARTUP=true python3 ubuntu.py start
 ```
 
 Những lần sau:
 
 ```bash
-python3 scripts/ubuntu.py start
+python3 ubuntu.py start
 ```
 
 Launcher build ứng dụng, chạy Java và Mochi. Dùng `Ctrl+C` để dừng cả hai.
 Có thể dùng `--no-build` khi chủ động muốn chạy lại JAR đã có.
 
 Mở http://localhost:8080 nếu dùng cổng mặc định. Khi chỉnh sửa mã nguồn, dùng
-`python3 scripts/ubuntu.py dev` để tự tải lại dịch vụ.
+`python3 ubuntu.py dev` để tự tải lại dịch vụ.
 
 ## 4. Build và kiểm thử
 
@@ -121,8 +127,8 @@ Xem [hướng dẫn kiểm thử](scripts/README.md#kiểm-thử) trước khi c
 | --- | --- |
 | [scripts/README.md](scripts/README.md) | Chạy dự án và kiểm thử |
 | [contributions/README.md](contributions/README.md) | Dữ liệu demo cục bộ |
-| [DEPLOY.md](DEPLOY.md) | Cấu hình Docker, Render và Vercel |
-| [EMAIL_SETUP.md](EMAIL_SETUP.md) | Cấu hình dịch vụ gửi email |
+| [DEPLOY.md](docs/guides/DEPLOY.md) | Cấu hình Docker, Render và Vercel |
+| [EMAIL_SETUP.md](docs/guides/EMAIL_SETUP.md) | Cấu hình dịch vụ gửi email |
 | [ai-rag/README.md](ai-rag/README.md) | Khởi chạy và cấu hình Mochi |
 
 Công nghệ chính: **Java 25 · Spring Boot · SQL Server · HTML/CSS/JavaScript · Python**.
