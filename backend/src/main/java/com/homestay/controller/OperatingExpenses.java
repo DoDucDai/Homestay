@@ -18,7 +18,7 @@ public class OperatingExpenses {
 
     @PostMapping
     public Map<String,Object> add(@AuthenticationPrincipal AppUser actor,@RequestBody Map<String,Object> body,
-                                  @RequestHeader("Idempotency-Key") String requestKey){
+                                  @RequestHeader(value="Idempotency-Key",required=false) String requestKey){
         return save(actor,null,body,key(requestKey));
     }
     @PutMapping("/{id}")

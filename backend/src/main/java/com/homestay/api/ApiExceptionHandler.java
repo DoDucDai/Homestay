@@ -28,6 +28,7 @@ public class ApiExceptionHandler implements ResponseBodyAdvice<Object> {
     }
     // NOTE API: JSON sai, thiếu tham số hoặc sai kiểu dữ liệu được quy về HTTP 400.
     @ExceptionHandler({HttpMessageNotReadableException.class,org.springframework.web.method.annotation.MethodArgumentTypeMismatchException.class,
+        org.springframework.web.bind.MissingRequestHeaderException.class,
         org.springframework.web.bind.MissingServletRequestParameterException.class,org.springframework.web.bind.MethodArgumentNotValidException.class})
     public ResponseEntity<Map<String,Object>> invalid(Exception error) {
         return ResponseEntity.badRequest().body(ApiErrors.bad("Yêu cầu không hợp lệ. Kiểm tra JSON, tham số và kiểu dữ liệu!"));

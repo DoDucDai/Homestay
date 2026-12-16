@@ -73,7 +73,8 @@ public class StayMessages {
     }
     @PostMapping(GUEST)
     public Object send(@AuthenticationPrincipal AppUser actor,@PathVariable int booking,@RequestBody Map<String,Object> body,
-                       @RequestHeader("Idempotency-Key") String token){
+                       @RequestHeader(value="Idempotency-Key",required=false) String token){
+        key(token);
         fields(body,"kind","body");
         return transaction(c->{
             var b=lock(c,booking,actor,false);
@@ -85,7 +86,8 @@ public class StayMessages {
     }
     @PostMapping(DESK)
     public Object report(@AuthenticationPrincipal AppUser actor,@RequestBody Map<String,Object> body,
-                         @RequestHeader("Idempotency-Key") String token){
+                         @RequestHeader(value="Idempotency-Key",required=false) String token){
+        key(token);
         fields(body,"roomId","body");
         return transaction(c->{
             int room=Input.integer(body,"roomId",1,Integer.MAX_VALUE);
@@ -96,7 +98,7 @@ public class StayMessages {
     }
     private static Object add(Connection c,AppUser actor,Integer booking,int room,String kind,Map<String,Object> body,String token)throws SQLException{
         String text=Input.text(body,"body",500,true,null);
-        var prior=one(c,"SELECT message_id AS id,body,kind,booking_id,room_id FROM dbo.StayMessages WITH(UPDLOCK,HOLDLOCK) WHERE creator=? AND request_key=?",actor.userId(),key(token));
+        var prior=one(c,"SELECT message_id AS id,body,kind,booking_id,room_id FROM dbo.StayMessages WITH(UPDLOCK,HOLDLOCK) WHERE creator=? AND request_key=?",actor.userId(),token);
         if(prior!=null){
             if(!Objects.equals(booking,prior.get("booking_id"))||room!=number(prior,"room_id")||!text.equals(prior.get("body"))||!kind.equals(prior.get("kind")))
                 conflict("KEY_REUSED","Nội dung gửi lại không khớp.");

@@ -47,7 +47,8 @@ public class InventoryController {
     }
     @PostMapping
     public Object record(@AuthenticationPrincipal AppUser actor,@RequestBody Map<String,Object> body,
-                         @RequestHeader("Idempotency-Key") String token){
+                         @RequestHeader(value="Idempotency-Key",required=false) String token){
+        key(token);
         admin(actor);
         fields(body,"operation","item","qty","site","destination","reason","roomId","label","condition","revision","expected");
         String op=Input.text(body,"operation",16,true,null);
@@ -56,7 +57,7 @@ public class InventoryController {
         String reason=Input.text(body,"reason",300,true,null);
         return transaction(c->{
             String fingerprint=hash(GuestQuoteService.encode(body));
-            var prior=one(c,"SELECT movement_id AS id,request_hash FROM dbo.InventoryJournal WITH(UPDLOCK,HOLDLOCK) WHERE actor=? AND request_key=?",actor.userId(),key(token));
+            var prior=one(c,"SELECT movement_id AS id,request_hash FROM dbo.InventoryJournal WITH(UPDLOCK,HOLDLOCK) WHERE actor=? AND request_key=?",actor.userId(),token);
             if(prior!=null){
                 // Legacy entries cannot prove that every field, including an asset label, matches.
                 if(!fingerprint.equals(prior.get("request_hash")))

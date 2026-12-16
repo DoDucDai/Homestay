@@ -91,12 +91,13 @@ public class PriceSuggestions {
     }
     @PostMapping
     public Object decide(@AuthenticationPrincipal AppUser actor,@RequestParam int roomId,@RequestParam LocalDate date,
-                         @RequestHeader("Idempotency-Key") String token,@RequestBody Map<String,Object> body){
+                         @RequestHeader(value="Idempotency-Key",required=false) String token,@RequestBody Map<String,Object> body){
+        key(token);
         admin(actor);fields(body,"action","version");
         String action=Input.oneOf(Input.text(body,"action",10,true,null),Set.of("Apply","Skip","Undo"),"Thao tác");
         return transaction(c->{
             RoomSchedule.lockRoom(c,Input.id(roomId));
-            var prior=one(c,"SELECT room_id,stay_date,action_name FROM dbo.PriceDecisions WITH(UPDLOCK,HOLDLOCK) WHERE actor=? AND request_key=?",actor.userId(),key(token));
+            var prior=one(c,"SELECT room_id,stay_date,action_name FROM dbo.PriceDecisions WITH(UPDLOCK,HOLDLOCK) WHERE actor=? AND request_key=?",actor.userId(),token);
             if(prior!=null){
                 if(number(prior,"room_id")!=roomId||!java.sql.Date.valueOf(date).equals(prior.get("stay_date"))||!action.equals(prior.get("action_name")))
                     conflict("KEY_REUSED","Lần gửi trước áp dụng cho phòng, ngày hoặc thao tác khác.");

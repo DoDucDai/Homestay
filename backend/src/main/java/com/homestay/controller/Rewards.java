@@ -94,11 +94,12 @@ public class Rewards {
     }
     @PostMapping("/guest/plus/exchange")
     public Object exchange(@AuthenticationPrincipal AppUser actor,@RequestBody Map<String,Object> body,
-                           @RequestHeader("Idempotency-Key") String token){
+                           @RequestHeader(value="Idempotency-Key",required=false) String token){
+        key(token);
         fields(body,"revision","balance");
         return transaction(c->{
             var rules=sync(c,actor);
-            var prior=one(c,"SELECT v.code FROM dbo.RewardLedger l JOIN dbo.Vouchers v ON v.voucher_id=l.voucher_id WHERE l.user_id=? AND l.request_key=?",actor.userId(),key(token));
+            var prior=one(c,"SELECT v.code FROM dbo.RewardLedger l JOIN dbo.Vouchers v ON v.voucher_id=l.voucher_id WHERE l.user_id=? AND l.request_key=?",actor.userId(),token);
             if(prior!=null)return prior;
             int cost=number(rules,"cost");
             if(!Boolean.TRUE.equals(rules.get("enabled"))||number(rules,"revision")!=Input.integer(body,"revision",1,Integer.MAX_VALUE)

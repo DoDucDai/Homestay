@@ -16,7 +16,7 @@ public final class BookingChangesController {
     @PostMapping("/bookings/{booking}/change-requests/{id}/proposal") public Map<String,Object> propose(@AuthenticationPrincipal AppUser actor,@PathVariable int booking,@PathVariable int id,@RequestBody Map<String,Object> body){return changes.proposeCancel(actor,booking,id,body);}
     @PostMapping("/bookings/{booking}/desk-cancellation")
     public Map<String,Object> cancelAtDesk(@AuthenticationPrincipal AppUser actor,@PathVariable int booking,
-            @RequestHeader("Idempotency-Key") String key,@RequestBody Map<String,Object> body) {
+            @RequestHeader(value="Idempotency-Key",required=false) String key,@RequestBody Map<String,Object> body) {
         return changes.cancelAtDesk(actor,booking,key,body);
     }
     @PostMapping("/guest/bookings/{booking}/refunds") public Map<String,Object> guestRefund(@AuthenticationPrincipal AppUser actor,@PathVariable int booking,@RequestBody Map<String,Object> body,@RequestHeader(value="Idempotency-Key",required=false) String key){return refunds.request(actor,booking,body,key,false);}
