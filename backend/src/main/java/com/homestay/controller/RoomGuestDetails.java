@@ -55,6 +55,22 @@ public final class RoomGuestDetails {
     private static Integer optionalInteger(Map<String,Object> fields,String key,int max) {
         return fields.get(key)==null?null:Input.integer(fields,key,1,max);
     }
+    // Booking limits for the bundled demo catalog only. Never certify an illustration
+    // or replace an administrator's explicitly saved draft or verified capacity.
+    static Integer demoLimit(String code,String type,String source,Object image) {
+        if(!"image".equals(source) || type==null)return null;
+        var match=CODE.matcher(code==null?"":code.trim());
+        if(!match.matches())return null;
+        var photo=PHOTOS.get(match.group(1));
+        if(photo==null || !photo.get("url").equals(image))return null;
+        return switch(type) {
+            case "Single" -> 1;
+            case "Double","VIP" -> 2;
+            case "Family" -> 4;
+            default -> null;
+        };
+    }
+
     static Map<String,Object> readFacts(ResultSet rows) throws SQLException {
         String raw=rows.getString("guest_details"),source=rows.getString("guest_details_source");
         Map<String,Object> stored;
@@ -67,6 +83,8 @@ public final class RoomGuestDetails {
         Map<String,Object> facts=new LinkedHashMap<>();
         facts.put("source",source==null?"unknown":source);facts.put("verified",verified);
         facts.put("maxGuests",verified?maximum:null);facts.put("suggestedGuests",verified?null:suggested);
+        Integer demo=demoLimit(rows.getString("room_code"),rows.getString("room_type"),source,stored.get("sourceImage"));
+        if(demo!=null)facts.put("demoMaxGuests",demo);
         facts.put("bedCount",optionalInteger(stored,"bedCount",20));facts.put("bedType",stored.get("bedType"));
         facts.put("amenities",amenities(stored.get("amenities")));facts.put("evidenceNote",stored.get("evidenceNote"));
         facts.put("revision",rows.getInt("guest_details_revision"));
@@ -75,7 +93,7 @@ public final class RoomGuestDetails {
     }
     public Map<String,Object> get(AppUser actor,int roomId) {
         admin(actor);Input.id(roomId);
-        try(var connection=DBConnection.getConnection();var statement=connection.prepareStatement("SELECT room_id,room_code,guest_details,guest_details_source,guest_details_revision,guest_details_verified_at_utc FROM dbo.Rooms WHERE room_id=?")) {
+        try(var connection=DBConnection.getConnection();var statement=connection.prepareStatement("SELECT room_id,room_code,room_type,guest_details,guest_details_source,guest_details_revision,guest_details_verified_at_utc FROM dbo.Rooms WHERE room_id=?")) {
             statement.setInt(1,roomId);try(var rows=statement.executeQuery()) {
                 if(!rows.next())throw ApiErrors.notFound("Không tìm thấy phòng!");
                 Map<String,Object> result=new LinkedHashMap<>(readFacts(rows));result.put("roomId",roomId);result.put("roomCode",rows.getString("room_code"));return result;

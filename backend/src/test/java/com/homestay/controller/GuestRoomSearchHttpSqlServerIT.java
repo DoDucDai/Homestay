@@ -189,7 +189,12 @@ public final class GuestRoomSearchHttpSqlServerIT {
             require("image".equals(posterFacts.get("source"))&&((Number)posterFacts.get("suggestedGuests")).intValue()==4&&posterFacts.get("maxGuests")==null&&posterFacts.get("bedCount")==null,"Poster group size fabricated bed count or verified occupancy");
             require(!((List<?>)poster.get("photos")).isEmpty(),"Approved gallery metadata missing");
             require(((List<?>)data(anonymous.get("/api/public/rooms/5")).get("photos")).isEmpty(),"Unknown room borrowed a photo");
+            String demoSearch=hour("13:00","14:00","&guests=4&includeSuggestions=false").replace("propertyId=42","propertyId=1");
+            var demoRooms=rooms(anonymous.get(demoSearch));
+            require(ids(demoRooms).equals(List.of(9))&&"demo".equals(child(demoRooms.get(0),"availability").get("capacityBasis")),"Demo capacity missing");
+            require(rooms(anonymous.get(demoSearch.replace("guests=4","guests=5"))).isEmpty(),"Demo limit exceeded");
             facts(admin,9,3,"wifi");
+            require(rooms(anonymous.get(demoSearch)).isEmpty(),"Admin capacity ignored");
             try(var connection=DBConnection.getConnection()){RoomGuestDetailsMigration.migrate(connection);RoomGuestDetailsMigration.migrate(connection);}
             require(((Number)child(data(anonymous.get("/api/public/rooms/9")),"facts").get("maxGuests")).intValue()==3,"Re-import overwrote admin verification");
             require("1".equals(value("SELECT guest_details_updated_by FROM dbo.Rooms WHERE room_id=9")),"Metadata author not bound to session");

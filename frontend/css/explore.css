@@ -97,3 +97,20 @@
     .explore-hour-rates { grid-template-columns:repeat(2,minmax(0,1fr)); }
     .explore-page .ai-mascot { width:48px; height:52px; }
 }
+
+/* Keep space for the first row while the catalog is being fetched. */
+#explore-loading { color:#52694f; font-size:14px; margin-block:22px; }
+#explore-loading-text { margin-bottom:16px; }
+#explore-loading .explore-grid span {
+    display:block; aspect-ratio:1.18; border-radius:14px; border:1px solid #e3e6dd;
+    background:linear-gradient(#e3e8df 0 0) top/100% 67% no-repeat,
+               linear-gradient(#dee5db 0 0) 15% 78%/66% 5% no-repeat,
+               linear-gradient(#e9ede6 0 0) 10% 89%/46% 4% no-repeat, #fff;
+}
+#room-search-form[inert] { opacity:.62; }
+@media (prefers-reduced-motion:no-preference) {
+    #explore-loading .explore-grid span { animation:catalog-wait 1.4s ease-in-out infinite alternate; }
+    @keyframes catalog-wait { to { opacity:.48; } }
+}
+@media (max-width:1000px) { #explore-loading span:nth-child(3) { display:none; } }
+@media (max-width:767px) { #explore-loading span:nth-child(2) { display:none; } }

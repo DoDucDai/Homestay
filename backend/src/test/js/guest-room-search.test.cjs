@@ -85,7 +85,7 @@ const room={roomId:1,roomCode:'Room 104',roomName:payload,roomType:'Double',pric
     const previous={...room,propertyId:42};
     await returning.context.initRoomSearch(previous);
     assert.equal(returning.writes.length,0);
-    assert.equal(returning.el('room-search-suggestions').checked,false);
+    assert.equal(vm.runInContext('roomSearchState.suggestions',returning.context),false);
     returning.el('room-search-guests').value='';
     assert.throws(()=>returning.context.roomSearchParams(),/Nhập số khách/);
     returning.el('room-search-guests').value='3';

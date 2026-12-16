@@ -14,7 +14,7 @@ if (siteHeader) {
             <a href="assistant.html">Trợ lý AI</a>
             <a href="support.html">Trợ giúp</a>
         </nav>
-        <div id="public-account" aria-busy="true"></div>`;
+        <div id="public-account" aria-busy="true"><a class="stay-button stay-button-gold" href="login.html">Đăng nhập</a></div>`;
 
     const page = window.location.pathname.split('/').at(-1);
     const currentLink = siteHeader.querySelector(`nav a[href="${CSS.escape(page)}"]`);

@@ -5,7 +5,7 @@ function setup(){
     vm.runInContext(fs.readFileSync(path.join(root,'guest-room-search.js'),'utf8'),e.context);
     vm.runInContext(fs.readFileSync(path.join(root,'guest-quotes.js'),'utf8'),e.context);
     vm.runInContext("roomSearchState.detail={roomId:1}",e.context);
-    e.el('room-search-mode').value='Night';e.el('room-search-checkin-date').value='2031-01-15';e.el('room-search-checkout-date').value='2031-01-16';e.el('room-search-guests').value='2';e.el('room-search-suggestions').checked=true;
+    e.el('room-search-mode').value='Night';e.el('room-search-checkin-date').value='2031-01-15';e.el('room-search-checkout-date').value='2031-01-16';e.el('room-search-guests').value='2';
     e.context.checkLogin=async()=>({role:'customer'});return e;
 }
 const quote={quoteId:'a1234567-abcd-1234-abcd-123456789012',version:1,state:'Open',expiresAt:'2031-01-15T10:10:00Z',grandTotal:350000,roomTotal:250000,serviceTotal:100000,additionalFees:0,
@@ -53,11 +53,13 @@ const quote={quoteId:'a1234567-abcd-1234-abcd-123456789012',version:1,state:'Ope
     booking.context.URL=URL;
     booking.context.checkLogin=async()=>null;
     vm.runInContext(fs.readFileSync(path.join(root,'guest-service-picker.js'),'utf8'),booking.context);
-    booking.context.picker={requests:()=>[service],restore:lines=>{
-        assert.equal(lines[0].serviceId,service.serviceId);
-        assert.equal(lines[0].serviceAt,service.serviceAt);
-    },estimatedTotal:()=>100000};
-    vm.runInContext('exploreServicePicker=picker',booking.context);
+    booking.context.apiGetPublicServices=async()=>[{
+        serviceId:7,serviceName:'Trà',unit:'use',unitLabel:'lần',maxQuantity:5,
+        weekdays:[1,2,3,4,5,6,7],opensAt:'08:00',closesAt:'22:00',unitPrice:50000
+    }];
+    await booking.context.initExploreServicePicker();
+    const picker=vm.runInContext('exploreServicePicker',booking.context);
+    picker.restore([{...service,kind:'service'}]);
     await booking.context.createGuestQuote();
     assert.equal(booking.writes.length,0);
     const next=new URL(redirect,origin+'/pages/').searchParams.get('next');
@@ -70,7 +72,20 @@ const quote={quoteId:'a1234567-abcd-1234-abcd-123456789012',version:1,state:'Ope
     for(const [key,value] of Object.entries({room:'1',checkinDate:'2031-01-15',checkoutDate:'2031-01-16',guests:'2',search:'1',from:'alternative'})){
         assert.equal(destination.searchParams.get(key),value);
     }
-    assert.equal(booking.context.restoreReservationServices(destination.searchParams),true);
+    const catalog=booking.context.apiGetPublicServices;
+    booking.context.apiGetPublicServices=async()=>{throw Error('Offline');};
+    await picker.load();
+    assert.equal(booking.context.restoreReservationServices(destination.searchParams),false);
+    assert.throws(()=>picker.requests(),/kiểm tra lại dịch vụ/);
+    assert.ok(booking.context.sessionStorage.getItem('homestay-reservation-services'));
+    booking.context.apiGetPublicServices=async()=>[];
+    await picker.load();
+    assert.equal(booking.el('guest-service-restore').hidden,false);
+    assert.throws(()=>picker.requests(),/kiểm tra lại dịch vụ/);
+    booking.context.apiGetPublicServices=catalog;
+    await picker.load();
+    assert.equal(booking.el('guest-service-restore').hidden,true);
+    assert.deepEqual(JSON.parse(JSON.stringify(picker.requests())),[service]);
     assert.equal(booking.context.restoreReservationServices(destination.searchParams),false);
     browser.location={...browser.location,pathname:destination.pathname,search:destination.search};
     booking.context.checkLogin=async()=>({role:'customer'});
@@ -78,6 +93,7 @@ const quote={quoteId:'a1234567-abcd-1234-abcd-123456789012',version:1,state:'Ope
         assert.equal(endpoint,'/guest/quotes?from=alternative');
         assert.equal(body.from,undefined);
         assert.equal(body.checkinDate,'2031-01-15');
+        assert.deepEqual(JSON.parse(JSON.stringify(body.services)),[service]);
         return {...quote,selection:{billingUnit:'Night',scheduledStartAt:'2031-01-15T14:00+07:00',scheduledEndAt:'2031-01-16T11:00+07:00'}};
     };
     await booking.context.createGuestQuote();

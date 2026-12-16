@@ -13,7 +13,9 @@ class GuestServicePicker {
     constructor(target,selection,changed,{single=false}={}){this.target=target;this.selection=selection;this.changed=changed;this.single=single;this.items=[];this.rows=new Map();this.version=0;}
     async load(){
         const version=++this.version;this.items=[];this.rows.clear();this.none=null;this.target.replaceChildren(textNode('p','Đang tải dịch vụ…'));
-        try{const choice=this.selection(),items=expectList(await apiGetPublicServices(choice.roomId));if(version!==this.version)return;this.items=items;this.render();}
+        try{const choice=this.selection(),items=expectList(await apiGetPublicServices(choice.roomId));if(version!==this.version)return;this.items=items;this.render();
+            if(this.pendingSelection)this.restoreSelection(this.pendingSelection);
+        }
         catch(error){if(version!==this.version)return;this.target.replaceChildren(textNode('p',error.message||'Chưa tải được dịch vụ.'));this.rows.clear();const retry=actionButton('Tải lại dịch vụ','btn btn-secondary',()=>this.load());this.target.append(retry);}
     }
     render(preserve=false){
@@ -131,7 +133,28 @@ class GuestServicePicker {
         if (report && issues.length) focusInvalidField(issues[0].input);
         return issues;
     }
+    restoreSelection(services){
+        const notice=document.getElementById('guest-service-restore');
+        const missing=services.some(item=>!this.rows.has(item.serviceId));
+        this.restore(services.map(item=>({...item,kind:'service'})));
+        this.pendingSelection=missing?services:null;
+        notice.hidden=!missing;
+        if(missing){
+            const message=this.none?'Một số dịch vụ đã chọn không còn trong danh mục. Hãy kiểm tra lại lựa chọn.':
+                'Chưa khôi phục được dịch vụ đã chọn. Hãy tải lại dịch vụ hoặc tiếp tục chỉ với tiền phòng.';
+            const proceed=actionButton(this.none?'Dùng lựa chọn hiện tại':'Tiếp tục không kèm dịch vụ','btn btn-secondary',()=>{
+                this.pendingSelection=null;
+                notice.hidden=true;
+                sessionStorage.removeItem('homestay-reservation-services');
+                this.changed();
+            });
+            notice.replaceChildren(textNode('p',message,'form-error'),proceed);
+        }else sessionStorage.removeItem('homestay-reservation-services');
+        updateGuestServiceEstimate();
+        return !missing;
+    }
     requests(report=false,checkSchedule=true){
+        if(this.pendingSelection)throw Error('Vui lòng kiểm tra lại dịch vụ đã chọn trước khi xem giá.');
         if(!this.single&&(!this.none||this.none.checked))return [];
         const [first]=this.validate({report,render:report,checkSchedule});
         if (first) throw Object.assign(Error(first.message),{fieldReported:report});
@@ -151,7 +174,7 @@ class GuestServicePicker {
         this.none.checked=![...this.rows.values()].some(row=>row.check.checked);
     }
 }
-async function apiGetPublicServices(roomId){return responseJson(await fetch('/api/public/services?roomId='+encodeURIComponent(roomId),{cache:'no-store'}));}
+async function apiGetPublicServices(roomId){return readPageJson('/api/public/services?roomId='+encodeURIComponent(roomId));}
 let exploreServicePicker;
 async function initExploreServicePicker(){
     const target=document.getElementById('guest-service-picker');if(!target||!roomSearchState.detail)return;
@@ -179,10 +202,8 @@ function restoreReservationServices(params){
     try{
         const key='homestay-reservation-services',draft=JSON.parse(sessionStorage.getItem(key));
         if(draft?.query!==params.toString())return false;
-        sessionStorage.removeItem(key);
         const voucher=document.getElementById('guest-quote-voucher');
         if(voucher)voucher.value=draft.voucherCode||'';
-        exploreServicePicker.restore(draft.services.map(item=>({...item,kind:'service'})));
-        return true;
+        return exploreServicePicker.restoreSelection(draft.services);
     }catch{return false;}
 }

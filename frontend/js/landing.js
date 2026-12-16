@@ -7,9 +7,13 @@ function renderLandingAccount(user) {
 }
 async function loadLandingRooms(){
     if(landingLoading)return;landingLoading=true;
+    const status=document.getElementById('landing-sync');
+    const retry=document.getElementById('landing-retry');
+    retry.hidden=true;
+    status.textContent='Đang tải thông tin phòng…';
+    const slow=setTimeout(()=>{status.textContent='Kết nối đang chậm. Bạn vẫn có thể mở trang đặt phòng.';},4000);
     try{
-        const response = await fetch('/api/public/rooms/summary', {cache:'no-store'});
-        const {roomCount, propertyCount, roomTypes} = await responseJson(response);
+        const {roomCount, propertyCount, roomTypes} = await readPageJson('/api/public/rooms/summary');
         if (!Number.isInteger(roomCount) || !Number.isInteger(propertyCount) || !Array.isArray(roomTypes)) {
             throw Error('Dữ liệu thống kê phòng chưa hợp lệ.');
         }
@@ -24,10 +28,11 @@ async function loadLandingRooms(){
         landingReady = true;
     }catch(err){
         document.getElementById('landing-sync').textContent=landingReady?'Chưa đồng bộ · Đang hiển thị lần tải trước':'Chưa kết nối được dữ liệu phòng';
-        showRequestError(err,'Không tải được danh mục phòng.');
-    }finally{landingLoading=false;}
+        retry.hidden=false;
+    }finally{clearTimeout(slow);landingLoading=false;}
 }
 document.addEventListener('DOMContentLoaded',async()=>{
+    document.getElementById('landing-retry').addEventListener('click',loadLandingRooms);
     loadLandingRooms();
     const user=await checkLogin();
     renderLandingAccount(user);

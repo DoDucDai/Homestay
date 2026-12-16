@@ -130,6 +130,7 @@ function renderExploreDetail(room, {refreshPhoto=true}={}) {
 }
 function exploreCapacityLabel(room) {
     const facts=room.facts||{};
+    if(!facts.verified&&facts.demoMaxGuests)return 'Tối đa '+facts.demoMaxGuests+' khách · Dữ liệu mẫu';
     return facts.verified&&facts.maxGuests?'Tối đa '+facts.maxGuests+' khách · Cơ sở xác nhận':facts.suggestedGuests?'Gợi ý '+facts.suggestedGuests+' khách · '+(facts.source==='image'?'Theo ảnh minh họa':'Chưa xác nhận'):'Sức chứa đang được xác nhận';
 }
 function renderExploreFacts(room) {
@@ -148,14 +149,21 @@ function renderExploreFacts(room) {
 // NOTE FRONTEND: Tải danh sách hoặc một phòng theo query room, kiểm tra ID và phân biệt trạng thái lỗi/chi tiết/danh sách.
 async function loadExplore() {
     const id=new URLSearchParams(window.location.search).get('room');
+    const loader=document.getElementById('explore-loading');
+    const message=document.getElementById('explore-loading-text');
+    if(!id)document.getElementById('explore-count').before(loader);
+    loader.hidden=false;
+    message.textContent=id?'Đang tải thông tin phòng…':'Đang tải danh mục phòng…';
+    const slow=setTimeout(()=>{message.textContent='Kết nối đang chậm. Vui lòng chờ thêm một chút…';},4000);
     document.getElementById('explore-error').hidden=true;
     document.getElementById('explore-list-view').hidden=!!id;
     document.getElementById('explore-detail-view').hidden=true;
     try {
         if(id && (!/^[1-9][0-9]*$/.test(id)||!Number.isSafeInteger(Number(id)))) throw new Error('Mã phòng không hợp lệ.');
         const filters = typeof loadRoomSearchFilters === 'function' ? loadRoomSearchFilters() : undefined;
-        const response=await fetch('/api/public/rooms'+(id?'/'+encodeURIComponent(id):'?view=cards'),{cache:'no-store'});
-        const data=await responseJson(response);
+        const data=await readPageJson('/api/public/rooms'+(id?'/'+encodeURIComponent(id):'?view=cards'));
+        clearTimeout(slow);
+        loader.hidden=true;
         if(id) {
             document.getElementById('room-search-edit').append(document.getElementById('room-search-panel'));
             document.getElementById('room-search-filters').hidden=true;
@@ -175,7 +183,10 @@ async function loadExplore() {
         }
         if(typeof initRoomSearch==='function')await initRoomSearch(id?data:null, filters);
     } catch(error) {
+        clearTimeout(slow);
+        loader.hidden=true;
         document.getElementById('explore-list-view').hidden=true;
+        document.getElementById('explore-detail-view').hidden=true;
         const previous=new URLSearchParams(window.location.search);
         if(previous.get('from')==='rebook'){
             const back=document.getElementById('explore-error-back');
@@ -207,10 +218,9 @@ document.addEventListener('DOMContentLoaded',async()=>{
     document.getElementById('explore-more').addEventListener('click',()=>renderExploreRooms(true));
     document.getElementById('explore-retry').addEventListener('click',loadExplore);
     RoomChoices.bind();
-    const loading=loadExplore();
-    const user=await checkLogin();
-    await loading;
-    void RoomChoices.init(user);
-    renderPublicAccount(document.getElementById('public-account'),user);
     window.addEventListener('pageshow',event=>{if(event.persisted)window.location.reload();});
+    void loadExplore();
+    const user=await checkLogin();
+    renderPublicAccount(document.getElementById('public-account'),user);
+    void RoomChoices.init(user);
 });

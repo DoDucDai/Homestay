@@ -14,11 +14,11 @@ class Element{
  setAttribute(key,value){this.attributes[key]=value;}
 }
 async function landingNavigation(role){
- const nodes=Object.fromEntries(['public-account','landing-greeting','landing-sync','landing-room-type','landing-year','landing-date','landing-time','landing-search','landing-search-error'].map(id=>[id,new Element()]));
+ const nodes=Object.fromEntries(['public-account','landing-greeting','landing-sync','landing-retry','landing-room-type','landing-year','landing-date','landing-time','landing-search','landing-search-error'].map(id=>[id,new Element()]));
  const links=['reserve.html','assistant.html','policies.html#bao-mat','explore.html','support.html','bookings.html','account.html','statistics.html'].map(route=>({href:'http://homestay.test/pages/'+route}));
  let ready;
  const location={origin:'http://homestay.test',pathname:'/pages/landing.html',search:'',hash:'',href:'http://homestay.test/pages/landing.html'};
- const ctx={document:{getElementById:id=>nodes[id],querySelectorAll:()=>links,addEventListener:(event,cb)=>{if(event==='DOMContentLoaded')ready=cb;}},
+ const ctx={setTimeout,clearTimeout,readPageJson:async()=>({roomCount:3,propertyCount:1,roomTypes:['VIP']}),document:{getElementById:id=>nodes[id],querySelectorAll:()=>links,addEventListener:(event,cb)=>{if(event==='DOMContentLoaded')ready=cb;}},
   window:{location,addEventListener(){}},fetch:async()=>({ok:true,json:async()=>[]}),responseJson:async r=>r.json(),expectList:x=>x,showRequestError(){},checkLogin:async()=>role?{role,username:role}:null,renderPublicAccount(){},selectOption:(value,text)=>({value,text}),
   vietnamNow:()=> '2026-11-02T10:00:00',Date,URL,URLSearchParams,Set,setInterval(){},clearInterval(){}};
  vm.runInNewContext(script('landing.js'),ctx);await ready();

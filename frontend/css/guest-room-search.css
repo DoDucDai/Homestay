@@ -4,10 +4,10 @@
 .room-search-heading>span{font-size:11px;color:#60745c;white-space:nowrap}
 .room-search-form{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px;align-items:end}
 .room-search-form .form-group{min-width:0;margin:0}.room-search-form input,.room-search-form select,.explore-filters input{min-width:0;max-width:100%;box-sizing:border-box}
-.room-search-form label,.room-search-suggestion{font-size:12px;color:#364a35}.room-search-actions{grid-column:1/-1;display:flex;gap:12px;flex-wrap:wrap}
+.room-search-form label{font-size:12px;color:#364a35}.room-search-actions{grid-column:1/-1;display:flex;gap:12px;flex-wrap:wrap}
 .room-search-actions .stay-button{display:flex;gap:24px;justify-content:space-between;border:0;border-radius:10px;cursor:pointer}
 .room-search-hour-options{grid-column:1/-1;display:flex;gap:12px;align-items:center;flex-wrap:wrap}.room-search-hour-options input[type=number]{width:110px}
-.room-search-suggestion{display:flex;gap:9px;align-items:flex-start;margin:20px 0 8px;line-height:1.6}.room-search-suggestion input,.room-search-hour-options input[type=checkbox]{width:auto;margin-top:3px}
+.room-search-hour-options input[type=checkbox]{width:auto;margin-top:3px}
 .room-search-note{font-size:12px;line-height:1.8;color:#64715f;margin:10px 0}.room-search-status{font-size:13px;line-height:1.7;color:#344e31;margin:14px 0 0;overflow-wrap:anywhere}
 .explore-capacity{font-size:12px;color:#7a633f;line-height:1.7}.explore-available{font-size:11px;color:#3b613b;background:#edf3e8;border-radius:7px;padding:8px 10px;line-height:1.6}
 .explore-estimate{font-size:14px;font-weight:600;line-height:1.7;color:#284a2c;border-top:1px dashed #dce4d5;padding-top:12px;margin-top:12px}

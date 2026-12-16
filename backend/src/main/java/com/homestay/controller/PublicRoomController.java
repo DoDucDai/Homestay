@@ -104,7 +104,7 @@ public class PublicRoomController {
     private static Map<String,Object> cardFields(ResultSet rs) throws SQLException {
         var row = listingFields(rs);
         var facts = RoomGuestDetails.readFacts(rs);
-        facts.keySet().retainAll(Set.of("verified", "maxGuests", "suggestedGuests", "source"));
+        facts.keySet().retainAll(Set.of("verified", "maxGuests", "demoMaxGuests", "suggestedGuests", "source"));
         row.put("facts", facts);
         return row;
     }

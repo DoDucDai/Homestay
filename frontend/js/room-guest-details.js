@@ -13,10 +13,10 @@ async function openGuestDetails(room){
     try{
         const [facts,options]=await Promise.all([apiGet('/rooms/'+room.roomId+'/guest-details'),apiGet('/public/rooms/options')]);
         if(version!==guestDetailsVersion)return;
-        guestDetailsRevision=facts.revision;guestEl('guests').value=String(facts.maxGuests??facts.suggestedGuests??'');
+        guestDetailsRevision=facts.revision;guestEl('guests').value=String(facts.maxGuests??facts.demoMaxGuests??facts.suggestedGuests??'');
         guestEl('beds').value=String(facts.bedCount??'');guestEl('bed-type').value=facts.bedType||'';
         guestEl('verified').checked=facts.verified===true;guestEl('note').value=facts.evidenceNote||'';
-        guestEl('source').textContent=facts.source==='image'?'Đã điền từ ảnh minh họa AI. Số khách là gợi ý, chưa phải sức chứa tối đa đã xác nhận.':facts.verified?'Thông tin đã được cơ sở xác nhận.':'Thông tin dự kiến / chưa xác nhận.';
+        guestEl('source').textContent=facts.demoMaxGuests?'Sức chứa theo loại phòng mẫu. Kiểm tra số khách, giường và tiện nghi trước khi xác nhận.':facts.source==='image'?'Đã điền từ ảnh minh họa AI. Số khách là gợi ý, chưa phải sức chứa tối đa đã xác nhận.':facts.verified?'Thông tin đã được cơ sở xác nhận.':'Thông tin dự kiến / chưa xác nhận.';
         const select=guestEl('amenities');select.replaceChildren();
         for(const [code,label] of Object.entries(options.amenities)){const option=selectOption(code,label);option.selected=(facts.amenities||[]).includes(code);select.append(option);}
         guestDetailsReady=true;guestEl('status').textContent='Chỉ bật xác nhận sau khi đối chiếu thông tin thực tế.';

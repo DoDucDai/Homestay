@@ -310,9 +310,9 @@ public final class GuestRoomSearch {
                 if(reason==null) {
                     Map<?,?> facts=(Map<?,?>)room.get("facts");
                     boolean verified=Boolean.TRUE.equals(facts.get("verified"));
-                    Integer capacity=(Integer)facts.get(verified?"maxGuests":"suggestedGuests");
+                    Integer capacity=bookingCapacity(facts,criteria.suggestions);
                     if(estimate==null)reason="NO_HOURLY_RATE";
-                    else if(criteria.guests!=null && (capacity==null || (!verified && !criteria.suggestions)))reason="CAPACITY_UNCONFIRMED";
+                    else if(criteria.guests!=null && capacity==null)reason="CAPACITY_UNCONFIRMED";
                     else if(criteria.guests!=null && criteria.guests>capacity)reason="CAPACITY_TOO_SMALL";
                     else if(!criteria.amenities.isEmpty() && ((!verified && !criteria.suggestions) || !((List<?>)facts.get("amenities")).containsAll(criteria.amenities)))reason="AMENITY_MISMATCH";
                     else if((criteria.min!=null && estimate.compareTo(BigDecimal.valueOf(criteria.min))<0)||(criteria.max!=null && estimate.compareTo(BigDecimal.valueOf(criteria.max))>0))reason="BUDGET_MISMATCH";
@@ -341,13 +341,19 @@ public final class GuestRoomSearch {
                 "hasMore",end<matches.size(),"excluded",excluded,"checkedAt",checkedAt,
                 "notice","Khả dụng và giá tạm tính tại lúc tra cứu, chưa giữ chỗ. Thông tin gợi ý từ ảnh cần cơ sở xác nhận.");
     }
+    static Integer bookingCapacity(Map<?,?> facts,boolean suggestions) {
+        if(Boolean.TRUE.equals(facts.get("verified")))return (Integer)facts.get("maxGuests");
+        if(facts.get("demoMaxGuests") instanceof Integer limit)return limit;
+        return suggestions?(Integer)facts.get("suggestedGuests"):null;
+    }
+
     private static void describe(Map<String,Object> room,Criteria criteria,StayPolicy.Policy policy,String checkedAt,long duration,String reason) {
         PublicRoomController.describe(room,policy);
         Map<?,?> facts=(Map<?,?>)room.get("facts");
         boolean verified=Boolean.TRUE.equals(facts.get("verified"));
         Map<String,Object> state=new LinkedHashMap<>();
         state.put("available",reason==null);state.put("reasonCode",reason);state.put("message",message(reason));
-        state.put("capacityConfirmed",verified);state.put("capacityBasis",verified?"confirmed":facts.get("suggestedGuests")==null?"unknown":"suggested");
+        state.put("capacityConfirmed",verified);state.put("capacityBasis",verified?"confirmed":facts.containsKey("demoMaxGuests")?"demo":facts.get("suggestedGuests")==null?"unknown":"suggested");
         state.put("checkedAt",checkedAt);room.put("availability",state);
         Period period=criteria.period(policy);
         room.put("selection",Map.of("billingUnit",criteria.unit,"scheduledStartAt",StayPolicy.iso(period.start()),"scheduledEndAt",StayPolicy.iso(period.end())));
@@ -360,8 +366,8 @@ public final class GuestRoomSearch {
             case "MAINTENANCE" -> "Phòng đang tạm ngừng nhận khách.";
             case "UNAVAILABLE" -> "Phòng không còn phù hợp khung ở hoặc cần thời gian dọn. Thử thời gian/phòng khác.";
             case "NO_HOURLY_RATE" -> "Phòng chưa khai báo giá theo giờ.";
-            case "CAPACITY_UNCONFIRMED" -> "Chưa có sức chứa đã xác nhận. Có thể xem gợi ý hoặc liên hệ cơ sở.";
-            case "CAPACITY_TOO_SMALL" -> "Số khách vượt thông tin sức chứa/gợi ý của phòng.";
+            case "CAPACITY_UNCONFIRMED" -> "Chưa rõ sức chứa phòng. Vui lòng liên hệ cơ sở.";
+            case "CAPACITY_TOO_SMALL" -> "Số khách vượt sức chứa của phòng.";
             case "AMENITY_MISMATCH" -> "Chưa có đủ tiện nghi phù hợp và nguồn xác nhận bạn chọn.";
             case "BUDGET_MISMATCH" -> "Giá tạm tính cả kỳ nằm ngoài ngân sách đang chọn.";
             default -> "Phòng không khớp bộ lọc đang chọn.";
