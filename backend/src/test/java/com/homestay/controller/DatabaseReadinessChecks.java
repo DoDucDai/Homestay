@@ -28,7 +28,11 @@ public final class DatabaseReadinessChecks {
                 if(m.getName().equals("close")){statementsClosed++;return null;}
                 if(m.getName().equals("setQueryTimeout")){check(a[0].equals(2),"Query needs an explicit timeout");return null;}
                 if(m.getName().equals("executeQuery")) {
-                    check(a[0].equals("SELECT 1"),"Probe must be read-only SELECT 1");
+                    String sql=(String)a[0];
+                    check(sql.startsWith("SELECT CASE") && sql.contains("COL_LENGTH('dbo.Properties','accepting_bookings')")
+                        && sql.contains("contact_phone") && sql.contains("RoomPhotos") && sql.contains("RoomReviews")
+                        && sql.contains("Vouchers") && sql.contains("ArrivalCodes") && sql.contains("OperatingExpenses")
+                        && sql.contains("RoomSearchViews"),"Readiness must check the deployed schema");
                     if(queryFails) throw new SQLException("private query diagnostic");
                     return Proxy.newProxyInstance(ResultSet.class.getClassLoader(),new Class<?>[]{ResultSet.class},(_, method, _) -> {
                         return switch(method.getName()) {
@@ -57,6 +61,12 @@ public final class DatabaseReadinessChecks {
         var ready=new HealthController(availability(ReadinessState.ACCEPTING_TRAFFIC),probe);
         check(ready.health().getStatusCode().value()==200 && db.opened==0,"App-only health must stay cheap");
         check(ready.readiness().getStatusCode().value()==200,"Healthy SQL must be ready");
+        var outdated=new Database();
+        outdated.answer=0;
+        var oldSchema=new HealthController(availability(ReadinessState.ACCEPTING_TRAFFIC),
+                new DatabaseReadiness(outdated::open,clock::get));
+        check(oldSchema.health().getStatusCode().value()==200 && oldSchema.readiness().getStatusCode().value()==503,
+                "An outdated database must fail deployment readiness without failing liveness");
         check(db.opened==1 && db.connectionsClosed==1 && db.statementsClosed==1 && db.resultsClosed==1,"Resources must close");
         db.available=false;
         check(ready.readiness().getStatusCode().value()==200 && db.opened==1,"Cached health should avoid another query");

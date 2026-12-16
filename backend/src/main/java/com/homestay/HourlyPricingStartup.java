@@ -13,7 +13,8 @@ public class HourlyPricingStartup implements ApplicationRunner {
     public HourlyPricingStartup(DatabaseSettings settings) {}
     // NOTE BACKEND: Nâng cấp giá, chuẩn hóa phòng, gán cơ sở, thêm phòng mới, bổ sung tài khoản và chuyển về hai quyền; mỗi migration tự quản lý giao dịch.
     @Override public void run(ApplicationArguments arguments) throws Exception {
-        try(var connection=DBConnection.getConnection()){
+        // SQL Server giữ các tùy chọn SET của migration trong phiên JDBC.
+        try(var connection=DBConnection.openMaintenanceConnection()){
             HourlyPricingMigration.migrate(connection);
             RoomCatalogMigration.migrate(connection);
             RoomPropertiesMigration.migrate(connection);

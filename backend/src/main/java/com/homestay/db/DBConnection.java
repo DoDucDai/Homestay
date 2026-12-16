@@ -1,5 +1,7 @@
 package com.homestay.db;
 
+import com.zaxxer.hikari.HikariConfig;
+import com.zaxxer.hikari.HikariDataSource;
 import java.nio.file.*;
 import java.nio.charset.StandardCharsets;
 import java.sql.*;
@@ -12,6 +14,10 @@ import org.springframework.core.env.Profiles;
 // NOTE BACKEND: Nơi duy nhất tạo kết nối JDBC dùng chung; đọc cấu hình database và kiểm tra các yêu cầu của môi trường prod.
 public final class DBConnection {
     private static volatile Settings settings;
+    private static HikariDataSource pool;
+    static {
+        Runtime.getRuntime().addShutdownHook(new Thread(DBConnection::closePool, "homestay-db-shutdown"));
+    }
     private record Settings(String host,int port,String database,String username,String password,boolean encrypt,boolean trust) {}
     private DBConnection() {}
 
@@ -30,7 +36,9 @@ public final class DBConnection {
         if(prod && !"true".equalsIgnoreCase(value.apply("COOKIE_SECURE"))) {
             throw new IllegalStateException("Production requires COOKIE_SECURE=true and HTTPS at the reverse proxy.");
         }
-        settings=resolve(value,prod);
+        Settings next=resolve(value,prod);
+        closePool();
+        settings=next;
     }
     // NOTE BACKEND: Tìm file .env theo các đường dẫn làm việc thường dùng, đọc cặp tên=giá trị; chỉ phục vụ cấu hình cục bộ.
     private static Map<String,String> readLocalEnv() {
@@ -82,18 +90,54 @@ public final class DBConnection {
             value=System.getProperty(key);return value!=null && !value.isBlank()?value:local.get(key);
         },false);
     }
-    // NOTE BACKEND: Tạo URL JDBC và mở kết nối SQL Server bằng Properties chứa thông tin đăng nhập; bên gọi chịu trách nhiệm đóng kết nối.
-    public static Connection getConnection() throws SQLException {
-        return openConnection(0);
+    private static String jdbcUrl(Settings cfg) {
+        return "jdbc:sqlserver://"+cfg.host()+":"+cfg.port()+";databaseName="+cfg.database()
+                +";encrypt="+cfg.encrypt()+";trustServerCertificate="+cfg.trust();
     }
+
+    public static synchronized void closePool() {
+        if(pool!=null) {
+            pool.close();
+            pool=null;
+        }
+    }
+
+    private static synchronized HikariDataSource dataSource() {
+        if(pool==null) {
+            Settings cfg=current();
+            HikariConfig config=new HikariConfig();
+            config.setJdbcUrl(jdbcUrl(cfg));
+            config.setUsername(cfg.username());
+            config.setPassword(cfg.password());
+            config.setMaximumPoolSize(6);
+            config.setMinimumIdle(0);
+            config.setIdleTimeout(120_000);
+            config.setConnectionTimeout(12_000);
+            config.setValidationTimeout(3_000);
+            config.addDataSourceProperty("loginTimeout","10");
+            config.setInitializationFailTimeout(-1);
+            pool=new HikariDataSource(config);
+        }
+        return pool;
+    }
+
+    // Không giữ khóa cấu hình trong khi chờ mượn kết nối.
+    public static Connection getConnection() throws SQLException {
+        return dataSource().getConnection();
+    }
+
     /** A dedicated probe connection; never changes timeouts of business transactions. */
     public static Connection getConnection(int timeoutSeconds) throws SQLException {
         if(timeoutSeconds<1 || timeoutSeconds>15) throw new IllegalArgumentException("Probe timeout must be 1..15 seconds.");
         return openConnection(timeoutSeconds);
     }
+    // A database maintenance session must survive reconfiguration of the application pool.
+    public static Connection openMaintenanceConnection() throws SQLException {
+        return openConnection(0);
+    }
     private static Connection openConnection(int timeoutSeconds) throws SQLException {
         Settings cfg=current();
-        String url="jdbc:sqlserver://"+cfg.host()+":"+cfg.port()+";databaseName="+cfg.database()+";encrypt="+cfg.encrypt()+";trustServerCertificate="+cfg.trust();
+        String url=jdbcUrl(cfg);
         Properties credentials=new Properties();credentials.setProperty("user",cfg.username());credentials.setProperty("password",cfg.password());
         if(timeoutSeconds>0) {
             credentials.setProperty("loginTimeout",Integer.toString(timeoutSeconds));
