@@ -76,8 +76,8 @@
  .ai-page .ai-dates input { min-width:0; }
  .ai-page .ai-dates label { min-width:0; }
  .ai-page .ai-message { max-width:95%; font-size:13px; padding:9px 12px; }
- .ai-page .ai-prompts { justify-content:flex-start; flex-wrap:nowrap; overflow-x:auto; }
- .ai-page .ai-prompts button { flex-shrink:0; }
+ .ai-page .ai-prompts { flex-wrap:wrap; }
+ .ai-page .ai-prompts button { max-width:100%; white-space:normal; overflow-wrap:anywhere; }
  .ai-page .ai-mascot-wrap { display:none; }
  .ai-page .ai-chat-status { font-size:9px; }
 }

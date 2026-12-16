@@ -599,9 +599,10 @@ class Handler(BaseHTTPRequestHandler):
 
     # NOTE MOCHI: Phân nhánh theo đường dẫn/phương thức, giới hạn gọi chat, kiểm tra quyền admin và lưu/đọc đúng phạm vi dữ liệu.
     def handle_api(self):
-        if self.path == '/health' and self.command == 'GET':
+        path = urllib.parse.urlsplit(self.path).path
+        if path == '/health' and self.command == 'GET':
             return {'success': True, 'publicChat': 'rules', 'model': MODEL, 'configured': bool(os.getenv('OPENROUTER_API_KEY'))}
-        if self.path == '/public-chat' and self.command == 'POST':
+        if path == '/public-chat' and self.command == 'POST':
             # The public bridge verifies CSRF and throttles at the web entry point.
             return {'success': True, **public_chat(self.json_body(16000), self.public_lookup)}
         try:
@@ -624,7 +625,7 @@ class Handler(BaseHTTPRequestHandler):
         else:
             body = {}
         # NOTE MOCHI: Chat giới hạn 5 câu/phút theo user; nếu có ngày thì tra API phòng trống trước khi truy xuất tài liệu và gọi model.
-        if self.path == '/chat' and self.command == 'POST':
+        if path == '/chat' and self.command == 'POST':
             message = text(body, 'message', 1800)
             start, end = body.get('checkin', ''), body.get('checkout', '')
             if (start, end) != ('', ''):
@@ -661,7 +662,7 @@ class Handler(BaseHTTPRequestHandler):
                     'sources': [{k:s[k] for k in ('id','title','version')} for s in sources],
                     'checkedAt': dt.datetime.now(dt.timezone.utc).isoformat(), 'model': MODEL}
         # NOTE MOCHI: POST tạo ticket có giới hạn tần suất; GET chỉ trả ticket của chủ tài khoản, trừ admin được xem chung.
-        if self.path == '/support':
+        if path == '/support':
             with connect() as db:
                 if self.command == 'POST':
                     subject, message = text(body,'subject',120), text(body,'message',3000)
@@ -674,7 +675,7 @@ class Handler(BaseHTTPRequestHandler):
                 unread = db.execute('SELECT COUNT(*) FROM tickets WHERE unread=1').fetchone()[0] if admin else 0
                 return {'success':True,'tickets':rows,'unread':unread,'admin':admin}
         # NOTE MOCHI: Chỉ admin được ghi phản hồi; cập nhật trạng thái ticket và xóa cờ chưa đọc.
-        if self.path == '/support/reply' and self.command == 'POST':
+        if path == '/support/reply' and self.command == 'POST':
             if not admin: raise Problem(403, 'Chỉ admin được phản hồi.')
             ticket_id = record_id(body)
             reply = text(body,'reply',3000)
@@ -683,7 +684,7 @@ class Handler(BaseHTTPRequestHandler):
                     raise Problem(404,'Không tìm thấy yêu cầu.')
             return {'success':True}
         # NOTE MOCHI: Chỉ admin đọc/ghi tài liệu; sửa nội dung tăng version để nguồn tham khảo cho biết bản tài liệu nào được dùng.
-        if self.path == '/documents':
+        if path == '/documents':
             if not admin: raise Problem(403,'Chỉ admin được quản lý tài liệu.')
             with connect() as db:
                 if self.command == 'POST':

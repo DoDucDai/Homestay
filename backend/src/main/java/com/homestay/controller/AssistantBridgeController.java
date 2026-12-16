@@ -25,7 +25,10 @@ public class AssistantBridgeController {
     public ResponseEntity<?> publicChat(HttpServletRequest request, @RequestBody String body) {
         if (body.length() > 5000) return ResponseEntity.badRequest().body(Map.of("success",false,"message","Yêu cầu quá lớn."));
         var session = request.getSession(false);
-        if (session == null || !allowPublicChat(session.getId())) {
+        if (session == null) {
+            return ResponseEntity.status(401).body(Map.of("success",false,"message","Phiên đã hết hạn. Hãy tải lại trang rồi gửi lại câu hỏi."));
+        }
+        if (!allowPublicChat(session.getId())) {
             return ResponseEntity.status(429).header("Retry-After", "60")
                     .body(Map.of("success",false,"message","Bạn đã gửi nhiều câu hỏi. Hãy thử lại sau một phút."));
         }
@@ -49,10 +52,15 @@ public class AssistantBridgeController {
         publicCalls.addLast(now);
         return true;
     }
-    // NOTE API: Chuyển tiếp GET/POST cho /chat, /support, /support/reply và /documents.
+    @PostMapping({"/chat","/support/reply"})
+    public ResponseEntity<?> submit(HttpServletRequest request,@RequestBody(required=false) String body) {
+        return forward(request,body);
+    }
+
+    // NOTE API: Chuyển tiếp GET/POST cho /support và /documents.
     // Giữ phương thức, nội dung JSON, cookie và mã CSRF; trả mã HTTP/nội dung từ dịch vụ Python.
     // Giới hạn nội dung và thời gian chờ; trả 503 nếu dịch vụ chưa sẵn sàng. Quyền được chặn tại SecurityConfig.
-    @RequestMapping(value={"/chat","/support","/support/reply","/documents"},method={RequestMethod.GET,RequestMethod.POST})
+    @RequestMapping(value={"/support","/documents"},method={RequestMethod.GET,RequestMethod.POST})
     public ResponseEntity<?> forward(HttpServletRequest request,@RequestBody(required=false) String body) {
         if(body!=null && body.length()>40000) return ResponseEntity.badRequest().body(Map.of("success",false,"message","Yêu cầu quá lớn."));
         String route=request.getServletPath().substring("/api/assistant".length());

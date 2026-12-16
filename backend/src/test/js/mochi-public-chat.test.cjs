@@ -11,6 +11,8 @@ const {env,Element,root}=require('./frontend-test-env.cjs');
     vm.runInContext(fs.readFileSync(path.join(root,'../../ai-rag/web/chat-client.js'),'utf8'),e.context);
     const mochi=e.context.HomestayChat=e.context.window.HomestayChat;
     const filters={billingUnit:'Hour',checkinAt:'2031-01-15T14:00:00+07:00',checkoutAt:'2031-01-15T17:00:00+07:00',guests:'2',maxTotal:'400000',propertyId:'42'};
+    assert.equal(mochi.bookingHref({filters:{checkinDate:'2031-01-20',checkoutDate:'2031-01-22'}}),
+        'reserve.html?billingUnit=Night&checkinDate=2031-01-20&checkoutDate=2031-01-22&search=1');
     const result=mochi.bookingHref({roomId:7,filters,alternative:true});
     assert.match(result,/^reserve\.html\?/);
     const query=new URLSearchParams(result.split('?')[1]);

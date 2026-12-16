@@ -143,15 +143,15 @@ def test_mochi(page):
     picker.locator('summary').click()
     picker.get_by_label('Ngày nhận').fill('2031-01-20')
     picker.get_by_label('Ngày trả').fill('2031-01-22')
-    link = 'explore.html?billingUnit=Night&checkinDate=2031-01-20&checkoutDate=2031-01-22&search=1'
+    link = 'reserve.html?billingUnit=Night&checkinDate=2031-01-20&checkoutDate=2031-01-22&search=1'
     expect(page.locator('#ai-direct-booking')).to_be_visible()
     expect(page.locator('#ai-direct-booking')).to_have_attribute('href', pattern(link.replace('?', r'\?') + '$'))
     header_booking = page.locator('.stay-top-nav [data-booking-entry]')
     destination = urlsplit(header_booking.get_attribute('href'))
     assert destination.path.endswith('reserve.html')
     assert parse_qs(destination.query) == parse_qs(urlsplit(link).query)
-    page.route('**/api/assistant/chat', lambda route: route.abort('timedout'))
-    page.get_by_label('Tin nhắn cho trợ lý').fill('Đặt phòng trực tiếp thế nào?')
+    page.route('**/api/assistant/public-chat', lambda route: route.abort('timedout'))
+    page.get_by_label('Tin nhắn cho Mochi').fill('Đặt phòng trực tiếp thế nào?')
     page.locator('.ai-send').click()
     fallback = page.locator('.ai-chat-status a')
     expect(fallback).to_have_attribute('href', link)

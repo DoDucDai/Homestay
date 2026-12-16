@@ -2,7 +2,7 @@
 window.HomestayChat = {
  bookingHref({roomId, filters = {}, alternative = false, watch = false, checkin, checkout} = {}) {
   const query = new URLSearchParams();
-  const unit = filters.billingUnit || (checkin || checkout ? 'Night' : '');
+  const unit = filters.billingUnit || (filters.checkinDate || filters.checkoutDate || checkin || checkout ? 'Night' : '');
   const allowed = ['guests', 'minTotal', 'maxTotal', 'propertyId', 'includeSuggestions', 'type', 'q', 'roomCode', 'amenities'];
   for (const key of allowed) if (filters[key]) query.set(key, filters[key]);
   if (roomId) query.set('room', String(roomId));

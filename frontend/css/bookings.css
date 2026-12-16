@@ -157,8 +157,9 @@
     .calendar-page .bookings-heading { align-items: flex-start; }
 }
 @media (max-width:599px) {
-    .calendar-summary { display: flex; overflow-x: auto; padding: 2px; scroll-snap-type: x mandatory; }
-    .summary-card { flex: 0 0 138px; scroll-snap-align: start; }
+    .calendar-summary { grid-template-columns: repeat(2,minmax(0,1fr)); }
+    .summary-card { overflow-wrap: anywhere; }
+    .summary-card:last-child:nth-child(odd) { grid-column: 1 / -1; }
     .calendar-page .bookings-heading h1 { font-size: 25px; }
     .calendar-toolbar { padding: 10px; gap: 9px; }
     .calendar-toolbar #booking-search { width: 100%; flex-basis: 100%; }

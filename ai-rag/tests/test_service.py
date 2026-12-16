@@ -74,6 +74,12 @@ class ServiceTest(unittest.TestCase):
         try:
             with urllib.request.urlopen(req) as r:return r.status,json.load(r)
         except urllib.error.HTTPError as e:return e.code,json.load(e)
+    def test_health_with_query_is_public(self):
+        self.auth=False
+        status, body=self.call('/health?check=1')
+        self.assertEqual(status,200)
+        self.assertTrue(body['success'])
+
     def test_auth_and_csrf(self):
         self.auth=False
         self.assertEqual(self.call('/support')[0],401)
